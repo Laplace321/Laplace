@@ -35,8 +35,8 @@
 | R1 | 原生数据模型与效果目录（从者） | ✅ 完成 |
 | R2 | 关卡与敌人数据 | ✅ 完成 |
 | R3 | 从者与礼装数据补全（多形态版本、礼装、国服、中文名） | ✅ 完成 |
-| R4 | 自动同步与运维（定时调度、Mooncell 增量、诊断告警、回退） | ⏭ 下一步 |
-| R5 | Agent 工具层（通用工具替代查询 Skill、证据化回答、前端投影） | ⏳ 待开始 |
+| R4 | 自动同步与运维（定时调度、Mooncell 增量、诊断告警、回退） | ✅ 完成（服务器安装待授权） |
+| R5 | Agent 工具层（通用工具替代查询 Skill、证据化回答、前端投影） | ⏭ 下一步 |
 | R6 | 计算器与智能推荐（NP/伤害验算、配队推荐、分析问答） | ⏳ 待开始 |
 | R7 | 评测体系（回放题集、指标、成本） | ⏳ 待开始 |
 | R8 | 切换上线（下线旧数据层与旧 Skill、部署、发版说明） | ⏳ 待开始 |
@@ -80,12 +80,18 @@
 - 遗留：战斗中切换形态 / 宝具（梅柳齐娜、太空伊什塔尔等 `svtChange`）属于战斗状态变化，交给 R6 计算器处理；JP-only 新内容中文名交给 R4 Mooncell 同步。
 - 文档同步：✅ 架构图 / 需求描述 / CHANGELOG / ADR-033 / MEMORY / 本计划。玩家可见变化：无。
 
-### R4 · 自动同步与运维
+### R4 · 自动同步与运维 ✅（服务器安装待授权）
 
-- 定时调度（服务器 cron 或 GitHub Actions schedule）：Atlas `info.json` 哈希检测 → 下载 → 校验 → 原子发布；失败保留上一版。
-- Mooncell：RecentChanges 游标增量同步昵称、中文名、关卡中文条件，保存 pageid/revid 与许可署名。
-- Chaldea：定期同步 Schema Mirror，单位表与效果目录变化进入差异报告。
-- 构建诊断（未知目标、无法匹配效果、缺失子技能、模板解析失败）接入现有 Bark/Telegram 告警。
+- 决定：使用线上服务器宿主机 cron（Laplace 确认），独立一次性容器运行同步，不影响线上服务。
+- 产出：
+  - `server/gamedata/builder.py`（构建流程）、`sync.py`（`python -m server.gamedata sync`：文件锁、逐区服构建、对比上一版诊断、状态文件 `gamedata_sync_status.json`、Bark/Telegram 告警 WARNING / CRITICAL / RECOVERY）。
+  - `server/gamedata/mooncell.py`：Mooncell「英灵图鉴/数据」「礼装图鉴/数据」两张汇总页（2 次请求覆盖全部条目），按修订号缓存，记录 pageid / revid / 许可；中文名优先级 国服官方 > Mooncell > mappings；社区昵称入 `entity_alias` 表。
+  - 解析器版本 `PARSER_VERSION` 变化时强制重建；Mooncell 不可用时沿用缓存并告警。
+  - 部署套件 `deploy/gamedata-sync/`（`run.sh` 内存上限 1600 MB、flock；cron 每 6 小时；logrotate；安装说明）。
+- 验收（本地实测：JP / CN 两区服无变化时一次同步约 5 秒、只请求 Atlas `info.json` 与 Mooncell 修订号；解析器版本升级自动触发重建；Mooncell 补齐后日服从者中文名 475/475 全部覆盖，礼装缺中文名 176 张（Mooncell 亦未翻译），收录社区昵称 665 条；单区服构建峰值内存约 1.1 GB）。
+- 调整：Mooncell 采用汇总页 + 修订号检测，比 RecentChanges 逐页增量更简单可靠；Chaldea Schema Mirror 仍在开发机同步并随代码提交（知识文件版本化），未知枚举由构建诊断发现；关卡编队条件中文化改在 R5 工具层用特性名映射完成。
+- 线上现状（2026-11-28 只读检查）：线上旧数据（`servants_db.json`）最后构建于 2026-07-04，root 无定时任务。
+- 文档同步：✅ 架构图 / 需求描述 / CHANGELOG / ADR-033 / MEMORY / README / 本计划。玩家可见变化：无（新数据层尚未接入对话）。
 
 ### R5 · Agent 工具层
 
@@ -117,5 +123,5 @@
 
 ## 当前进展与下一步
 
-- 已完成：R0、R1、R2、R3。
-- 下一步：R4 自动同步与运维（定时调度、Mooncell 中文名与关卡中文条件、构建诊断告警）。
+- 已完成：R0–R4（R4 服务器安装待授权）。
+- 下一步：R5 Agent 工具层（通用工具替代 19 个查询 Skill、回答附证据、前端改读新数据层）。

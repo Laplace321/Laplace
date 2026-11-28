@@ -38,3 +38,8 @@ server/logs/
 extractor/
 tests/
 pyproject.toml
+
+# Gamedata snapshots and fact stores are rebuilt on the server, never baked into images
+server/data/raw/
+server/data/gamedata_*
+server/data/.gamedata_sync.lock

@@ -12,6 +12,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 
 from server.gamedata.model import BuffRef, Entity, FuncFact, SkillVariant, SourceKind, TriggerRef
+from server.gamedata.mooncell import MooncellNames
 from server.gamedata.targets import is_player_visible, target_spec
 
 PLAYABLE_SERVANT_TYPES = frozenset({"normal", "heroine"})
@@ -24,6 +25,7 @@ class IngestResult:
     variants: list[SkillVariant] = field(default_factory=list)
     facts: list[FuncFact] = field(default_factory=list)
     missing_trigger_skills: set[int] = field(default_factory=set)
+    aliases: list[tuple[int, str, str]] = field(default_factory=list)  # (entity_id, 别名, 来源)
 
 
 def trait_ids(items: Iterable) -> tuple[int, ...]:
@@ -208,12 +210,14 @@ def ingest_servants(
     trigger_types: Iterable[str] = (),
     cn_names_by_id: dict[int, str] | None = None,
     result: IngestResult | None = None,
+    mooncell: MooncellNames | None = None,
 ) -> IngestResult:
     """把 Atlas nice_servant 导出转换为实体、技能版本与函数事实。
 
     trigger_skills: 条件触发子技能原始数据（id → nice skill）；trigger_types: 触发类 BuffType 集合。
     引用了但快照中缺失的子技能记入 missing_trigger_skills，不静默丢弃。
-    中文名优先取国服官方名（cn_names_by_id，按游戏 ID），其次按日文原名查 mappings。
+    中文名优先级：国服官方名（cn_names_by_id，按游戏 ID）> Mooncell（按图鉴编号）> mappings（按日文原名）。
+    Mooncell 社区昵称写入 result.aliases。
     """
     cn_names = cn_names or {}
     cn_by_id = cn_names_by_id or {}
@@ -229,13 +233,16 @@ def ingest_servants(
                 id=entity_id,
                 collection_no=int(svt["collectionNo"]),
                 name=svt.get("name", ""),
-                name_cn=cn_by_id.get(entity_id) or cn_names.get(svt.get("originalName", "")),
+                name_cn=cn_by_id.get(entity_id)
+                or _mooncell_name(mooncell, "servant", int(svt["collectionNo"]))
+                or cn_names.get(svt.get("originalName", "")),
                 class_name=svt.get("className", ""),
                 rarity=int(svt.get("rarity", 0)),
                 kind="servant",
                 subtype=svt.get("type", ""),
             )
         )
+        _add_aliases(result, mooncell, "servant", entity_id, int(svt["collectionNo"]))
         groups: list[tuple[SourceKind, list[tuple[dict, int | None]]]] = [
             ("active", [(s, None) for s in svt.get("skills", [])]),
             ("np", [(n, None) for n in svt.get("noblePhantasms", [])]),
@@ -253,6 +260,7 @@ def ingest_equips(
     trigger_skills: dict[int, dict] | None = None,
     trigger_types: Iterable[str] = (),
     result: IngestResult | None = None,
+    mooncell: MooncellNames | None = None,
 ) -> IngestResult:
     """把 Atlas nice_equip 导出转换为礼装实体与技能版本（满破 / 未满破为独立版本，来源 equip）。"""
     cn_by_id = cn_names_by_id or {}
@@ -267,18 +275,32 @@ def ingest_equips(
                 id=entity_id,
                 collection_no=int(ce["collectionNo"]),
                 name=ce.get("name", ""),
-                name_cn=cn_by_id.get(entity_id),
+                name_cn=cn_by_id.get(entity_id) or _mooncell_name(mooncell, "ce", int(ce["collectionNo"])),
                 class_name="",
                 rarity=int(ce.get("rarity", 0)),
                 kind="ce",
                 subtype=ce.get("flag", ""),
             )
         )
+        _add_aliases(result, mooncell, "ce", entity_id, int(ce["collectionNo"]))
         groups: list[tuple[SourceKind, list[tuple[dict, int | None]]]] = [
             ("equip", [(s, None) for s in ce.get("skills", [])])
         ]
         _ingest_skills(result, entity_id, groups, trigger_skills or {}, trigger_set)
     return result
+
+
+def _mooncell_name(mooncell: MooncellNames | None, kind: str, collection_no: int) -> str | None:
+    if mooncell is None:
+        return None
+    return mooncell.names.get(kind, {}).get(collection_no)
+
+
+def _add_aliases(result: IngestResult, mooncell: MooncellNames | None, kind: str, entity_id: int, no: int) -> None:
+    if mooncell is None:
+        return
+    for alias in mooncell.aliases.get(kind, {}).get(no, []):
+        result.aliases.append((entity_id, alias, "mooncell"))
 
 
 def cn_name_map(mappings: dict) -> dict[str, str]:

@@ -73,3 +73,6 @@ CLAUDE.md
 server/data/raw/
 server/data/gamedata_*.sqlite
 server/data/gamedata_*.sqlite.building
+server/data/gamedata_sync_status.json
+server/data/.gamedata_sync.lock
+server/data/gamedata_sync_status.tmp

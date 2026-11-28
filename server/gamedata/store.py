@@ -31,7 +31,8 @@ from server.gamedata.quests import QuestIngestResult
 from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
-PARSER_VERSION = "2026.11.28-1"
+# 解析/建模逻辑变化时递增：同步发现现有库版本不同会强制重建（代码与数据一致）
+PARSER_VERSION = "2026.11.28-r4"
 
 _SCHEMA = """
 CREATE TABLE snapshot (
@@ -42,6 +43,8 @@ CREATE TABLE entity (
     id INTEGER PRIMARY KEY, collection_no INTEGER, name TEXT, name_cn TEXT,
     class_name TEXT, rarity INTEGER, kind TEXT, subtype TEXT
 );
+CREATE TABLE entity_alias (entity_id INTEGER, alias TEXT, source TEXT, PRIMARY KEY (entity_id, alias));
+CREATE INDEX idx_alias ON entity_alias (alias);
 CREATE TABLE skill_variant (
     entity_id INTEGER, source TEXT, id INTEGER, num INTEGER, priority INTEGER,
     strength_status INTEGER, cond_quest_id INTEGER, cond_quest_phase INTEGER,
@@ -184,6 +187,7 @@ def build_store(
             "INSERT INTO skill_variant VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             [tuple(asdict(v).values()) for v in data.variants],
         )
+        conn.executemany("INSERT OR IGNORE INTO entity_alias VALUES (?,?,?)", data.aliases)
         tag_rows: list[tuple[int, str]] = []
         for fact_id, f in enumerate(data.facts, start=1):
             if not f.target.known:
@@ -229,6 +233,7 @@ def build_store(
             "craft_essences": sum(1 for e in data.entities if e.kind == "ce"),
             "nested_triggered_facts": sum(1 for f in data.facts if f.trigger and f.trigger.depth > 1),
             "missing_cn_names": sum(1 for e in data.entities if not e.name_cn),
+            "aliases": len({(a[0], a[1]) for a in data.aliases}),
             "variants": len(data.variants),
             "facts": len(data.facts),
             "effect_tags": tagged,
@@ -288,6 +293,14 @@ class FactStore:
         for r in self._conn.execute("SELECT * FROM skill_variant"):
             v = SkillVariant(**{k: r[k] for k in r.keys()})
             self.variants[(v.entity_id, v.source, v.id)] = v
+
+    def aliases(self, entity_id: int) -> list[str]:
+        rows = self._conn.execute("SELECT alias FROM entity_alias WHERE entity_id=? ORDER BY alias", (entity_id,))
+        return [r["alias"] for r in rows]
+
+    def entities_by_alias(self, alias: str) -> list[Entity]:
+        rows = self._conn.execute("SELECT entity_id FROM entity_alias WHERE alias=?", (alias.strip(),))
+        return [self.entities[r["entity_id"]] for r in rows if r["entity_id"] in self.entities]
 
     def close(self) -> None:
         self._conn.close()
