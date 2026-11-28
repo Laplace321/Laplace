@@ -183,11 +183,21 @@ def find_gachas(
 
 def find_items(store: FactStore, name_contains: str, *, limit: int = 20) -> list[Item]:
     rows = store._conn.execute(
-        "SELECT * FROM item WHERE name LIKE ? ORDER BY CASE WHEN name = ? THEN 0 ELSE 1 END, id LIMIT ?",
-        (f"%{name_contains}%", name_contains, limit),
+        "SELECT * FROM item WHERE name LIKE ? OR name_cn LIKE ? "
+        "ORDER BY CASE WHEN name = ? OR name_cn = ? THEN 0 ELSE 1 END, id LIMIT ?",
+        (f"%{name_contains}%", f"%{name_contains}%", name_contains, name_contains, limit),
     ).fetchall()
     return [
-        Item(r["id"], r["name"], r["type"], tuple(json.loads(r["uses"])), r["background"], r["event_id"], r["detail"])
+        Item(
+            r["id"],
+            r["name"],
+            r["type"],
+            tuple(json.loads(r["uses"])),
+            r["background"],
+            r["event_id"],
+            r["detail"],
+            r["name_cn"],
+        )
         for r in rows
     ]
 

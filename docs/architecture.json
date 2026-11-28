@@ -307,6 +307,7 @@
       ],
       "cli": "python -m server.gamedata build [--fetch] [--force] [--region JP|CN]；python -m server.gamedata sync [--region JP --region CN] [--no-alert]",
       "scheduling": "服务器宿主机 cron 每 6 小时运行 deploy/gamedata-sync/run.sh（独立容器、内存上限 1600 MB、flock）",
+      "l2DetailTables": ["entity_detail", "skill_variant.cooldown/td_*/name_cn", "func_fact.turn_matrix/count_matrix/trigger_window", "item.name_cn"],
       "queries": ["find_entities", "find_quests", "get_quest_phase", "find_events", "get_event_shop", "find_gachas", "find_items", "item_usage", "drop_locations", "materials_for"],
       "outputs": ["server/data/raw/{region}/（原始快照 + manifest，不入库）", "server/data/raw/{region}_quests/（关卡阶段明细缓存，不入库）", "server/data/gamedata_{region}.sqlite（事实库，JP / CN 各一份，不入库；国服关卡无敌人明细）"]
     },

@@ -9,7 +9,7 @@ LOG_DIR="${LOG_DIR:-/opt/laplace/server/logs}"
 ENV_FILE="${ENV_FILE:-/opt/laplace/.env}"
 IMAGE="${IMAGE:-laplace-gamedata-sync:latest}"
 MEMORY_LIMIT="${MEMORY_LIMIT:-1600m}"
-REGIONS="${REGIONS:-JP CN}"
+REGIONS="${REGIONS:-CN JP}"  # 先国服：日服库按 ID 关联国服中文名
 LOCK_FILE="${LOCK_FILE:-/var/lock/laplace-gamedata-sync.lock}"
 
 mkdir -p "$LOG_DIR"

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
@@ -23,8 +24,18 @@ KNOWLEDGE_DIR = Path(__file__).resolve().parent.parent / "knowledge"
 
 # 工具层输出详情所需、目前事实库应当具备的字段（表名 → 列名）
 REQUIRED_DETAIL_COLUMNS = {
-    "entity": ["atk_max", "hp_max", "cards", "attribute", "traits", "np_gain", "star_gen", "hits_distribution"],
-    "skill_variant": ["cooldown"],
+    "entity_detail": [
+        "atk_max",
+        "hp_max",
+        "cards",
+        "attribute",
+        "traits",
+        "trait_adds",
+        "star_gen",
+        "hits_distribution",
+    ],
+    "skill_variant": ["cooldown", "name_cn", "td_card", "td_np_gain", "td_distribution", "td_effect_flags"],
+    "func_fact": ["turn_matrix", "count_matrix"],
 }
 # 不作为「效果」的函数类型：纯结构或玩家不可见的占位
 NON_EFFECT_FUNC_TYPES = frozenset({"none"})
@@ -38,6 +49,15 @@ class Finding:
     kind: str  # hard / gap / review
     count: int
     examples: list = field(default_factory=list)
+
+
+_CJK = re.compile(r"[\u4e00-\u9fff]")
+_KANA = re.compile(r"[\u3040-\u30ff]")
+
+
+def _has_cjk(text: str | None) -> bool:
+    """含汉字且不含假名才视为中文名称。"""
+    return bool(text) and bool(_CJK.search(text)) and not _KANA.search(text)
 
 
 def _top(counter: Counter, n: int = 12) -> list:
@@ -132,10 +152,10 @@ def run_audit(store: FactStore, catalog: EffectCatalog, *, trait_names: dict[str
     ascii_skill = [
         [r["entity_id"], r["source"], r["id"], r["name"]]
         for r in conn.execute("SELECT * FROM skill_variant WHERE source IN ('active','np','passive','append')")
-        if r["name"] and r["name"].isascii()
+        if not _has_cjk(r["name_cn"] or r["name"])
     ]
     findings.append(
-        Finding("D6b", "技能 / 宝具名称不是中文（日服库未关联国服名）", "L2", "gap", len(ascii_skill), ascii_skill[:8])
+        Finding("D6b", "技能 / 宝具没有中文名（国服未实装或未关联）", "L2", "gap", len(ascii_skill), ascii_skill[:8])
     )
 
     # D7 详情字段缺失：get_entity 需要但事实库没有的列（L2）
@@ -148,7 +168,7 @@ def run_audit(store: FactStore, catalog: EffectCatalog, *, trait_names: dict[str
     # D8 持续时间未提升为字段：Buff 类效果的回合 / 次数只在原始数值里（L2）
     buff_facts = sum(1 for r in facts if r["tags"] and r["buff_type"])
     have = {row[1] for row in conn.execute("PRAGMA table_info(func_fact)")}
-    d8 = 0 if {"turns", "counts"} <= have else buff_facts
+    d8 = 0 if {"turn_matrix", "count_matrix"} <= have else buff_facts
     findings.append(Finding("D8", "Buff 回合 / 次数未作为事实字段", "L2", "gap", d8, []))
 
     # D9 版本歧义：同一槽位最高 priority 有多个版本（多宝具 / 形态），latest 会同时返回（L4 需说明）
@@ -214,7 +234,8 @@ def run_audit(store: FactStore, catalog: EffectCatalog, *, trait_names: dict[str
 
     # D18 道具名非中文（日服库未关联国服名）（L2）
     non_cn_items = conn.execute(
-        "SELECT count(*) FROM item WHERE name GLOB '*[ぁ-んァ-ヶ]*' OR (name != '' AND name NOT GLOB '*[一-龥]*')"
+        "SELECT count(*) FROM item WHERE coalesce(name_cn, name) GLOB '*[ぁ-んァ-ヶ]*' "
+        "OR (coalesce(name_cn, name) != '' AND coalesce(name_cn, name) NOT GLOB '*[一-龥]*')"
     ).fetchone()[0]
     findings.append(Finding("D18", "道具名称不是中文", "L2", "gap", non_cn_items, []))
 
