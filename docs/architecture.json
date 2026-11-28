@@ -303,6 +303,7 @@
         {"name": "mooncell.py", "description": "R4 Mooncell 汇总数据页（英灵图鉴/数据、礼装图鉴/数据）按修订号同步中文名与社区昵称，记录来源与许可"},
         {"name": "content.py", "description": "R5.1 内容域（原链路 B）：战争、活动与兑换商店、卡池 UP、道具、从者素材需求、关卡掉落统计"},
         {"name": "content_query.py", "description": "R5.1 内容域查询：find_events / get_event_shop / find_gachas / find_items / item_usage / drop_locations / materials_for（区服本地时间，掉落标注来源区服，只推荐可反复挑战关卡）"},
+        {"name": "naming.py", "description": "R5.3 L3 命名规则：特性（去前缀、实体本人）、枚举（Chaldea 中文名 + 补充译名）、卡色；不输出 ID 或英文内部名"},
         {"name": "quests.py", "description": "R2 关卡与敌人：nice_war 全量关卡元数据；按 config/quest_sync.json 选择阶段导入编队限制、场地特性、敌人（波次/HP/特性/技能引用/多段血条）"}
       ],
       "cli": "python -m server.gamedata build [--fetch] [--force] [--region JP|CN]；python -m server.gamedata sync [--region JP --region CN] [--no-alert]",
@@ -533,6 +534,7 @@
           {"name": "class_mapping.json", "description": "职阶映射（可玩/NPC/特殊职阶分类）"},
           {"name": "class_relation.json", "description": "职阶克制关系矩阵（Atlas API 数据源）"},
           {"name": "mappings.json", "description": "从者中文名翻译 + 特性名映射"},
+          {"name": "enum_names.json", "description": "Chaldea 枚举中文名（Buff / 函数 / 编队限制 / 宝具范围 / 属性等），sync_chaldea.py 生成"},
           {"name": "value_units.json", "description": "数值百分比基数（FuncType / BuffType / BuffAction），从 Chaldea const_data.dart 提取，供 v0.6 效果目录换算单位"}
         ],
         "updateMechanism": "运行 sync_chaldea.py → 从 Chaldea Dart 源码提取 → 整体覆盖写入"
@@ -550,6 +552,7 @@
           {"name": "ce_nicknames.json", "description": "概念礼装昵称映射（中文昵称 → 英文正式名）"},
           {"name": "ce_obtain_map.json", "description": "概念礼装获取方式中文映射与分类说明"},
           {"name": "quest_sync.json", "description": "v0.6 关卡敌人明细同步范围（按战争名/战争 ID/关卡类型/关卡 ID 选择）"},
+          {"name": "effect_semantics.json", "description": "v0.6 语义配置（仅新数据层读取）：新增精选效果、数值字段与类型、修饰 / 细分关系、命名模板、一词多义澄清、补充译名"},
           {"name": "effect_query_presets.json", "description": "v0.6 查询预设（自充/群充/他充/初始NP → 效果 + 受益者 + 合计方式 + 实体类型）"}
         ]
       },

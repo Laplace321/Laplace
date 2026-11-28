@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from server.gamedata.catalog import EffectCatalog
+from server.gamedata.naming import Naming
 from server.gamedata.store import FactStore
 
 KNOWLEDGE_DIR = Path(__file__).resolve().parent.parent / "knowledge"
@@ -64,9 +65,23 @@ def _top(counter: Counter, n: int = 12) -> list:
     return [[list(k) if isinstance(k, tuple) else k, v] for k, v in counter.most_common(n)]
 
 
-def run_audit(store: FactStore, catalog: EffectCatalog, *, trait_names: dict[str, dict] | None = None) -> list[Finding]:
+def run_audit(
+    store: FactStore,
+    catalog: EffectCatalog,
+    *,
+    trait_names: dict[str, dict] | None = None,
+    naming: Naming | None = None,
+) -> list[Finding]:
     conn: sqlite3.Connection = store._conn  # 审计只读
     trait_names = trait_names or {}
+    if naming is None:
+        by_id = store.entities
+
+        def owner(trait_id: int) -> str | None:
+            entity = by_id.get(trait_id)
+            return (entity.name_cn or None) if entity else None
+
+        naming = Naming(trait_names, {}, {"trait_prefix_strip": ["buff"]}, owner)
     findings: list[Finding] = []
     facts = conn.execute(
         "SELECT f.*, group_concat(t.effect_key) AS tags FROM func_fact f "
@@ -83,13 +98,15 @@ def run_audit(store: FactStore, catalog: EffectCatalog, *, trait_names: dict[str
         Finding("D1", "玩家可见但未被效果目录识别的函数", "L3", "gap", sum(untagged.values()), _top(untagged, 20))
     )
 
-    # D2 同一函数多个效果标签：数值归属与重复表述风险（如 宝具倍率 + 无视防御）（L3）
+    # D2 同一函数的多个效果标签无法归并为一条陈述（缺少修饰 / 细分关系声明）→ 数值归属与重复表述风险（L3）
     multi: Counter = Counter()
     for r in facts:
         tags = sorted(set((r["tags"] or "").split(","))) if r["tags"] else []
-        if len(tags) > 1:
+        if len(tags) > 1 and len(catalog.statements(tags)) > 1:
             multi[tuple(tags)] += 1
-    findings.append(Finding("D2", "同一函数带多个效果标签", "L3", "review", sum(multi.values()), _top(multi, 15)))
+    findings.append(
+        Finding("D2", "同一函数多个效果标签未归并为一条陈述", "L3", "gap", sum(multi.values()), _top(multi, 15))
+    )
 
     # D3 数值量级异常：百分比单位换算后超出常见范围（单位或取值字段错误的信号）（L3）
     outliers: Counter = Counter()
@@ -120,11 +137,12 @@ def run_audit(store: FactStore, catalog: EffectCatalog, *, trait_names: dict[str
         has_value = any(isinstance(v, int) and v not in (0, 1) for row in fact.values for v in row)
         if has_value and not catalog.is_percent(fact):
             for tag in r["tags"].split(","):
-                no_unit[(tag, r["func_type"], r["buff_type"] or "-")] += 1
+                if catalog.effects.get(tag) is not None and catalog.effects[tag].value_kind is None:
+                    no_unit[(tag, r["func_type"], r["buff_type"] or "-")] += 1
     findings.append(
         Finding(
             "D4",
-            "带数值但无百分比单位的效果（需确认是颗数/HP/回合等）",
+            "带数值、无百分比单位且未声明数值类型的效果",
             "L3",
             "review",
             len(no_unit),
@@ -143,7 +161,7 @@ def run_audit(store: FactStore, catalog: EffectCatalog, *, trait_names: dict[str
     for (vals,) in conn.execute("SELECT target_vals FROM quest_restriction WHERE type='individuality'"):
         for tid in json.loads(vals or "[]"):
             referenced[int(tid)] += 1
-    unnamed = Counter({tid: n for tid, n in referenced.items() if not (trait_names.get(str(tid)) or {}).get("CN")})
+    unnamed = Counter({tid: n for tid, n in referenced.items() if naming.trait(tid) is None})
     findings.append(Finding("D5", "被引用但没有中文名的特性 ID", "L1", "gap", len(unnamed), _top(unnamed, 20)))
 
     # D6 名称覆盖：实体与技能 / 宝具缺中文名（L1/L2）
@@ -194,10 +212,16 @@ def run_audit(store: FactStore, catalog: EffectCatalog, *, trait_names: dict[str
     # D11 别名歧义：一个中文别名被多个效果声明（解析结果取决于加载顺序）（L3）
     alias_owner: dict[str, set] = defaultdict(set)
     for key, eff in catalog.effects.items():
+        if eff.native:
+            continue
         for alias in eff.aliases_zh:
             alias_owner[alias.strip().lower()].add(key)
-    clashes = sorted([[a, sorted(k)] for a, k in alias_owner.items() if len(k) > 1 and a not in catalog.presets])
-    findings.append(Finding("D11", "同一中文别名对应多个效果", "L3", "gap", len(clashes), clashes[:15]))
+    clashes = sorted(
+        [a, sorted(k)]
+        for a, k in alias_owner.items()
+        if len(k) > 1 and a not in catalog.presets and a not in catalog.alias_resolution
+    )
+    findings.append(Finding("D11", "同一中文别名对应多个效果且未声明处理方式", "L3", "gap", len(clashes), clashes[:15]))
 
     # D12 昵称歧义：一个社区昵称对应多个实体（需澄清而不是任选）（L4/L6）
     nick = conn.execute(
@@ -207,8 +231,11 @@ def run_audit(store: FactStore, catalog: EffectCatalog, *, trait_names: dict[str
 
     # D13 关卡：编队限制类型分布与未处理类型；有阶段结构却无敌人（L2/L4）
     rtypes = Counter(t for (t,) in conn.execute("SELECT type FROM quest_restriction"))
+    unnamed_rtypes = Counter(
+        {t: n for t, n in rtypes.items() if Naming.load_default().enum("restriction_type", t) is None}
+    )
     findings.append(
-        Finding("D13a", "编队限制类型（需逐类定义中文与校验规则）", "L3", "review", len(rtypes), _top(rtypes, 20))
+        Finding("D13a", "编队限制类型没有中文名", "L3", "gap", len(unnamed_rtypes), _top(unnamed_rtypes, 20))
     )
     empty = conn.execute(
         "SELECT count(*) FROM quest_phase p WHERE p.stage_count > 0 AND NOT EXISTS "
