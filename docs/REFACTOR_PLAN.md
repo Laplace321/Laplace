@@ -90,10 +90,12 @@
 
 ### R6 · 计算器与智能推荐
 
+- 路线（[ADR-034](adr/ADR-034-calculator-independent-with-chaldea-laplace-oracle.md)）：Python 独立实现所需子集，不复制 chaldea-laplace（AGPL-3.0）源码；以其测试场景与期望数值作黄金样本对照；推荐结果附「在 Chaldea Laplace 中打开」复核链接。
 - NP 计算：首回合 NP、充能来源（技能/礼装/宝具/被动/触发）、受益者与等级约束。
 - 伤害计算：按 AGENTS.md 伤害公式实现 A/B/C/D 乘区，结合敌人 HP 与多段血条判断能否击破。
 - 配队推荐：候选生成（关卡限制、持有/禁用、借用）→ 计算器验算 → LLM 取舍与解释；跨轮替换只重算受影响部分。
 - 分析问答：「为什么推荐 X」「X 和 Y 谁更适合这关」「缺了 Z 用谁替代」。
+- 验收：chaldea-laplace 黄金样本（首批关卡 `9300040603` 系列）数值一致；生成的分享链接可在 chaldea-laplace 网页版正确导入编队。
 
 ### R7 · 评测体系
 

@@ -675,6 +675,7 @@
     {"id": "ADR-028", "title": "Self-Built DAG Graph Engine", "summary": "v0.5.0 自研 ~280 行 StateGraph 替换硬编码三管线，零外部依赖、节点级 trace 追踪、声明式拓扑、流式与同步统一 API"},
     {"id": "ADR-029", "title": "Trace ContextVar Propagation + Phase Constants + with_trace", "summary": "v0.5.1 trace_id 走 ContextVar 协程级自动传播；Phase 常量化 + 11 节点全量接入 @with_trace 装饰器统一 input/output/error schema"},
     {"id": "ADR-030", "title": "BI Index Layer (JSONL + SQLite)", "summary": "v0.5.1 JSONL 是事实源 + SQLite (bi_index.sqlite) 是 final 事件派生索引；admin 后台聚合走 SQL group by；维度扩充至 pipeline/turn_type/skill_names/clarification_type/error_reason"},
-    {"id": "ADR-033", "title": "Native Game Data Model & Effect Catalog", "summary": "v0.6 整体重构：数据对齐游戏原生结构，效果目录一处定义匹配规则/单位/中文名，通用查询附证据；旧 servants_db.json 与按效果拆分的查询 Skill 在 R8 下线"}
+    {"id": "ADR-033", "title": "Native Game Data Model & Effect Catalog", "summary": "v0.6 整体重构：数据对齐游戏原生结构，效果目录一处定义匹配规则/单位/中文名，通用查询附证据；旧 servants_db.json 与按效果拆分的查询 Skill 在 R8 下线"},
+    {"id": "ADR-034", "title": "Independent Calculator with chaldea-laplace as Oracle", "summary": "R6 计算器 Python 独立实现所需子集，不复制 chaldea-laplace（AGPL-3.0）源码；其测试场景与数值作黄金样本，推荐结果附 chaldea-laplace 分享链接供玩家复核"}
   ]
 }
