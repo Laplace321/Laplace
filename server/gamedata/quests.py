@@ -7,11 +7,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 from server.gamedata.ingest import trait_ids
 from server.gamedata.model import Enemy, Quest, QuestPhase, QuestRestriction
+from server.gamedata.quest_terms import matches
 
 
 @dataclass
@@ -35,12 +36,15 @@ def iter_war_quests(wars: Iterable[dict]) -> Iterable[tuple[dict, dict]]:
                 yield war, quest
 
 
-def select_detail_phases(wars: Iterable[dict], config: dict) -> list[tuple[int, int]]:
-    """按同步配置选出需要拉取敌人明细的 (quest_id, phase)。"""
+def select_detail_phases(wars: Iterable[dict], config: dict, region: str | None = None) -> list[tuple[int, int]]:
+    """按同步配置选出需要拉取敌人明细的 (quest_id, phase)。includeCategories 只对 includeCategoriesRegions 中的区服生效。"""
     name_parts = tuple(config.get("warNameContains", []))
     war_ids = set(config.get("warIds", []))
     quest_types = set(config.get("questTypes", []))
     quest_ids = set(config.get("questIds", []))
+    category_regions = config.get("includeCategoriesRegions")
+    use_categories = region is None or category_regions is None or region in category_regions
+    categories = tuple(config.get("includeCategories", [])) if use_categories else ()
     selected: list[tuple[int, int]] = []
     for war, quest in iter_war_quests(wars):
         war_name = war.get("originalName", "") or war.get("name", "")
@@ -52,6 +56,8 @@ def select_detail_phases(wars: Iterable[dict], config: dict) -> list[tuple[int, 
         )
         if hit:
             selected.extend((quest["id"], phase) for phase in battle_phases(quest))
+        elif categories and battle_phases(quest) and any(matches(quest, c) for c in categories):
+            selected.append((quest["id"], max(battle_phases(quest))))  # 周回的是最后一个阶段
     return sorted(set(selected))
 
 
@@ -93,6 +99,7 @@ def _quest(war: dict, quest: dict) -> Quest:
         consume=int(quest.get("consume", 0) or 0),
         consume_type=quest.get("consumeType", "") or "",
         after_clear=quest.get("afterClear", "") or "",
+        flags=tuple(quest.get("flags") or []),
     )
 
 
@@ -140,19 +147,21 @@ def _enemy(quest_id: int, phase: int, wave: int, raw: dict) -> Enemy:
         skills=skills,
         noble_phantasm=noble_phantasm,
         passive_ids=passive_ids,
+        td_rate=int((raw.get("serverMod") or {}).get("tdRate", 1000) or 1000),
     )
 
 
 def ingest_quests(
     wars: Iterable[dict],
-    phase_details: dict[tuple[int, int], dict],
+    phase_details: Mapping[tuple[int, int], dict],
     expected_phases: Iterable[tuple[int, int]] = (),
 ) -> QuestIngestResult:
     """导入关卡元数据与已拉取的阶段明细。expected 中缺明细的阶段记入 missing_phases。"""
     result = QuestIngestResult()
     for war, quest in iter_war_quests(wars):
         result.quests.append(_quest(war, quest))
-    for (quest_id, phase), detail in sorted(phase_details.items()):
+    for quest_id, phase in sorted(phase_details):
+        detail = phase_details[(quest_id, phase)]
         result.phases.append(
             QuestPhase(
                 quest_id=quest_id,

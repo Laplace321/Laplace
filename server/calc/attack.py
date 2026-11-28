@@ -94,6 +94,7 @@ class EnemyTarget:
     attribute: str
     traits: frozenset[int]
     hp: tuple[int, ...] = ()  # 多段血条
+    td_rate: int = 1000  # 敌人 NP 获取补正（千分比）
 
 
 @dataclass(frozen=True)
@@ -137,6 +138,13 @@ def variant(store: FactStore, entity_id: int, source: str, num: int | None, rank
     if rank is None:
         return slots[-1]
     return slots[min(max(rank, 1), len(slots)) - 1]
+
+
+def ce_variants(store: FactStore, ce_id: int, limit_break: bool) -> list[SkillVariant]:
+    """礼装每个技能槽（主效果、活动加成等）各取满破 / 未满破版本；只取一个槽会丢掉主效果。"""
+    nums = sorted({v.num for v in store.variants.values() if v.entity_id == ce_id and v.source == "equip"})
+    out = [variant(store, ce_id, "equip", n, None if limit_break else 1) for n in nums]
+    return [v for v in out if v is not None]
 
 
 def attacker_atk(store: FactStore, f: Fighter) -> tuple[int, str]:
@@ -225,22 +233,9 @@ def _match(required: tuple[int, ...], traits: frozenset[int]) -> bool:
     return any((t > 0 and t in traits) or (t < 0 and -t not in traits) for t in required)
 
 
-def prepare_attack(
-    store: FactStore,
-    team: list[Fighter],
-    *,
-    attacker: int = 0,
-    overcharge: int = 1,
-    skills_used: list[SkillUse] | None = None,
-    mystic_code_id: int | None = None,
-    mystic_code_level: int = 10,
-    mystic_skills_used: tuple[int, ...] = (),
-) -> AttackSetup:
-    """skills_used 为 None 时：前排全部技能都放，可选单体给主力。"""
-    by_pos = {m.position: m for m in team}
-    me = by_pos[attacker]
-    if attacker not in FRONT:
-        raise ValueError("主力需要在前排")
+def static_setup(store: FactStore, me: Fighter, field_pos: list[int], notes: set[str]) -> AttackSetup:
+    """主力的宝具、ATK 与常驻 Buff（职阶技能、附加技能、礼装）；不含技能与宝具附带效果。"""
+    attacker = me.position
     np_v = variant(store, me.entity_id, "np", None, me.np_rank)
     if np_v is None:
         raise ValueError("没有宝具资料")
@@ -252,11 +247,8 @@ def prepare_attack(
     traits = frozenset(detail.traits if detail else ())
     atk, atk_note = attacker_atk(store, me)
     setup = AttackSetup(me, atk, atk_note, np_v, dmg, np_v.td_card, sum(np_v.td_distribution) or 100)
-    notes: set[str] = set()
     if dmg.func_type in UNSUPPORTED_DAMAGE:
         notes.add("这个宝具的伤害按数量 / 条件变化，暂按基础倍率计算")
-    np_kw = {"np_level": me.np_level, "overcharge": overcharge}
-    field_pos = [p for p in FRONT if p in by_pos]
 
     # 1. 主力的职阶技能、附加技能、礼装（常驻效果）
     for v in (x for x in store.variants.values() if x.entity_id == me.entity_id and x.source == "passive"):
@@ -294,8 +286,7 @@ def prepare_attack(
                     notes,
                 )
     if me.ce_id:
-        ce_v = variant(store, me.ce_id, "equip", None, None if me.ce_limit_break else 1)
-        if ce_v:
+        for ce_v in ce_variants(store, me.ce_id, me.ce_limit_break):
             setup.buffs += _buffs_from(
                 _facts(store, me.ce_id, "equip", ce_v.id),
                 {"level": 1},
@@ -307,6 +298,34 @@ def prepare_attack(
                 None,
                 notes,
             )
+
+    return setup
+
+
+def prepare_attack(
+    store: FactStore,
+    team: list[Fighter],
+    *,
+    attacker: int = 0,
+    overcharge: int = 1,
+    skills_used: list[SkillUse] | None = None,
+    mystic_code_id: int | None = None,
+    mystic_code_level: int = 10,
+    mystic_skills_used: tuple[int, ...] = (),
+) -> AttackSetup:
+    """skills_used 为 None 时：前排全部技能都放，可选单体给主力。"""
+    by_pos = {m.position: m for m in team}
+    me = by_pos[attacker]
+    if attacker not in FRONT:
+        raise ValueError("主力需要在前排")
+    notes: set[str] = set()
+    field_pos = [p for p in FRONT if p in by_pos]
+    setup = static_setup(store, me, field_pos, notes)
+    np_v, dmg = setup.np_variant, setup.damage_fact
+    np_facts = _facts(store, me.entity_id, "np", np_v.id)
+    detail = store.detail(me.entity_id)
+    traits = frozenset(detail.traits if detail else ())
+    np_kw = {"np_level": me.np_level, "overcharge": overcharge}
 
     # 2. 技能
     plan = skills_used

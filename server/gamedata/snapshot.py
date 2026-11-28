@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -246,6 +246,26 @@ def _phase_file(cache: Path, quest_id: int, phase: int) -> Path:
     return cache / f"{quest_id}_{phase}.json"
 
 
+def compact_phase(data: dict) -> dict:
+    """缓存前压缩关卡阶段明细：敌人的技能、宝具、被动只保留 ID 与等级（全文可按 ID 另查）。
+
+    这些全文占明细体积的绝大部分，全量周回本（ADR-039）的缓存与构建内存因此可控；其余字段原样保留。
+    """
+    for stage in data.get("stages") or []:
+        for enemy in stage.get("enemies") or []:
+            for key in ("skills", "noblePhantasm"):
+                block = enemy.get(key)
+                if isinstance(block, dict):
+                    enemy[key] = {k: v for k, v in block.items() if not isinstance(v, (dict, list))}
+            passives = enemy.get("classPassive")
+            if isinstance(passives, dict):
+                enemy["classPassive"] = {
+                    key: [{"id": s["id"]} for s in passives.get(key, []) if isinstance(s, dict) and s.get("id")]
+                    for key in ("classPassive", "addPassive")
+                }
+    return data
+
+
 def fetch_quest_phases(
     pairs: Iterable[tuple[int, int]],
     region: str,
@@ -275,7 +295,11 @@ def fetch_quest_phases(
             return pair, False
         target = _phase_file(cache, quest_id, phase)
         tmp = target.with_suffix(".tmp")
-        tmp.write_text(resp.text, encoding="utf-8")
+        try:
+            body = json.dumps(compact_phase(json.loads(resp.text)), ensure_ascii=False, separators=(",", ":"))
+        except ValueError:
+            return pair, False
+        tmp.write_text(body, encoding="utf-8")
         tmp.replace(target)
         return pair, True
 
@@ -290,17 +314,27 @@ def fetch_quest_phases(
     return fetched, failed
 
 
-def load_quest_phases(
-    pairs: Iterable[tuple[int, int]], region: str, root: Path = RAW_DIR
-) -> dict[tuple[int, int], dict]:
-    """读取缓存中已有的关卡阶段明细（缺失的不在结果中）。"""
+class LazyPhases(Mapping):
+    """按需读取的关卡阶段明细：遍历时逐个读文件，不把全部明细同时放进内存（全量周回本约 6,000 个阶段）。"""
+
+    def __init__(self, files: dict[tuple[int, int], Path]):
+        self._files = files
+
+    def __getitem__(self, key: tuple[int, int]) -> dict:
+        return json.loads(self._files[key].read_text(encoding="utf-8"))
+
+    def __iter__(self):
+        return iter(sorted(self._files))
+
+    def __len__(self) -> int:
+        return len(self._files)
+
+
+def load_quest_phases(pairs: Iterable[tuple[int, int]], region: str, root: Path = RAW_DIR) -> LazyPhases:
+    """缓存中已有的关卡阶段明细（缺失的不在结果中），按需读取。"""
     cache = quest_cache_dir(region, root)
-    details: dict[tuple[int, int], dict] = {}
-    for pair in pairs:
-        path = _phase_file(cache, *pair)
-        if path.exists():
-            details[pair] = json.loads(path.read_text(encoding="utf-8"))
-    return details
+    files = {pair: _phase_file(cache, *pair) for pair in set(pairs)}
+    return LazyPhases({pair: path for pair, path in files.items() if path.exists()})
 
 
 def load_content_file(region: str, name: str, root: Path = RAW_DIR) -> list[dict]:

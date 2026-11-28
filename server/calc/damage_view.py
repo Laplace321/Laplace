@@ -51,7 +51,7 @@ def quest_waves(store: FactStore, quest_id: int, phase: int) -> dict[int, list[E
             continue
         bars = [e.hp] + [shifts[n].hp for n in e.shift_npc_ids if n in shifts]
         waves.setdefault(e.wave, []).append(
-            EnemyTarget(e.name, e.class_name, e.attribute, frozenset(e.traits), tuple(bars))
+            EnemyTarget(e.name, e.class_name, e.attribute, frozenset(e.traits), tuple(bars), e.td_rate)
         )
     return dict(sorted(waves.items()))
 

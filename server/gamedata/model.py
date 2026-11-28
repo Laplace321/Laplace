@@ -212,6 +212,7 @@ class Quest:
     consume: int = 0  # 体力（AP）或其他消耗数量
     consume_type: str = ""
     after_clear: str = ""  # repeatLast / repeatFirst 可反复挑战；close 通关后关闭（一次性）
+    flags: tuple[str, ...] = ()  # Atlas 关卡标记（raid、superBoss、noBattle 等），关卡类别判定用
 
 
 @dataclass(frozen=True)
@@ -271,3 +272,4 @@ class Enemy:
     skills: tuple[tuple[int, int], ...]  # (skill_id, lv)
     noble_phantasm: tuple[int, int] | None  # (np_id, lv)
     passive_ids: tuple[int, ...]
+    td_rate: int = 1000  # 敌人 NP 获取补正（Atlas serverMod.tdRate，千分比），NP 回收用

@@ -1,0 +1,90 @@
+"""周回本等玩家用语（L3）、全量周回本同步范围（L1）与缓存压缩。"""
+
+from __future__ import annotations
+
+import json
+
+from server.gamedata.quest_terms import categories_of, resolve_term
+from server.gamedata.quests import select_detail_phases
+from server.gamedata.snapshot import compact_phase, load_quest_phases
+
+
+def _q(qid, name, qtype="event", after="repeatLast", consume="ap", flags=(), lv="90", phases=(1,)):
+    return {
+        "id": qid,
+        "name": name,
+        "type": qtype,
+        "afterClear": after,
+        "consumeType": consume,
+        "flags": list(flags),
+        "recommendLv": lv,
+        "phases": list(phases),
+        "phasesWithEnemies": list(phases),
+    }
+
+
+def test_farming_definition_follows_mooncell():
+    """周回本 = 可重复、需战斗、消耗 AP、非高难（含自由本 / 日常本 / 活动材料本 / 讨伐本）。"""
+    assert "周回本" in categories_of(_q(1, "屋敷跡", "free"))
+    assert "周回本" in categories_of(_q(2, "月曜 種火集め", after="resetInterval"))
+    assert {"周回本", "讨伐本"} <= set(categories_of(_q(3, "制圧戦", flags=("raid",))))
+    hard = categories_of(_q(4, "【高難易度】決戦", flags=("superBoss",)))
+    assert "高难" in hard and "周回本" not in hard
+    assert "周回本" not in categories_of(_q(5, "プロローグ", "main", after="close"))
+    assert "周回本" not in categories_of(_q(6, "第七特異点 メモリアルクエスト"))
+    assert "周回本" not in categories_of(_q(7, "スーパーリコレクションクエスト", flags=("recollection",)))
+    assert "90++" in categories_of(_q(8, "常夏の休暇", "free", lv="90++"))
+
+
+def test_terms_resolve_aliases():
+    assert resolve_term("周回") == "周回本"
+    assert resolve_term("FQ") == "自由本"
+    assert resolve_term("狗粮本") == "种火本"
+    assert resolve_term("不存在") is None
+
+
+def test_sync_selects_last_phase_of_farming_quests_for_jp_only():
+    wars = [
+        {
+            "id": 1,
+            "name": "活动",
+            "spots": [{"quests": [_q(10, "素材集め", phases=(1, 2, 3)), _q(11, "剧情", "main", after="close")]}],
+        }
+    ]
+    cfg = {"includeCategories": ["周回本"], "includeCategoriesRegions": ["JP"]}
+    assert select_detail_phases(wars, cfg, "JP") == [(10, 3)]
+    assert select_detail_phases(wars, cfg, "CN") == []
+
+
+def test_compact_phase_keeps_ids_only(tmp_path):
+    raw = {
+        "bond": 815,
+        "stages": [
+            {
+                "wave": 1,
+                "enemies": [
+                    {
+                        "hp": 1000,
+                        "skills": {"skillId1": 5, "skillLv1": 1, "skill1": {"id": 5, "functions": ["很长"]}},
+                        "noblePhantasm": {"noblePhantasmId": 9, "noblePhantasmLv": 1, "noblePhantasm": {"x": 1}},
+                        "classPassive": {"classPassive": [{"id": 7, "functions": ["很长"]}], "addPassive": []},
+                    }
+                ],
+            }
+        ],
+    }
+    enemy = compact_phase(raw)["stages"][0]["enemies"][0]
+    assert enemy["skills"] == {"skillId1": 5, "skillLv1": 1}
+    assert enemy["noblePhantasm"] == {"noblePhantasmId": 9, "noblePhantasmLv": 1}
+    assert enemy["classPassive"] == {"classPassive": [{"id": 7}], "addPassive": []}
+    assert raw["bond"] == 815
+
+
+def test_quest_phases_are_loaded_lazily(tmp_path):
+    cache = tmp_path / "JP_quests"
+    cache.mkdir()
+    (cache / "1_1.json").write_text(json.dumps({"stages": []}), encoding="utf-8")
+    phases = load_quest_phases([(1, 1), (2, 1)], "JP", tmp_path)
+    assert len(phases) == 1 and list(phases) == [(1, 1)]
+    (cache / "1_1.json").write_text(json.dumps({"stages": [{"wave": 1}]}), encoding="utf-8")
+    assert phases[(1, 1)] == {"stages": [{"wave": 1}]}  # 按需读取：读到的是最新文件

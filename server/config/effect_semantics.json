@@ -72,7 +72,7 @@
   },
   "naming": {
     "cards": {"1": "Arts", "2": "Buster", "3": "Quick", "4": "Extra"},
-    "restriction_type": {"myGrandSvt": "冠位从者固定出击", "myGrandSvtOrSupportGrandSvt": "冠位从者（持有或助战）出击"},
+    "restriction_type": {"myGrandSvt": "冠位从者固定出击", "myGrandSvtOrSupportGrandSvt": "冠位从者（持有或助战）出击", "activeGrandBoard": "可编成多骑冠位从者"},
     "trait_prefix_strip": ["buff"]
   }
 }

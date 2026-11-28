@@ -1,0 +1,136 @@
+{
+ "_comment": "关卡类别的玩家用语（L3 可运营配置）→ 关卡字段判定规则。定义依据 Mooncell「FGO黑话·梗·成句/机制相关/周回·高难」：所有可以反复刷掉落的副本均可称作周回本（自由本、日常本、活动材料本、讨伐本），高难不算周回。规则字段：base 继承另一类别；afterClear / consumeTypes / types / recommendLv 为取值之一；flags 需含其一；excludeFlags 不得含；nameContains / excludeNameContains 按关卡名（含日文原名）；warNameContains 按战争名。",
+ "_source": "https://fgo.wiki/w/FGO黑话·梗·成句/机制相关/周回·高难",
+ "categories": {
+  "周回本": {
+   "aliases": [
+    "周回",
+    "刷本",
+    "材料本",
+    "farm本"
+   ],
+   "afterClear": [
+    "repeatLast",
+    "resetInterval"
+   ],
+   "consumeTypes": [
+    "ap",
+    "apAndItem",
+    "rp"
+   ],
+   "excludeFlags": [
+    "noBattle",
+    "superBoss",
+    "recollection"
+   ],
+   "excludeNameContains": [
+    "高難易度",
+    "高难度",
+    "超高難易度",
+    "超高难度",
+    "リコレクション",
+    "回忆关卡",
+    "ミッションクエスト",
+    "任务关卡",
+    "メモリアルクエスト",
+    "纪念关卡"
+   ]
+  },
+  "自由本": {
+   "aliases": [
+    "自由关卡",
+    "free本",
+    "FQ"
+   ],
+   "base": "周回本",
+   "types": [
+    "free"
+   ]
+  },
+  "活动本": {
+   "aliases": [
+    "活动材料本",
+    "活动周回本"
+   ],
+   "base": "周回本",
+   "types": [
+    "event"
+   ],
+   "excludeFlags": [
+    "raid"
+   ]
+  },
+  "讨伐本": {
+   "aliases": [
+    "全服讨伐",
+    "raid"
+   ],
+   "base": "周回本",
+   "flags": [
+    "raid"
+   ]
+  },
+  "日常本": {
+   "aliases": [
+    "每日任务",
+    "曜日本"
+   ],
+   "base": "周回本",
+   "afterClear": [
+    "resetInterval"
+   ]
+  },
+  "种火本": {
+   "aliases": [
+    "狗粮本",
+    "种火"
+   ],
+   "base": "日常本",
+   "nameContains": [
+    "種火",
+    "种火"
+   ]
+  },
+  "宝物库": {
+   "aliases": [
+    "QP本"
+   ],
+   "base": "日常本",
+   "nameContains": [
+    "宝物庫",
+    "宝物库"
+   ]
+  },
+  "90++": {
+   "aliases": [
+    "90++本"
+   ],
+   "base": "周回本",
+   "recommendLv": [
+    "90++"
+   ]
+  },
+  "90+": {
+   "aliases": [
+    "90+本"
+   ],
+   "base": "周回本",
+   "recommendLv": [
+    "90+"
+   ]
+  },
+  "高难": {
+   "aliases": [
+    "高难本",
+    "高难度"
+   ],
+   "nameContains": [
+    "高難易度",
+    "高难度"
+   ],
+   "flagsAny": [
+    "superBoss"
+   ]
+  }
+ }
+}

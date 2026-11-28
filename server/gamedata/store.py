@@ -36,7 +36,7 @@ from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
 # 解析/建模逻辑变化时递增：同步发现现有库版本不同会强制重建（代码与数据一致）
-PARSER_VERSION = "2026.11.29-r6e"
+PARSER_VERSION = "2026.11.29-r6f"
 
 _SCHEMA = """
 CREATE TABLE snapshot (
@@ -77,7 +77,7 @@ CREATE INDEX idx_effect_tag_key ON effect_tag (effect_key);
 CREATE TABLE quest (
     id INTEGER PRIMARY KEY, name TEXT, original_name TEXT, type TEXT, war_id INTEGER,
     war_name TEXT, spot_name TEXT, recommend_lv TEXT, phases TEXT, phases_with_enemies TEXT,
-    opened_at INTEGER, closed_at INTEGER, consume INTEGER, consume_type TEXT, after_clear TEXT
+    opened_at INTEGER, closed_at INTEGER, consume INTEGER, consume_type TEXT, after_clear TEXT, flags TEXT
 );
 CREATE INDEX idx_quest_type ON quest (type);
 CREATE TABLE quest_phase (
@@ -93,7 +93,7 @@ CREATE TABLE enemy (
     quest_id INTEGER, phase INTEGER, wave INTEGER, unique_id INTEGER, deck TEXT, deck_id INTEGER,
     npc_id INTEGER, svt_id INTEGER, name TEXT, class_name TEXT, attribute TEXT, lv INTEGER,
     hp INTEGER, atk INTEGER, death_rate INTEGER, charge_turn INTEGER, role_type TEXT,
-    traits TEXT, shift_npc_ids TEXT, skills TEXT, noble_phantasm TEXT, passive_ids TEXT
+    traits TEXT, shift_npc_ids TEXT, skills TEXT, noble_phantasm TEXT, passive_ids TEXT, td_rate INTEGER
 );
 CREATE INDEX idx_enemy_phase ON enemy (quest_id, phase);
 CREATE TABLE war (id INTEGER PRIMARY KEY, name TEXT, long_name TEXT, age TEXT, event_id INTEGER);
@@ -138,7 +138,7 @@ CREATE INDEX idx_drop_object ON quest_drop (object_type, object_id);
 
 def _insert_quests(conn: sqlite3.Connection, quests: QuestIngestResult) -> None:
     conn.executemany(
-        "INSERT INTO quest VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO quest VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [
             (
                 q.id,
@@ -156,6 +156,7 @@ def _insert_quests(conn: sqlite3.Connection, quests: QuestIngestResult) -> None:
                 q.consume,
                 q.consume_type,
                 q.after_clear,
+                json.dumps(q.flags),
             )
             for q in quests.quests
         ],
@@ -182,7 +183,7 @@ def _insert_quests(conn: sqlite3.Connection, quests: QuestIngestResult) -> None:
         ],
     )
     conn.executemany(
-        "INSERT INTO enemy VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO enemy VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [
             (
                 e.quest_id,
@@ -207,6 +208,7 @@ def _insert_quests(conn: sqlite3.Connection, quests: QuestIngestResult) -> None:
                 json.dumps(e.skills),
                 json.dumps(e.noble_phantasm),
                 json.dumps(e.passive_ids),
+                e.td_rate,
             )
             for e in quests.enemies
         ],
@@ -538,6 +540,9 @@ class FactStore:
                     **sk,
                     "np_charges": tuple((t, tuple(v)) for t, v in sk.get("np_charges", [])),
                     "buffs": tuple((t, b, tuple(v), tuple(cs), tuple(co)) for t, b, v, cs, co in sk.get("buffs", [])),
+                    "cooldown": tuple(sk.get("cooldown", [])),
+                    "buff_turns": tuple(tuple(x) for x in sk.get("buff_turns", [])),
+                    "buff_counts": tuple(tuple(x) for x in sk.get("buff_counts", [])),
                 }
             )
             for sk in json.loads(r["skills"])
@@ -637,6 +642,7 @@ class FactStore:
                     skills=tuple(tuple(x) for x in json.loads(r["skills"])),
                     noble_phantasm=tuple(np_raw) if np_raw else None,
                     passive_ids=tuple(json.loads(r["passive_ids"])),
+                    td_rate=r["td_rate"] or 1000,
                 )
             )
         return result
@@ -659,6 +665,7 @@ def _row_to_quest(r: sqlite3.Row) -> Quest:
         consume=r["consume"] or 0,
         consume_type=r["consume_type"] or "",
         after_clear=r["after_clear"] or "",
+        flags=tuple(json.loads(r["flags"] or "[]")),
     )
 
 
