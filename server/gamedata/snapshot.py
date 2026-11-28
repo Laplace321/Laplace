@@ -27,7 +27,18 @@ TRIGGER_FILE = "trigger_skills.json"
 WAR_FILE = "nice_war.json"
 EQUIP_FILE = {"JP": "nice_equip_lang_en.json", "CN": "nice_equip.json"}
 # 内容域（原链路 B）：活动、卡池、道具；日服用原文（中文名由国服库与 Mooncell 提供）
-CONTENT_FILES = ("nice_event.json", "nice_gacha.json", "nice_item.json", "nice_mystic_code.json")
+CONTENT_FILES = (
+    "nice_event.json",
+    "nice_gacha.json",
+    "nice_item.json",
+    "nice_mystic_code.json",
+    # 计算用常量与关系表（R6.0），与 server/gamedata/constants.py 的 CONSTANT_FILES 一致
+    "NiceConstant.json",
+    "NiceUserLevel.json",
+    "NiceClassAttackRate.json",
+    "NiceClassRelation.json",
+    "NiceAttributeRelation.json",
+)
 # 国服官方中文名（小文件），供日服快照补 name_cn；保存为 cn_<原文件名>
 CN_NAME_FILES = ("basic_servant.json", "basic_equip.json")
 MANIFEST = "manifest.json"

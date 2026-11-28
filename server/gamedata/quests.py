@@ -159,6 +159,8 @@ def ingest_quests(
                 phase=phase,
                 field_traits=trait_ids(detail.get("individuality")),
                 stage_count=len(detail.get("stages", [])),
+                bond=int(detail.get("bond", 0) or 0),
+                exp=int(detail.get("exp", 0) or 0),
             )
         )
         for item in detail.get("restrictions", []):

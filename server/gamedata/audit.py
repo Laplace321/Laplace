@@ -65,6 +65,13 @@ def _top(counter: Counter, n: int = 12) -> list:
     return [[list(k) if isinstance(k, tuple) else k, v] for k, v in counter.most_common(n)]
 
 
+class _EmptyDetail:
+    bond_growth: tuple = ()
+
+
+EMPTY_DETAIL = _EmptyDetail()
+
+
 def run_audit(
     store: FactStore,
     catalog: EffectCatalog,
@@ -314,6 +321,32 @@ def run_audit(
             stats.get("unmatchable_effects", []),
         )
     )
+
+    # D21 hard：计算层所需的常量与关系表缺失（R6.0；缺失时计算器无法给出可信结果）（L1）
+    required = {
+        "羁绊倍率上限": store.constant("MAX_FRIEND_SHIP_UP_RATIO"),
+        "御主 COST 上限": store.max_user_cost(),
+        "职阶攻击补正": store.class_attack_rate("saber"),
+        "职阶克制": store.class_relation("saber", "lancer"),
+        "属性克制": store.attribute_relation("human", "sky"),
+    }
+    missing = [name for name, value in required.items() if value is None]
+    findings.append(Finding("D21", "计算所需常量或关系表缺失", "L1", "hard", len(missing), missing))
+
+    # D22 gap：从者缺羁绊曲线（羁绊计算无法给出所需场次）（L2）
+    no_curve = [
+        [e.collection_no, e.name]
+        for e in store.entities.values()
+        if e.kind == "servant" and e.collection_no > 0 and not (store.detail(e.id) or EMPTY_DETAIL).bond_growth
+    ]
+    findings.append(Finding("D22", "从者缺羁绊曲线", "L2", "gap", len(no_curve), no_curve[:10]))
+
+    # D23 review：有敌人明细的阶段基础羁绊为 0（多为剧情 / 活动特殊关，羁绊计算会明确提示）（L1）
+    zero_bond = [
+        [qid, ph]
+        for qid, ph in conn.execute("SELECT quest_id, phase FROM quest_phase WHERE stage_count > 0 AND bond = 0")
+    ]
+    findings.append(Finding("D23", "有明细的关卡阶段基础羁绊为 0", "L1", "review", len(zero_bond), zero_bond[:10]))
     return findings
 
 

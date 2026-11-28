@@ -35,7 +35,7 @@ from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
 # 解析/建模逻辑变化时递增：同步发现现有库版本不同会强制重建（代码与数据一致）
-PARSER_VERSION = "2026.11.28-r5g"
+PARSER_VERSION = "2026.11.29-r6a"
 
 _SCHEMA = """
 CREATE TABLE snapshot (
@@ -58,7 +58,8 @@ CREATE TABLE skill_variant (
 CREATE TABLE entity_detail (
     entity_id INTEGER PRIMARY KEY, atk_base INTEGER, atk_max INTEGER, hp_base INTEGER, hp_max INTEGER,
     lv_max INTEGER, cost INTEGER, cards TEXT, attribute TEXT, gender TEXT, traits TEXT, trait_adds TEXT,
-    star_gen INTEGER, star_absorb INTEGER, instant_death_chance INTEGER, hits_distribution TEXT
+    star_gen INTEGER, star_absorb INTEGER, instant_death_chance INTEGER, hits_distribution TEXT,
+    bond_growth TEXT
 );
 CREATE TABLE func_fact (
     fact_id INTEGER PRIMARY KEY, entity_id INTEGER, source TEXT, owner_id INTEGER,
@@ -79,7 +80,7 @@ CREATE TABLE quest (
 );
 CREATE INDEX idx_quest_type ON quest (type);
 CREATE TABLE quest_phase (
-    quest_id INTEGER, phase INTEGER, field_traits TEXT, stage_count INTEGER,
+    quest_id INTEGER, phase INTEGER, field_traits TEXT, stage_count INTEGER, bond INTEGER, exp INTEGER,
     PRIMARY KEY (quest_id, phase)
 );
 CREATE TABLE quest_restriction (
@@ -116,6 +117,11 @@ CREATE TABLE item (
 CREATE TABLE mystic_code (
     id INTEGER PRIMARY KEY, name TEXT, name_cn TEXT, max_lv INTEGER, skills TEXT
 );
+CREATE TABLE game_constant (key TEXT PRIMARY KEY, value INTEGER);
+CREATE TABLE user_level (lv INTEGER PRIMARY KEY, max_cost INTEGER, max_ap INTEGER);
+CREATE TABLE class_attack_rate (class_name TEXT PRIMARY KEY, rate INTEGER);
+CREATE TABLE class_relation (atk TEXT, def TEXT, rate INTEGER, PRIMARY KEY (atk, def));
+CREATE TABLE attribute_relation (atk TEXT, def TEXT, rate INTEGER, PRIMARY KEY (atk, def));
 CREATE TABLE material_need (
     entity_id INTEGER, kind TEXT, level INTEGER, item_id INTEGER, amount INTEGER, qp INTEGER
 );
@@ -154,8 +160,8 @@ def _insert_quests(conn: sqlite3.Connection, quests: QuestIngestResult) -> None:
         ],
     )
     conn.executemany(
-        "INSERT INTO quest_phase VALUES (?,?,?,?)",
-        [(p.quest_id, p.phase, json.dumps(p.field_traits), p.stage_count) for p in quests.phases],
+        "INSERT INTO quest_phase VALUES (?,?,?,?,?,?)",
+        [(p.quest_id, p.phase, json.dumps(p.field_traits), p.stage_count, p.bond, p.exp) for p in quests.phases],
     )
     conn.executemany(
         "INSERT INTO quest_restriction VALUES (?,?,?,?,?,?,?,?,?)",
@@ -254,6 +260,19 @@ def _insert_content(conn: sqlite3.Connection, content: ContentIngestResult, drop
             for m in content.mystic_codes
         ],
     )
+    consts = content.constants
+    if consts is not None:
+        conn.executemany("INSERT INTO game_constant VALUES (?,?)", sorted(consts.values.items()))
+        conn.executemany(
+            "INSERT INTO user_level VALUES (?,?,?)", [(lv, c, a) for lv, (c, a) in consts.user_levels.items()]
+        )
+        conn.executemany("INSERT INTO class_attack_rate VALUES (?,?)", sorted(consts.class_attack_rate.items()))
+        conn.executemany(
+            "INSERT INTO class_relation VALUES (?,?,?)", [(*k, v) for k, v in consts.class_relation.items()]
+        )
+        conn.executemany(
+            "INSERT INTO attribute_relation VALUES (?,?,?)", [(*k, v) for k, v in consts.attribute_relation.items()]
+        )
     conn.executemany("INSERT INTO material_need VALUES (?,?,?,?,?,?)", [astuple(m) for m in content.materials])
     conn.executemany(
         "INSERT INTO quest_drop VALUES (?,?,?,?,?,?,?,?,?)", [(*astuple(d), drop_region) for d in content.drops]
@@ -290,7 +309,7 @@ def build_store(
             [_variant_row(v) for v in data.variants],
         )
         conn.executemany(
-            "INSERT OR REPLACE INTO entity_detail VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO entity_detail VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             [_detail_row(d) for d in data.details],
         )
         conn.executemany("INSERT OR IGNORE INTO entity_alias VALUES (?,?,?)", data.aliases)
@@ -360,6 +379,7 @@ def build_store(
             "gachas": len(content.gachas) if content else 0,
             "items": len(content.items) if content else 0,
             "mystic_codes": len(content.mystic_codes) if content else 0,
+            "game_constants": len(content.constants.values) if content and content.constants else 0,
             "material_needs": len(content.materials) if content else 0,
             "drops": len(content.drops) if content else 0,
             "drop_source_region": (drop_region or meta.region) if content else None,
@@ -496,6 +516,31 @@ class FactStore:
         skills = tuple(MysticCodeSkill(**sk) for sk in json.loads(r["skills"]))
         return MysticCode(r["id"], r["name"], skills, r["max_lv"], r["name_cn"])
 
+    # ── 计算用常量（R6.0）──────────────────────────────────
+
+    def _scalar(self, sql: str, args: tuple = ()) -> int | None:
+        try:
+            row = self._conn.execute(sql, args).fetchone()
+        except sqlite3.OperationalError:  # 旧库无此表
+            return None
+        return None if row is None else row[0]
+
+    def constant(self, key: str) -> int | None:
+        return self._scalar("SELECT value FROM game_constant WHERE key=?", (key,))
+
+    def max_user_cost(self) -> int | None:
+        """御主满级的 COST 上限。"""
+        return self._scalar("SELECT max_cost FROM user_level ORDER BY lv DESC LIMIT 1")
+
+    def class_attack_rate(self, class_name: str) -> int | None:
+        return self._scalar("SELECT rate FROM class_attack_rate WHERE class_name=?", (class_name,))
+
+    def class_relation(self, atk: str, dfn: str) -> int | None:
+        return self._scalar("SELECT rate FROM class_relation WHERE atk=? AND def=?", (atk, dfn))
+
+    def attribute_relation(self, atk: str, dfn: str) -> int | None:
+        return self._scalar("SELECT rate FROM attribute_relation WHERE atk=? AND def=?", (atk, dfn))
+
     def quest(self, quest_id: int) -> Quest | None:
         row = self._conn.execute("SELECT * FROM quest WHERE id = ?", (quest_id,)).fetchone()
         return _row_to_quest(row) if row else None
@@ -504,7 +549,9 @@ class FactStore:
         r = self._conn.execute("SELECT * FROM quest_phase WHERE quest_id=? AND phase=?", (quest_id, phase)).fetchone()
         if r is None:
             return None
-        return QuestPhase(r["quest_id"], r["phase"], tuple(json.loads(r["field_traits"])), r["stage_count"])
+        return QuestPhase(
+            r["quest_id"], r["phase"], tuple(json.loads(r["field_traits"])), r["stage_count"], r["bond"], r["exp"]
+        )
 
     def restrictions(self, quest_id: int, phase: int) -> list[QuestRestriction]:
         rows = self._conn.execute("SELECT * FROM quest_restriction WHERE quest_id=? AND phase=?", (quest_id, phase))
@@ -645,6 +692,7 @@ def _detail_row(d: EntityDetail) -> tuple:
         d.star_absorb,
         d.instant_death_chance,
         json.dumps(d.hits_distribution),
+        json.dumps(d.bond_growth),
     )
 
 
@@ -666,6 +714,7 @@ def _row_to_detail(r: sqlite3.Row) -> EntityDetail:
         star_absorb=r["star_absorb"],
         instant_death_chance=r["instant_death_chance"],
         hits_distribution=tuple((c, tuple(h)) for c, h in json.loads(r["hits_distribution"])),
+        bond_growth=tuple(json.loads(r["bond_growth"] or "[]")),
     )
 
 

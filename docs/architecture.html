@@ -722,6 +722,7 @@ query.find_quests(名称, 类型, 战争) · query.get_quest_phase(关卡, 阶�
   <li><strong>效果目录</strong>：未知 validate 规则加载即报错；单位由 FuncType / BuffAction 百分比基数推导，不再在查询入口分别换算。</li>
   <li><strong>作用对象</strong>：逐个声明 FuncTargetType 语义（如 <code>ptOther</code> 不含自身），未知枚举进入构建诊断。</li>
   <li><strong>证据</strong>：每条命中附技能版本、函数位置、原始值、换算值、作用对象、触发时机。</li>
+  <li><strong>计算输入（R6.0）</strong>：<code>gamedata/constants.py</code> 导入常量（羁绊倍率上限等）、御主 COST、职阶攻击补正、职阶 / 属性克制；关卡阶段含基础羁绊与经验，从者详情含羁绊曲线，供 L5 计算层读取。</li>
   <li><strong>分享链接讲解（R5.7，ADR-036 方案 B）</strong>：消息含 Chaldea Laplace 分享链接时进入 <code>share_link</code> 节点，本地解码（<code>gamedata/share_link.py</code>，不请求 Chaldea 服务器）并经事实库讲解关卡、魔术礼装、编队与逐回合操作；L2 新增 <code>mystic_code</code> 表。</li>
   <li><strong>编排层接入（R5.6）</strong>：开关 <code>LAPLACE_QUERY_PATH=ir</code> 时，分类为数据问题（原链路 A / B）后进入 <code>query_ir</code> 节点：大模型写查询 → 程序执行 → 无法执行时附原因重写（最多 2 次）→ 澄清走 clarify，结果与暂不支持交给 generate；追问沿用上一轮查询。模型顺序 gpt-6.1-sol → claude-sonnet-5.5 → gpt-5.4-mini（选型报告 <code>docs/audits/2026-11-28-llm-model-selection.md</code>）。</li>
   <li><strong>查询中间语言（R5.5，ADR-037）</strong>：大模型只输出中文字段的结构化查询（<code>ir.py</code>），不接触内部枚举；程序校验、确定性编译到 L4 并执行（<code>ir_exec.py</code>），结果为「结果 / 澄清 / 暂不支持 / 无法执行」；条件树支持全部满足 / 任一满足 / 排除；依据写明「仅对某特性生效」；预留实体引用、效果分组、推荐；评测集 <code>python -m server.gamedata eval-ir</code>。</li>

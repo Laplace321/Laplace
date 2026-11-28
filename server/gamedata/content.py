@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
+from server.gamedata.constants import GameConstants
 from server.gamedata.quests import war_display_name
 
 MATERIAL_KINDS = {
@@ -133,6 +134,7 @@ class ContentIngestResult:
     materials: list[MaterialNeed] = field(default_factory=list)
     drops: list[Drop] = field(default_factory=list)
     mystic_codes: list[MysticCode] = field(default_factory=list)
+    constants: GameConstants | None = None  # 计算用常量与关系表（R6.0）
 
 
 def _clean(text: str | None) -> str:

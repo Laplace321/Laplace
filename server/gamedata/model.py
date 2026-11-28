@@ -65,6 +65,7 @@ class EntityDetail:
     star_absorb: int = 0
     instant_death_chance: int = 0
     hits_distribution: tuple[tuple[str, tuple[int, ...]], ...] = ()  # (卡色编号, 各 hit 百分比)
+    bond_growth: tuple[int, ...] = ()  # 累计羁绊点数：第 i 项为升到 i+1 级所需累计值（R6.0）
 
 
 @dataclass(frozen=True)
@@ -233,6 +234,8 @@ class QuestPhase:
     phase: int
     field_traits: tuple[int, ...]
     stage_count: int
+    bond: int = 0  # 通关基础羁绊（每名参战从者，R6.0）
+    exp: int = 0  # 通关御主经验
 
 
 @dataclass(frozen=True)
