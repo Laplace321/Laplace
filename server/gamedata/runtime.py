@@ -24,6 +24,15 @@ def query_ir_enabled() -> bool:
     return os.getenv(QUERY_PATH_ENV, "legacy").strip().lower() == "ir"
 
 
+USERDATA_IMPORT_ENV = "LAPLACE_USERDATA_IMPORT"
+
+
+def userdata_import_enabled() -> bool:
+    """导入 Chaldea 用户数据：低优先级支线（ADR-038 修订），默认关闭；需同时开启新查询链路。"""
+    flag = os.getenv(USERDATA_IMPORT_ENV, "").strip().lower() in ("1", "true", "on", "yes")
+    return flag and query_ir_enabled()
+
+
 def _paths():
     from server.gamedata.builder import default_db_path
     from server.gamedata.snapshot import BUFF_ACTION_FILE, RAW_DIR
