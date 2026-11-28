@@ -64,6 +64,18 @@ def battle_phases(quest: dict) -> list[int]:
     return [p for p in quest.get("phases") or [] if p not in no_battle]
 
 
+_PLACEHOLDER_NAMES = frozenset({"", "-", "－"})
+
+
+def war_display_name(war: dict) -> str:
+    """战争显示名：短名是占位符（如「-」）时用全名，仍是占位符则留空，避免把占位值当名称展示。"""
+    for key in ("name", "longName"):
+        name = (war.get(key) or "").replace("\n", " ").strip()
+        if name not in _PLACEHOLDER_NAMES:
+            return name
+    return ""
+
+
 def _quest(war: dict, quest: dict) -> Quest:
     return Quest(
         id=int(quest["id"]),
@@ -71,13 +83,16 @@ def _quest(war: dict, quest: dict) -> Quest:
         original_name=quest.get("originalName", ""),
         type=quest.get("type", ""),
         war_id=int(quest.get("warId", war.get("id", 0))),
-        war_name=(war.get("name", "") or "").replace("\n", " "),
+        war_name=war_display_name(war),
         spot_name=quest.get("spotName", ""),
         recommend_lv=str(quest.get("recommendLv", "")),
         phases=tuple(quest.get("phases", [])),
         phases_with_enemies=tuple(battle_phases(quest)),
         opened_at=int(quest.get("openedAt", 0)),
         closed_at=int(quest.get("closedAt", 0)),
+        consume=int(quest.get("consume", 0) or 0),
+        consume_type=quest.get("consumeType", "") or "",
+        after_clear=quest.get("afterClear", "") or "",
     )
 
 

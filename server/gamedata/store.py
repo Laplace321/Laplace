@@ -11,10 +11,11 @@ import json
 import os
 import sqlite3
 from collections import Counter
-from dataclasses import asdict
+from dataclasses import asdict, astuple
 from pathlib import Path
 
 from server.gamedata.catalog import EffectCatalog
+from server.gamedata.content import ContentIngestResult
 from server.gamedata.ingest import IngestResult
 from server.gamedata.model import (
     BuffRef,
@@ -32,7 +33,7 @@ from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
 # 解析/建模逻辑变化时递增：同步发现现有库版本不同会强制重建（代码与数据一致）
-PARSER_VERSION = "2026.11.28-r4"
+PARSER_VERSION = "2026.11.28-r5b"
 
 _SCHEMA = """
 CREATE TABLE snapshot (
@@ -65,7 +66,7 @@ CREATE INDEX idx_effect_tag_key ON effect_tag (effect_key);
 CREATE TABLE quest (
     id INTEGER PRIMARY KEY, name TEXT, original_name TEXT, type TEXT, war_id INTEGER,
     war_name TEXT, spot_name TEXT, recommend_lv TEXT, phases TEXT, phases_with_enemies TEXT,
-    opened_at INTEGER, closed_at INTEGER
+    opened_at INTEGER, closed_at INTEGER, consume INTEGER, consume_type TEXT, after_clear TEXT
 );
 CREATE INDEX idx_quest_type ON quest (type);
 CREATE TABLE quest_phase (
@@ -84,12 +85,40 @@ CREATE TABLE enemy (
     traits TEXT, shift_npc_ids TEXT, skills TEXT, noble_phantasm TEXT, passive_ids TEXT
 );
 CREATE INDEX idx_enemy_phase ON enemy (quest_id, phase);
+CREATE TABLE war (id INTEGER PRIMARY KEY, name TEXT, long_name TEXT, age TEXT, event_id INTEGER);
+CREATE TABLE event (
+    id INTEGER PRIMARY KEY, type TEXT, name TEXT, started_at INTEGER, ended_at INTEGER,
+    finished_at INTEGER, war_ids TEXT, detail TEXT
+);
+CREATE INDEX idx_event_time ON event (started_at, ended_at);
+CREATE TABLE event_shop (
+    event_id INTEGER, shop_id INTEGER, name TEXT, purchase_type TEXT, target_ids TEXT, set_num INTEGER,
+    cost_item_id INTEGER, cost_amount INTEGER, limit_num INTEGER, PRIMARY KEY (event_id, shop_id)
+);
+CREATE TABLE gacha (
+    id INTEGER PRIMARY KEY, name TEXT, type TEXT, opened_at INTEGER, closed_at INTEGER, featured_svt_ids TEXT
+);
+CREATE TABLE gacha_featured (gacha_id INTEGER, svt_id INTEGER, PRIMARY KEY (gacha_id, svt_id));
+CREATE INDEX idx_gacha_featured_svt ON gacha_featured (svt_id);
+CREATE TABLE item (
+    id INTEGER PRIMARY KEY, name TEXT, type TEXT, uses TEXT, background TEXT, event_id INTEGER, detail TEXT
+);
+CREATE TABLE material_need (
+    entity_id INTEGER, kind TEXT, level INTEGER, item_id INTEGER, amount INTEGER, qp INTEGER
+);
+CREATE INDEX idx_material_item ON material_need (item_id);
+CREATE INDEX idx_material_entity ON material_need (entity_id);
+CREATE TABLE quest_drop (
+    quest_id INTEGER, phase INTEGER, object_type TEXT, object_id INTEGER, num INTEGER,
+    drop_count INTEGER, runs INTEGER, drop_expected REAL, source_region TEXT
+);
+CREATE INDEX idx_drop_object ON quest_drop (object_type, object_id);
 """
 
 
 def _insert_quests(conn: sqlite3.Connection, quests: QuestIngestResult) -> None:
     conn.executemany(
-        "INSERT INTO quest VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO quest VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [
             (
                 q.id,
@@ -104,6 +133,9 @@ def _insert_quests(conn: sqlite3.Connection, quests: QuestIngestResult) -> None:
                 json.dumps(q.phases_with_enemies),
                 q.opened_at,
                 q.closed_at,
+                q.consume,
+                q.consume_type,
+                q.after_clear,
             )
             for q in quests.quests
         ],
@@ -161,12 +193,58 @@ def _insert_quests(conn: sqlite3.Connection, quests: QuestIngestResult) -> None:
     )
 
 
+def _insert_content(conn: sqlite3.Connection, content: ContentIngestResult, drop_region: str) -> None:
+    conn.executemany("INSERT OR REPLACE INTO war VALUES (?,?,?,?,?)", [astuple(w) for w in content.wars])
+    conn.executemany(
+        "INSERT OR REPLACE INTO event VALUES (?,?,?,?,?,?,?,?)",
+        [
+            (e.id, e.type, e.name, e.started_at, e.ended_at, e.finished_at, json.dumps(e.war_ids), e.detail)
+            for e in content.events
+        ],
+    )
+    conn.executemany(
+        "INSERT OR REPLACE INTO event_shop VALUES (?,?,?,?,?,?,?,?,?)",
+        [
+            (
+                s.event_id,
+                s.shop_id,
+                s.name,
+                s.purchase_type,
+                json.dumps(s.target_ids),
+                s.set_num,
+                s.cost_item_id,
+                s.cost_amount,
+                s.limit_num,
+            )
+            for s in content.shop
+        ],
+    )
+    conn.executemany(
+        "INSERT OR REPLACE INTO gacha VALUES (?,?,?,?,?,?)",
+        [(g.id, g.name, g.type, g.opened_at, g.closed_at, json.dumps(g.featured_svt_ids)) for g in content.gachas],
+    )
+    conn.executemany(
+        "INSERT OR IGNORE INTO gacha_featured VALUES (?,?)",
+        [(g.id, s) for g in content.gachas for s in g.featured_svt_ids],
+    )
+    conn.executemany(
+        "INSERT OR REPLACE INTO item VALUES (?,?,?,?,?,?,?)",
+        [(i.id, i.name, i.type, json.dumps(i.uses), i.background, i.event_id, i.detail) for i in content.items],
+    )
+    conn.executemany("INSERT INTO material_need VALUES (?,?,?,?,?,?)", [astuple(m) for m in content.materials])
+    conn.executemany(
+        "INSERT INTO quest_drop VALUES (?,?,?,?,?,?,?,?,?)", [(*astuple(d), drop_region) for d in content.drops]
+    )
+
+
 def build_store(
     path: Path,
     data: IngestResult,
     catalog: EffectCatalog,
     meta: SnapshotMeta,
     quests: QuestIngestResult | None = None,
+    content: ContentIngestResult | None = None,
+    drop_region: str | None = None,
 ) -> dict:
     """构建事实库并原子替换到 path。返回构建统计（含未知目标、缺失子技能、缺失关卡阶段等诊断）。"""
     tmp = path.with_suffix(path.suffix + ".building")
@@ -226,6 +304,8 @@ def build_store(
         conn.executemany("INSERT OR IGNORE INTO effect_tag VALUES (?,?)", tag_rows)
         if quests is not None:
             _insert_quests(conn, quests)
+        if content is not None:
+            _insert_content(conn, content, drop_region or meta.region)
         tagged = len(tag_rows)
         stats = {
             "entities": len(data.entities),
@@ -245,6 +325,12 @@ def build_store(
             "quest_phases_with_detail": len(quests.phases) if quests else 0,
             "enemies": len(quests.enemies) if quests else 0,
             "missing_quest_phases": [list(p) for p in quests.missing_phases] if quests else [],
+            "events": len(content.events) if content else 0,
+            "gachas": len(content.gachas) if content else 0,
+            "items": len(content.items) if content else 0,
+            "material_needs": len(content.materials) if content else 0,
+            "drops": len(content.drops) if content else 0,
+            "drop_source_region": (drop_region or meta.region) if content else None,
         }
         conn.execute(
             "INSERT INTO snapshot VALUES (?,?,?,?,?,?,?,?)",
@@ -427,6 +513,9 @@ def _row_to_quest(r: sqlite3.Row) -> Quest:
         phases_with_enemies=tuple(json.loads(r["phases_with_enemies"])),
         opened_at=r["opened_at"],
         closed_at=r["closed_at"],
+        consume=r["consume"] or 0,
+        consume_type=r["consume_type"] or "",
+        after_clear=r["after_clear"] or "",
     )
 
 

@@ -26,6 +26,8 @@ BUFF_ACTION_FILE = "NiceBuffList.ActionList.json"
 TRIGGER_FILE = "trigger_skills.json"
 WAR_FILE = "nice_war.json"
 EQUIP_FILE = {"JP": "nice_equip_lang_en.json", "CN": "nice_equip.json"}
+# 内容域（原链路 B）：活动、卡池、道具；日服用原文（中文名由国服库与 Mooncell 提供）
+CONTENT_FILES = ("nice_event.json", "nice_gacha.json", "nice_item.json")
 # 国服官方中文名（小文件），供日服快照补 name_cn；保存为 cn_<原文件名>
 CN_NAME_FILES = ("basic_servant.json", "basic_equip.json")
 MANIFEST = "manifest.json"
@@ -168,7 +170,7 @@ def fetch_snapshot(
     info = info_resp.json()
     current = read_manifest(region, root)
     if current and current.info_hash == info.get("hash") and not force:
-        required = [SERVANT_FILE[region], EQUIP_FILE[region], BUFF_ACTION_FILE, WAR_FILE, TRIGGER_FILE]
+        required = [SERVANT_FILE[region], EQUIP_FILE[region], BUFF_ACTION_FILE, WAR_FILE, TRIGGER_FILE, *CONTENT_FILES]
         if region != "CN":
             required += [f"cn_{name}" for name in CN_NAME_FILES]
         # 代码新增了快照文件类型时，即使哈希未变也重新下载
@@ -182,7 +184,8 @@ def fetch_snapshot(
         (staging / "info.json").write_text(json.dumps(info), encoding="utf-8")
         files = {"info.json": _sha256(staging / "info.json")}
         downloads = [
-            (region, name, name) for name in (SERVANT_FILE[region], EQUIP_FILE[region], BUFF_ACTION_FILE, WAR_FILE)
+            (region, name, name)
+            for name in (SERVANT_FILE[region], EQUIP_FILE[region], BUFF_ACTION_FILE, WAR_FILE, *CONTENT_FILES)
         ]
         if region != "CN":
             downloads += [("CN", name, f"cn_{name}") for name in CN_NAME_FILES]
@@ -287,6 +290,12 @@ def load_quest_phases(
         if path.exists():
             details[pair] = json.loads(path.read_text(encoding="utf-8"))
     return details
+
+
+def load_content_file(region: str, name: str, root: Path = RAW_DIR) -> list[dict]:
+    """读取内容域导出文件；缺失时返回空列表（由构建统计体现）。"""
+    path = root / region / name
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
 
 
 def load_wars(region: str, root: Path = RAW_DIR) -> list[dict]:

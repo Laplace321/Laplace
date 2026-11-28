@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 from server.gamedata.catalog import EffectCatalog
+from server.gamedata.content import ingest_content
 from server.gamedata.ingest import cn_name_map, ingest_equips, ingest_servants
 from server.gamedata.mooncell import fetch_mooncell_names, load_mooncell_names
 from server.gamedata.quests import ingest_quests, select_detail_phases
@@ -16,6 +17,7 @@ from server.gamedata.snapshot import (
     fetch_quest_phases,
     fetch_snapshot,
     fetch_trigger_skills_recursive,
+    load_content_file,
     load_quest_phases,
     load_snapshot,
     load_wars,
@@ -59,7 +61,7 @@ def _build_quests(region: str, fetch: bool, force: bool):
     wars = load_wars(region, RAW_DIR)
     if not wars:
         print("快照中没有 nice_war.json，跳过关卡数据（使用 --fetch 下载）")
-        return None, 0
+        return None, 0, []
     config = json.loads((CONFIG_DIR / "quest_sync.json").read_text(encoding="utf-8"))
     pairs = select_detail_phases(wars, config)
     fetched = 0
@@ -68,7 +70,16 @@ def _build_quests(region: str, fetch: bool, force: bool):
             pairs, region, RAW_DIR, force=force, workers=int(config.get("requestWorkers", 4))
         )
         print(f"关卡阶段明细：范围 {len(pairs)}，本次拉取 {fetched}，失败 {len(failed)}")
-    return ingest_quests(wars, load_quest_phases(pairs, region, RAW_DIR), pairs), fetched
+    return ingest_quests(wars, load_quest_phases(pairs, region, RAW_DIR), pairs), fetched, pairs
+
+
+def _drop_details(region: str, pairs: list[tuple[int, int]]) -> tuple[dict, str]:
+    """掉落统计：优先本区服；国服导出没有掉落统计时，用相同关卡 ID 的日服统计并标注来源区服。"""
+    details = load_quest_phases(pairs, region, RAW_DIR)
+    if any(d.get("drops") for d in details.values()) or region == "JP":
+        return details, region
+    jp = load_quest_phases(pairs, "JP", RAW_DIR)
+    return (jp, "JP") if any(d.get("drops") for d in jp.values()) else (details, region)
 
 
 def build_region(region: str, fetch: bool, force: bool, refresh_triggers: bool = False) -> dict | None:
@@ -84,7 +95,7 @@ def build_region(region: str, fetch: bool, force: bool, refresh_triggers: bool =
         except Exception as exc:  # Mooncell 不可用不阻塞构建，沿用缓存并在统计中上报
             mooncell_error = f"{type(exc).__name__}: {exc}"
             print(f"Mooncell 同步失败，沿用缓存: {mooncell_error}")
-    quests, new_phases = _build_quests(region, fetch, force)
+    quests, new_phases, pairs = _build_quests(region, fetch, force)
     unchanged = fetch and not changed and not new_phases and not mooncell_changed
     if unchanged and built_parser_version(region) == PARSER_VERSION and not force:
         print("数据未变化，跳过构建")
@@ -115,10 +126,20 @@ def build_region(region: str, fetch: bool, force: bool, refresh_triggers: bool =
         result=data,
         mooncell=mooncell,
     )
+    content = ingest_content(servants=snap.servants)  # 从者素材需求，需在释放原始数据前提取
     meta = snap.meta
     del snap  # 原始 JSON 占用大部分内存，导入完成后尽早释放（线上机器内存有限）
     gc.collect()
-    stats = build_store(default_db_path(region), data, catalog, meta, quests)
+    # 内容域导出体积大（活动约 43 MB），逐个加载、导入后立即释放，控制峰值内存
+    ingest_content(wars=load_wars(region, RAW_DIR), result=content)
+    for key, name in (("events", "nice_event.json"), ("gachas", "nice_gacha.json"), ("items", "nice_item.json")):
+        ingest_content(**{key: load_content_file(region, name)}, result=content)
+        gc.collect()
+    drop_details, drop_region = _drop_details(region, pairs)
+    ingest_content(phase_details=drop_details, result=content)
+    del drop_details
+    gc.collect()
+    stats = build_store(default_db_path(region), data, catalog, meta, quests, content, drop_region)
     stats["mooncell_revisions"] = mooncell.revisions
     if mooncell_error:
         stats["mooncell_error"] = mooncell_error

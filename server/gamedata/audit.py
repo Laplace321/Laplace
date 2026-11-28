@@ -196,6 +196,35 @@ def run_audit(store: FactStore, catalog: EffectCatalog, *, trait_names: dict[str
     ).fetchone()[0]
     findings.append(Finding("D13b", "有阶段结构但无敌人明细的关卡阶段", "L1", "review", empty, []))
 
+    # D16 hard：占位值被当作名称（如章节名「-」）（L2）
+    placeholder = conn.execute(
+        "SELECT count(*) FROM quest WHERE war_name IN ('-', '－') OR name IN ('-', '－')"
+    ).fetchone()[0]
+    findings.append(Finding("D16", "关卡 / 章节名称为占位值", "L2", "hard", placeholder, []))
+
+    # D17 内容域引用的道具没有名称（素材、掉落、兑换消耗）（L2）
+    missing_items = conn.execute(
+        "SELECT count(DISTINCT x) FROM ("
+        " SELECT item_id x FROM material_need UNION ALL"
+        " SELECT object_id FROM quest_drop WHERE object_type='item' UNION ALL"
+        " SELECT cost_item_id FROM event_shop WHERE cost_item_id IS NOT NULL)"
+        " WHERE x NOT IN (SELECT id FROM item WHERE name != '')"
+    ).fetchone()[0]
+    findings.append(Finding("D17", "内容域引用但无名称的道具", "L2", "gap", missing_items, []))
+
+    # D18 道具名非中文（日服库未关联国服名）（L2）
+    non_cn_items = conn.execute(
+        "SELECT count(*) FROM item WHERE name GLOB '*[ぁ-んァ-ヶ]*' OR (name != '' AND name NOT GLOB '*[一-龥]*')"
+    ).fetchone()[0]
+    findings.append(Finding("D18", "道具名称不是中文", "L2", "gap", non_cn_items, []))
+
+    # D19 掉落统计里的一次性关卡（通关即关闭），推荐刷取地点时必须排除（L4 过滤，L2 提供字段）
+    one_off = conn.execute(
+        "SELECT count(DISTINCT d.quest_id) FROM quest_drop d JOIN quest q ON q.id = d.quest_id "
+        "WHERE q.after_clear NOT IN ('repeatLast', 'repeatFirst')"
+    ).fetchone()[0]
+    findings.append(Finding("D19", "掉落统计中的一次性关卡（刷取推荐需排除）", "L4", "review", one_off, []))
+
     # D14 hard：作用对象未声明、效果目录无法匹配、子技能缺失新增 → 必须为 0（由构建诊断同步检查）
     stats = store.snapshot().get("built_stats", {})
     findings.append(

@@ -139,6 +139,9 @@ class Quest:
     phases_with_enemies: tuple[int, ...]
     opened_at: int
     closed_at: int
+    consume: int = 0  # 体力（AP）或其他消耗数量
+    consume_type: str = ""
+    after_clear: str = ""  # repeatLast / repeatFirst 可反复挑战；close 通关后关闭（一次性）
 
 
 @dataclass(frozen=True)
