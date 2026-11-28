@@ -157,10 +157,10 @@ def run_audit(
             continue
         for col in ("buff_ck_self", "buff_ck_op", "trait_vals", "functvals"):
             for tid in json.loads(r[col] or "[]"):
-                referenced[int(tid)] += 1
+                referenced[abs(int(tid))] += 1  # 负数为「不具有该特性」，名称同正数
     for (vals,) in conn.execute("SELECT target_vals FROM quest_restriction WHERE type='individuality'"):
         for tid in json.loads(vals or "[]"):
-            referenced[int(tid)] += 1
+            referenced[abs(int(tid))] += 1
     unnamed = Counter({tid: n for tid, n in referenced.items() if naming.trait(tid) is None})
     findings.append(Finding("D5", "被引用但没有中文名的特性 ID", "L1", "gap", len(unnamed), _top(unnamed, 20)))
 

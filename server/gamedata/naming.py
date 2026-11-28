@@ -51,6 +51,9 @@ class Naming:
         return cls(traits, enums, naming, entity_name)
 
     def trait(self, trait_id: int) -> str | None:
+        if trait_id < 0:  # 负数表示「不具有该特性」（L2 保留 Atlas 的 negative 标记）
+            base = self.trait(-trait_id)
+            return f"非{base}" if base else None
         entry = self._traits.get(str(trait_id)) or {}
         name = entry.get("CN")
         if name:
@@ -98,7 +101,9 @@ class Naming:
         return (self._overrides.get("cards") or {}).get(str(code))
 
     def class_name(self, key: str) -> str | None:
-        return (self._overrides.get("class_name") or {}).get(key) or self.enum("svt_class", key)
+        # 可运营配置的键是小写（mooncancer / alterego），Atlas 为驼峰（moonCancer / alterEgo）
+        table = self._overrides.get("class_name") or {}
+        return table.get(key) or table.get(key.lower()) or self.enum("svt_class", key)
 
     def target(self, raw: str) -> str | None:
         return self.enum("func_target_type", raw)

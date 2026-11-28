@@ -39,7 +39,14 @@ class IngestResult:
 
 
 def trait_ids(items: Iterable) -> tuple[int, ...]:
-    return tuple(int(t["id"]) if isinstance(t, dict) else int(t) for t in items or ())
+    """特性列表 → 带符号的特性 ID：Atlas 以 negative=true 表示「不具有该特性」，记为负数（与游戏内部约定一致）。"""
+    out = []
+    for t in items or ():
+        if isinstance(t, dict):
+            out.append(-int(t["id"]) if t.get("negative") else int(t["id"]))
+        else:
+            out.append(int(t))
+    return tuple(out)
 
 
 def _value_row(svals: list | None, key: str = "Value") -> tuple[int | None, ...]:
