@@ -51,7 +51,7 @@ def quest_waves(store: FactStore, quest_id: int, phase: int) -> dict[int, list[E
             continue
         bars = [e.hp] + [shifts[n].hp for n in e.shift_npc_ids if n in shifts]
         waves.setdefault(e.wave, []).append(
-            EnemyTarget(e.name, e.class_name, e.attribute, frozenset(e.traits), tuple(bars))
+            EnemyTarget(e.name, e.class_name, e.attribute, frozenset(e.traits), tuple(bars), e.td_rate)
         )
     return dict(sorted(waves.items()))
 
@@ -121,6 +121,12 @@ def np_damage_view(
         )
     mc = resolve_mystic_code(store, mystic_code) if mystic_code else None
     mc_skills = tuple(sk.index for sk in mc.skills if not sk.order_change) if mc else ()
+    quest_info = resolve_battle_quest(store, quest, phase) if quest else None
+    traits = None
+    if quest_info is not None:
+        from server.calc.farm_view import quest_field_traits
+
+        traits = quest_field_traits(store, quest_info[0].id, quest_info[1], enemy_store)
     try:
         setup = prepare_attack(
             store,
@@ -130,6 +136,7 @@ def np_damage_view(
             mystic_code_id=mc.id if mc else None,
             mystic_code_level=mystic_code_level,
             mystic_skills_used=mc_skills,
+            quest_traits=traits,
         )
     except ValueError as exc:
         raise QueryError(str(exc)) from exc
@@ -153,7 +160,7 @@ def np_damage_view(
     first_applied: list[str] = []
     skipped: set[str] = set()
     if quest:
-        q, ph = resolve_battle_quest(store, quest, phase)
+        q, ph = quest_info
         view["关卡"] = {"名称": q.name, "所属": q.war_name, "阶段": ph}
         waves = quest_waves(store, q.id, ph)
         if not waves and enemy_store is not None:

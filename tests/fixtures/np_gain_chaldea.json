@@ -1,0 +1,281 @@
+[
+ {
+  "名称": "Atlas 单精度样本（ABQ 链第 3 张蓝卡、暴击）",
+  "期望": 766,
+  "输入": {
+   "np_rate": 25,
+   "card_type": 1,
+   "defender_rate": 1000,
+   "chain_pos": 3,
+   "first_card_arts": true,
+   "card_up": 1600,
+   "card_resist": 800,
+   "np_gain_up": 300,
+   "critical": true
+  }
+ },
+ {
+  "名称": "杨贵妃宝具 打术阶",
+  "期望": 183,
+  "输入": {
+   "np_rate": 51,
+   "card_type": 1,
+   "defender_rate": 1200,
+   "is_np": true
+  }
+ },
+ {
+  "名称": "杨贵妃宝具 卡位不影响",
+  "期望": 183,
+  "输入": {
+   "np_rate": 51,
+   "card_type": 1,
+   "defender_rate": 1200,
+   "is_np": true,
+   "chain_pos": 3
+  }
+ },
+ {
+  "名称": "杨贵妃宝具 不享受首卡加成",
+  "期望": 183,
+  "输入": {
+   "np_rate": 51,
+   "card_type": 1,
+   "defender_rate": 1200,
+   "is_np": true,
+   "first_card_arts": true
+  }
+ },
+ {
+  "名称": "杨贵妃宝具 蓝卡+50%",
+  "期望": 275,
+  "输入": {
+   "np_rate": 51,
+   "card_type": 1,
+   "defender_rate": 1200,
+   "is_np": true,
+   "card_up": 500
+  }
+ },
+ {
+  "名称": "杨贵妃宝具 蓝卡+80% 敌方耐性+30%",
+  "期望": 275,
+  "输入": {
+   "np_rate": 51,
+   "card_type": 1,
+   "defender_rate": 1200,
+   "is_np": true,
+   "card_up": 800,
+   "card_resist": 300
+  }
+ },
+ {
+  "名称": "杨贵妃宝具 敌方耐性极高（截断为 0）",
+  "期望": 0,
+  "输入": {
+   "np_rate": 51,
+   "card_type": 1,
+   "defender_rate": 1200,
+   "is_np": true,
+   "card_resist": 49000
+  }
+ },
+ {
+  "名称": "杨贵妃宝具 NP获取+30%",
+  "期望": 238,
+  "输入": {
+   "np_rate": 51,
+   "card_type": 1,
+   "defender_rate": 1200,
+   "is_np": true,
+   "np_gain_up": 300
+  }
+ },
+ {
+  "名称": "杨贵妃宝具 过量击杀",
+  "期望": 274,
+  "输入": {
+   "np_rate": 51,
+   "card_type": 1,
+   "defender_rate": 1200,
+   "is_np": true,
+   "overkill": true
+  }
+ },
+ {
+  "名称": "杨贵妃宝具 双术阶阿尔托莉雅 + 过量击杀",
+  "期望": 880,
+  "输入": {
+   "np_rate": 51,
+   "card_type": 1,
+   "defender_rate": 1200,
+   "is_np": true,
+   "card_up": 1000,
+   "np_gain_up": 600,
+   "overkill": true
+  }
+ },
+ {
+  "名称": "杨贵妃蓝卡 第2张（首卡绿）",
+  "期望": 275,
+  "输入": {
+   "np_rate": 51,
+   "card_type": 1,
+   "defender_rate": 1200,
+   "chain_pos": 2
+  }
+ },
+ {
+  "名称": "杨贵妃蓝卡 第2张（首卡蓝）",
+  "期望": 336,
+  "输入": {
+   "np_rate": 51,
+   "card_type": 1,
+   "defender_rate": 1200,
+   "chain_pos": 2,
+   "first_card_arts": true
+  }
+ },
+ {
+  "名称": "杨贵妃绿卡 第1张",
+  "期望": 61,
+  "输入": {
+   "np_rate": 51,
+   "card_type": 3,
+   "defender_rate": 1200,
+   "chain_pos": 1
+  }
+ },
+ {
+  "名称": "杨贵妃绿卡 第2张",
+  "期望": 91,
+  "输入": {
+   "np_rate": 51,
+   "card_type": 3,
+   "defender_rate": 1200,
+   "chain_pos": 2
+  }
+ },
+ {
+  "名称": "杨贵妃绿卡 第3张",
+  "期望": 122,
+  "输入": {
+   "np_rate": 51,
+   "card_type": 3,
+   "defender_rate": 1200,
+   "chain_pos": 3
+  }
+ },
+ {
+  "名称": "杨贵妃红卡 第2张",
+  "期望": 0,
+  "输入": {
+   "np_rate": 51,
+   "card_type": 2,
+   "defender_rate": 1200,
+   "chain_pos": 2
+  }
+ },
+ {
+  "名称": "杨贵妃红卡 第2张（首卡蓝）",
+  "期望": 61,
+  "输入": {
+   "np_rate": 51,
+   "card_type": 2,
+   "defender_rate": 1200,
+   "chain_pos": 2,
+   "first_card_arts": true
+  }
+ },
+ {
+  "名称": "杨贵妃蓝卡 第2张 首卡蓝 暴击",
+  "期望": 673,
+  "输入": {
+   "np_rate": 51,
+   "card_type": 1,
+   "defender_rate": 1200,
+   "chain_pos": 2,
+   "first_card_arts": true,
+   "critical": true
+  }
+ },
+ {
+  "名称": "术阶吉尔伽美什宝具 打狂阶（被动蓝卡+10%）",
+  "期望": 42,
+  "输入": {
+   "np_rate": 16,
+   "card_type": 1,
+   "defender_rate": 800,
+   "is_np": true,
+   "card_up": 100
+  }
+ },
+ {
+  "名称": "狂阶源赖光蓝卡 第2张 暴击 过量",
+  "期望": 900,
+  "输入": {
+   "np_rate": 46,
+   "card_type": 1,
+   "defender_rate": 1000,
+   "chain_pos": 2,
+   "critical": true,
+   "np_gain_up": 450,
+   "overkill": true
+  }
+ },
+ {
+  "名称": "狂阶源赖光蓝卡 第3张 暴击 过量",
+  "期望": 1200,
+  "输入": {
+   "np_rate": 46,
+   "card_type": 1,
+   "defender_rate": 1000,
+   "chain_pos": 3,
+   "critical": true,
+   "np_gain_up": 450,
+   "overkill": true
+  }
+ },
+ {
+  "名称": "狂阶源赖光 Extra 过量",
+  "期望": 99,
+  "输入": {
+   "np_rate": 46,
+   "card_type": 4,
+   "defender_rate": 1000,
+   "chain_pos": 4,
+   "np_gain_up": 450,
+   "overkill": true
+  }
+ },
+ {
+  "名称": "阿比盖尔蓝卡 第3张 暴击 过量",
+  "期望": 1149,
+  "输入": {
+   "np_rate": 25,
+   "card_type": 1,
+   "defender_rate": 1000,
+   "chain_pos": 3,
+   "first_card_arts": true,
+   "critical": true,
+   "card_up": 800,
+   "np_gain_up": 300,
+   "overkill": true
+  }
+ },
+ {
+  "名称": "狂阶弗拉德三世蓝卡 第3张 暴击 过量",
+  "期望": 2299,
+  "输入": {
+   "np_rate": 50,
+   "card_type": 1,
+   "defender_rate": 1000,
+   "chain_pos": 3,
+   "first_card_arts": true,
+   "critical": true,
+   "card_up": 800,
+   "np_gain_up": 300,
+   "overkill": true
+  }
+ }
+]

@@ -151,6 +151,8 @@ class FuncFact:
     svals_raw: tuple[tuple[dict, ...], ...] = field(default=(), compare=False, repr=False)
     # 助战佩戴时的数值（Atlas followerVals，与 svals_raw 同形；多数函数为空，如「迦勒底午茶时光」助战 +15%）
     follower_svals: tuple[tuple[dict, ...], ...] = field(default=(), compare=False, repr=False)
+    # 只在带这些关卡特性的关卡生效（Atlas funcquestTvals，如活动关卡特性）；空 = 不限关卡（R6.3f）
+    quest_traits: tuple[int, ...] = ()
 
     def value_at(self, *, level: int = 10, np_level: int = 1, overcharge: int = 1) -> int | None:
         """按等级取原始值。技能用 level；宝具用 np_level × overcharge。越界返回 None。"""
@@ -194,6 +196,26 @@ class FuncFact:
 
 
 @dataclass(frozen=True)
+class EventBonus:
+    """从者的活动加成（Atlas extraPassive 中 eventId ≠ 0 的伤害 / 充能类效果，R6.3f）。
+
+    只在关卡特性含 quest_traits 之一的关卡生效（活动关卡）；value 为原始值（伤害类千分比，充能 1/100 %）。
+    """
+
+    entity_id: int
+    skill_id: int
+    name: str
+    event_id: int
+    func_type: str  # addStateShort / addState / gainNp
+    buff_type: str  # upDamage / upNpdamage / upAtk …；充能为空
+    value: int
+    quest_traits: tuple[int, ...]
+    ck_op: tuple[int, ...] = ()
+    started_at: int = 0
+    ended_at: int = 0
+
+
+@dataclass(frozen=True)
 class Quest:
     """关卡元数据（来自 nice_war，全量导入）。"""
 
@@ -212,6 +234,7 @@ class Quest:
     consume: int = 0  # 体力（AP）或其他消耗数量
     consume_type: str = ""
     after_clear: str = ""  # repeatLast / repeatFirst 可反复挑战；close 通关后关闭（一次性）
+    flags: tuple[str, ...] = ()  # Atlas 关卡标记（raid、superBoss、noBattle 等），关卡类别判定用
 
 
 @dataclass(frozen=True)
@@ -271,3 +294,4 @@ class Enemy:
     skills: tuple[tuple[int, int], ...]  # (skill_id, lv)
     noble_phantasm: tuple[int, int] | None  # (np_id, lv)
     passive_ids: tuple[int, ...]
+    td_rate: int = 1000  # 敌人 NP 获取补正（Atlas serverMod.tdRate，千分比），NP 回收用

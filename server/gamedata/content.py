@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 from server.gamedata.constants import GameConstants
@@ -117,6 +117,10 @@ class MysticCodeSkill:
     np_charges: tuple[tuple[str, tuple[int, ...]], ...] = ()
     # 附加状态（R6.3）：(作用对象, Buff 类型, 各技能等级的 Value, ckSelfIndv, ckOpIndv)
     buffs: tuple[tuple[str, str, tuple[int, ...], tuple[int, ...], tuple[int, ...]], ...] = ()
+    # 多回合模拟（R6.3e）：各技能等级冷却；与 buffs 对齐的各等级持续回合 / 次数（-1 = 不限）
+    cooldown: tuple[int, ...] = ()
+    buff_turns: tuple[tuple[int, ...], ...] = ()
+    buff_counts: tuple[tuple[int, ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -158,7 +162,7 @@ def ingest_content(
     gachas: Iterable[dict] = (),
     items: Iterable[dict] = (),
     servants: Iterable[dict] = (),
-    phase_details: dict[tuple[int, int], dict] | None = None,
+    phase_details: Mapping[tuple[int, int], dict] | None = None,
     mystic_codes: Iterable[dict] = (),
     result: ContentIngestResult | None = None,
 ) -> ContentIngestResult:
@@ -243,7 +247,9 @@ def ingest_content(
                             qp=int(need.get("qp", 0)),
                         )
                     )
-    for (quest_id, phase), detail in sorted((phase_details or {}).items()):
+    details = phase_details or {}
+    for quest_id, phase in sorted(details):
+        detail = details[(quest_id, phase)]
         for drop in detail.get("drops", []):
             result.drops.append(
                 Drop(
@@ -279,6 +285,25 @@ def ingest_content(
                         tuple(int(sv.get("Value", 0) or 0) for sv in f.get("svals", []) if isinstance(sv, dict)),
                         _signed_traits((f.get("buffs") or [{}])[0].get("ckSelfIndv")),
                         _signed_traits((f.get("buffs") or [{}])[0].get("ckOpIndv")),
+                    )
+                    for f in sk.get("functions", [])
+                    if str(f.get("funcType", "")).startswith("addState") and f.get("buffs")
+                ),
+                cooldown=tuple(int(x) for x in sk.get("coolDown") or []),
+                buff_turns=tuple(
+                    tuple(
+                        int(sv.get("Turn", -1) if sv.get("Turn") is not None else -1)
+                        for sv in f.get("svals", [])
+                        if isinstance(sv, dict)
+                    )
+                    for f in sk.get("functions", [])
+                    if str(f.get("funcType", "")).startswith("addState") and f.get("buffs")
+                ),
+                buff_counts=tuple(
+                    tuple(
+                        int(sv.get("Count", -1) if sv.get("Count") is not None else -1)
+                        for sv in f.get("svals", [])
+                        if isinstance(sv, dict)
                     )
                     for f in sk.get("functions", [])
                     if str(f.get("funcType", "")).startswith("addState") and f.get("buffs")

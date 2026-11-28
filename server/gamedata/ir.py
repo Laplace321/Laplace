@@ -136,9 +136,11 @@ class TimeFilter(_M):
 
 
 class Recommend(_M):
-    """组队推荐：只声明目标与约束，由 L5 求解器执行。目前支持「羁绊最大」（ADR-038）；按回合数通关尚未支持。"""
+    """组队推荐：只声明目标与约束，由 L5 求解器执行。「羁绊最大」（ADR-038）；「通关」：周回本 3T 配队（ADR-039）。"""
 
-    goal: Literal["羁绊最大", "通关"] | None = Field(None, alias="目标", description="「羁绊最大」：挂羁绊配队")
+    goal: Literal["羁绊最大", "通关"] | None = Field(
+        None, alias="目标", description="「羁绊最大」：挂羁绊配队；「通关」：给关卡推荐能 3T（一回合一面）的编队"
+    )
     quest: str | None = Field(None, alias="关卡")
     turns: int | None = Field(None, alias="回合数", ge=1, le=10)
     must_use: list[str] = Field(default_factory=list, alias="必须使用")
@@ -149,10 +151,10 @@ class Recommend(_M):
 
 class Calc(_M):
     """计算：羁绊（ADR-038）——单场羁绊与升级所需场次；首回合NP（R6.2）——主力首回合出卡前能攒多少 NP；
-    伤害（R6.3）——主力宝具的伤害，给了关卡则逐波判断能否打穿。"""
+    伤害（R6.3）——主力宝具的伤害，给了关卡则逐波判断能否打穿；周回（ADR-039）——给定编队能否在关卡 3T。"""
 
-    kind: Literal["羁绊", "首回合NP", "伤害"] = Field(alias="类型")
-    quest: str | None = Field(None, alias="关卡", description="羁绊计算必填；伤害计算可选（逐波判断能否打穿）")
+    kind: Literal["羁绊", "首回合NP", "伤害", "周回"] = Field(alias="类型")
+    quest: str | None = Field(None, alias="关卡", description="羁绊、周回计算必填；伤害计算可选（逐波判断能否打穿）")
     servants: list[str] = Field(
         alias="从者",
         min_length=1,
@@ -178,8 +180,8 @@ class Calc(_M):
 
     @model_validator(mode="after")
     def _check(self) -> Calc:
-        if self.kind == "羁绊" and not self.quest:
-            raise ValueError("羁绊计算需要填写「关卡」")
+        if self.kind in ("羁绊", "周回") and not self.quest:
+            raise ValueError(f"{self.kind}计算需要填写「关卡」")
         return self
 
 
@@ -202,6 +204,11 @@ class Query(_M):
     )
     phase: int | None = Field(None, alias="阶段", ge=1, description="关卡阶段；不填取最后一个有敌人明细的阶段")
     recommend: Recommend | None = Field(None, alias="推荐")
+    quest_category: str | None = Field(
+        None,
+        alias="类别",
+        description="关卡类别（对象为关卡时）：周回本、自由本、活动本、日常本、种火本、讨伐本、90++、90+、高难等玩家用语",
+    )
     calc: Calc | None = Field(None, alias="计算")
 
     @model_validator(mode="after")

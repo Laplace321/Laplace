@@ -154,6 +154,8 @@
     - R6.3e 多回合模拟与技能时机搜索（给定编队 → 能否 3T、每回合操作）
     - R6.3f 活动特攻
     - R6.4 配队推荐（给定关卡 → 推荐编队）
+  - ✅ R6.3c–R6.4 已完成（见 ADR-039「实施」）：周回本用语与全量敌人同步、NP 回收（Chaldea 24 / 24）、多回合 3T 模拟与回放（Chaldea 整场对照）、活动特攻、3T 配队推荐；修复礼装活动槽遮蔽主效果；核对报告 [`docs/audits/2026-11-29-farm-3t-verification.md`](audits/2026-11-29-farm-3t-verification.md)
+  - ⏳ 下一步：R7 评测与本机 MCP；推荐提速（预筛约 9 秒，可离线预计算周回本推荐）；普通指令卡 / 多核宝具
 
 - [ADR-036](architecture-discussions/ADR-036-team-search-from-chaldea.md) 检索式配队推荐：Chaldea 队伍接口仅服务官方客户端，暂不申请授权，按关卡搜索暂缓；分享链接解析已在 R5.7 完成。
 

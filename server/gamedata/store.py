@@ -36,7 +36,7 @@ from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
 # 解析/建模逻辑变化时递增：同步发现现有库版本不同会强制重建（代码与数据一致）
-PARSER_VERSION = "2026.11.29-r6e"
+PARSER_VERSION = "2026.11.29-r6g"
 
 _SCHEMA = """
 CREATE TABLE snapshot (
@@ -62,6 +62,11 @@ CREATE TABLE entity_detail (
     star_gen INTEGER, star_absorb INTEGER, instant_death_chance INTEGER, hits_distribution TEXT,
     bond_growth TEXT, atk_growth TEXT
 );
+CREATE TABLE event_bonus (
+    entity_id INTEGER, skill_id INTEGER, name TEXT, event_id INTEGER, func_type TEXT, buff_type TEXT,
+    value INTEGER, quest_traits TEXT, ck_op TEXT, started_at INTEGER, ended_at INTEGER
+);
+CREATE INDEX idx_event_bonus_entity ON event_bonus (entity_id);
 CREATE TABLE func_fact (
     fact_id INTEGER PRIMARY KEY, entity_id INTEGER, source TEXT, owner_id INTEGER,
     position INTEGER, trigger_buff_type TEXT, trigger_skill_id INTEGER, sub_position INTEGER,
@@ -69,7 +74,7 @@ CREATE TABLE func_fact (
     func_id INTEGER, func_type TEXT, target_type TEXT, team TEXT,
     player_visible INTEGER, buff_id INTEGER, buff_type TEXT, buff_ck_self TEXT,
     buff_ck_op TEXT, buff_vals TEXT, functvals TEXT, trait_vals TEXT, value_matrix TEXT,
-    turn_matrix TEXT, count_matrix TEXT, svals_raw TEXT, follower_svals TEXT,
+    turn_matrix TEXT, count_matrix TEXT, svals_raw TEXT, follower_svals TEXT, quest_traits TEXT,
     UNIQUE (entity_id, source, owner_id, position, trigger_skill_id, sub_position)
 );
 CREATE TABLE effect_tag (fact_id INTEGER, effect_key TEXT, PRIMARY KEY (fact_id, effect_key));
@@ -77,7 +82,7 @@ CREATE INDEX idx_effect_tag_key ON effect_tag (effect_key);
 CREATE TABLE quest (
     id INTEGER PRIMARY KEY, name TEXT, original_name TEXT, type TEXT, war_id INTEGER,
     war_name TEXT, spot_name TEXT, recommend_lv TEXT, phases TEXT, phases_with_enemies TEXT,
-    opened_at INTEGER, closed_at INTEGER, consume INTEGER, consume_type TEXT, after_clear TEXT
+    opened_at INTEGER, closed_at INTEGER, consume INTEGER, consume_type TEXT, after_clear TEXT, flags TEXT
 );
 CREATE INDEX idx_quest_type ON quest (type);
 CREATE TABLE quest_phase (
@@ -93,7 +98,7 @@ CREATE TABLE enemy (
     quest_id INTEGER, phase INTEGER, wave INTEGER, unique_id INTEGER, deck TEXT, deck_id INTEGER,
     npc_id INTEGER, svt_id INTEGER, name TEXT, class_name TEXT, attribute TEXT, lv INTEGER,
     hp INTEGER, atk INTEGER, death_rate INTEGER, charge_turn INTEGER, role_type TEXT,
-    traits TEXT, shift_npc_ids TEXT, skills TEXT, noble_phantasm TEXT, passive_ids TEXT
+    traits TEXT, shift_npc_ids TEXT, skills TEXT, noble_phantasm TEXT, passive_ids TEXT, td_rate INTEGER
 );
 CREATE INDEX idx_enemy_phase ON enemy (quest_id, phase);
 CREATE TABLE war (id INTEGER PRIMARY KEY, name TEXT, long_name TEXT, age TEXT, event_id INTEGER);
@@ -138,7 +143,7 @@ CREATE INDEX idx_drop_object ON quest_drop (object_type, object_id);
 
 def _insert_quests(conn: sqlite3.Connection, quests: QuestIngestResult) -> None:
     conn.executemany(
-        "INSERT INTO quest VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO quest VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [
             (
                 q.id,
@@ -156,6 +161,7 @@ def _insert_quests(conn: sqlite3.Connection, quests: QuestIngestResult) -> None:
                 q.consume,
                 q.consume_type,
                 q.after_clear,
+                json.dumps(q.flags),
             )
             for q in quests.quests
         ],
@@ -182,7 +188,7 @@ def _insert_quests(conn: sqlite3.Connection, quests: QuestIngestResult) -> None:
         ],
     )
     conn.executemany(
-        "INSERT INTO enemy VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO enemy VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [
             (
                 e.quest_id,
@@ -207,6 +213,7 @@ def _insert_quests(conn: sqlite3.Connection, quests: QuestIngestResult) -> None:
                 json.dumps(e.skills),
                 json.dumps(e.noble_phantasm),
                 json.dumps(e.passive_ids),
+                e.td_rate,
             )
             for e in quests.enemies
         ],
@@ -314,13 +321,32 @@ def build_store(
             [_detail_row(d) for d in data.details],
         )
         conn.executemany("INSERT OR IGNORE INTO entity_alias VALUES (?,?,?)", data.aliases)
+        conn.executemany(
+            "INSERT INTO event_bonus VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            [
+                (
+                    b.entity_id,
+                    b.skill_id,
+                    b.name,
+                    b.event_id,
+                    b.func_type,
+                    b.buff_type,
+                    b.value,
+                    json.dumps(b.quest_traits),
+                    json.dumps(b.ck_op),
+                    b.started_at,
+                    b.ended_at,
+                )
+                for b in data.event_bonuses
+            ],
+        )
         tag_rows: list[tuple[int, str]] = []
         for fact_id, f in enumerate(data.facts, start=1):
             if not f.target.known:
                 unknown_targets[f.target.raw] += 1
             b = f.buff
             conn.execute(
-                "INSERT INTO func_fact VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO func_fact VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     fact_id,
                     f.entity_id,
@@ -349,6 +375,7 @@ def build_store(
                     json.dumps(f.counts),
                     json.dumps(f.svals_raw, ensure_ascii=False),
                     json.dumps(f.follower_svals, ensure_ascii=False),
+                    json.dumps(f.quest_traits),
                 ),
             )
             for key in catalog.match(f):
@@ -427,6 +454,8 @@ class FactStore:
         self._conn = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._alias_index: dict[str, list[int]] | None = None
+        self._detail_cache: dict[int, EntityDetail | None] = {}
+        self._scalar_cache: dict[tuple, int | None] = {}
         self.entities: dict[int, Entity] = {
             r["id"]: Entity(
                 r["id"],
@@ -446,8 +475,36 @@ class FactStore:
             self.variants[(v.entity_id, v.source, v.id)] = v
 
     def detail(self, entity_id: int) -> EntityDetail | None:
-        row = self._conn.execute("SELECT * FROM entity_detail WHERE entity_id=?", (entity_id,)).fetchone()
-        return _row_to_detail(row) if row else None
+        """实体详情（只读库，按实体缓存；计算器会反复读取同一从者）。"""
+        if entity_id not in self._detail_cache:
+            row = self._conn.execute("SELECT * FROM entity_detail WHERE entity_id=?", (entity_id,)).fetchone()
+            self._detail_cache[entity_id] = _row_to_detail(row) if row else None
+        return self._detail_cache[entity_id]
+
+    def event_bonuses(self, entity_id: int) -> list:
+        """从者的活动加成（R6.3f）；旧库无此表时为空。"""
+        from server.gamedata.model import EventBonus
+
+        try:
+            rows = self._conn.execute("SELECT * FROM event_bonus WHERE entity_id=?", (entity_id,)).fetchall()
+        except sqlite3.OperationalError:
+            return []
+        return [
+            EventBonus(
+                r["entity_id"],
+                r["skill_id"],
+                r["name"],
+                r["event_id"],
+                r["func_type"],
+                r["buff_type"],
+                r["value"],
+                tuple(json.loads(r["quest_traits"])),
+                tuple(json.loads(r["ck_op"])),
+                r["started_at"],
+                r["ended_at"],
+            )
+            for r in rows
+        ]
 
     def aliases(self, entity_id: int) -> list[str]:
         rows = self._conn.execute("SELECT alias FROM entity_alias WHERE entity_id=? ORDER BY alias", (entity_id,))
@@ -538,6 +595,9 @@ class FactStore:
                     **sk,
                     "np_charges": tuple((t, tuple(v)) for t, v in sk.get("np_charges", [])),
                     "buffs": tuple((t, b, tuple(v), tuple(cs), tuple(co)) for t, b, v, cs, co in sk.get("buffs", [])),
+                    "cooldown": tuple(sk.get("cooldown", [])),
+                    "buff_turns": tuple(tuple(x) for x in sk.get("buff_turns", [])),
+                    "buff_counts": tuple(tuple(x) for x in sk.get("buff_counts", [])),
                 }
             )
             for sk in json.loads(r["skills"])
@@ -547,11 +607,15 @@ class FactStore:
     # ── 计算用常量（R6.0）──────────────────────────────────
 
     def _scalar(self, sql: str, args: tuple = ()) -> int | None:
+        key = (sql, args)
+        if key in self._scalar_cache:
+            return self._scalar_cache[key]
         try:
             row = self._conn.execute(sql, args).fetchone()
         except sqlite3.OperationalError:  # 旧库无此表
             return None
-        return None if row is None else row[0]
+        self._scalar_cache[key] = None if row is None else row[0]
+        return self._scalar_cache[key]
 
     def constant(self, key: str) -> int | None:
         return self._scalar("SELECT value FROM game_constant WHERE key=?", (key,))
@@ -637,6 +701,7 @@ class FactStore:
                     skills=tuple(tuple(x) for x in json.loads(r["skills"])),
                     noble_phantasm=tuple(np_raw) if np_raw else None,
                     passive_ids=tuple(json.loads(r["passive_ids"])),
+                    td_rate=r["td_rate"] or 1000,
                 )
             )
         return result
@@ -659,6 +724,7 @@ def _row_to_quest(r: sqlite3.Row) -> Quest:
         consume=r["consume"] or 0,
         consume_type=r["consume_type"] or "",
         after_clear=r["after_clear"] or "",
+        flags=tuple(json.loads(r["flags"] or "[]")),
     )
 
 
@@ -786,6 +852,7 @@ def _row_to_fact(r: sqlite3.Row) -> FuncFact:
             tuple(row) for row in json.loads((r["follower_svals"] if "follower_svals" in r.keys() else None) or "[]")
         ),
         counts=tuple(tuple(row) for row in json.loads(r["count_matrix"] or "[]")),
+        quest_traits=tuple(json.loads((r["quest_traits"] if "quest_traits" in r.keys() else None) or "[]")),
         trigger=(
             TriggerRef(
                 r["trigger_buff_type"],

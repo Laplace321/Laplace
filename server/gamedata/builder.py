@@ -109,6 +109,7 @@ CATALOG_INPUTS = (
     CONFIG_DIR / "effect_query_presets.json",
     CONFIG_DIR / "quest_sync.json",
     CONFIG_DIR / "entity_aliases.json",
+    CONFIG_DIR / "quest_terms.json",
 )
 
 
@@ -168,7 +169,7 @@ def _build_quests(region: str, fetch: bool, force: bool):
         print("快照中没有 nice_war.json，跳过关卡数据（使用 --fetch 下载）")
         return None, 0, []
     config = json.loads((CONFIG_DIR / "quest_sync.json").read_text(encoding="utf-8"))
-    pairs = select_detail_phases(wars, config)
+    pairs = select_detail_phases(wars, config, region)
     fetched = 0
     if fetch:
         fetched, failed = fetch_quest_phases(

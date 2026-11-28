@@ -15,6 +15,7 @@ from server.gamedata.model import (
     BuffRef,
     Entity,
     EntityDetail,
+    EventBonus,
     FuncFact,
     SkillVariant,
     SourceKind,
@@ -36,6 +37,7 @@ class IngestResult:
     missing_trigger_skills: set[int] = field(default_factory=set)
     aliases: list[tuple[int, str, str]] = field(default_factory=list)  # (entity_id, 别名, 来源)
     details: list[EntityDetail] = field(default_factory=list)
+    event_bonuses: list[EventBonus] = field(default_factory=list)
 
 
 def trait_ids(items: Iterable) -> tuple[int, ...]:
@@ -95,6 +97,9 @@ def _make_fact(
         counts=tuple(_value_row(r, "Count") for r in raw_rows),
         svals_raw=tuple(tuple(r) for r in raw_rows),
         follower_svals=(tuple(func.get("followerVals") or ()),) if func.get("followerVals") else (),
+        quest_traits=tuple(
+            int(t["id"]) for t in func.get("funcquestTvals") or [] if isinstance(t, dict) and t.get("id")
+        ),
     )
 
 
@@ -284,7 +289,46 @@ def ingest_servants(
             ("append", [(a["skill"], a.get("num")) for a in svt.get("appendPassive", []) if a.get("skill")]),
         ]
         _ingest_skills(result, entity_id, groups, trigger_skills, trigger_set)
+        result.event_bonuses += event_bonuses(entity_id, svt)
     return result
+
+
+EVENT_BONUS_FUNCS = ("addState", "addStateShort", "gainNp")
+
+
+def event_bonuses(entity_id: int, svt: dict) -> list[EventBonus]:
+    """extraPassive 中带活动编号的伤害 / 充能加成（活动特攻）；掉落、点数、羁绊加成不在此列。"""
+    out: list[EventBonus] = []
+    for sk in svt.get("extraPassive") or []:
+        conds = sk.get("extraPassive") or []
+        event_id = next((int(c.get("eventId") or 0) for c in conds if c.get("eventId")), 0)
+        if not event_id:
+            continue
+        started = min((int(c.get("startedAt") or 0) for c in conds), default=0)
+        ended = max((int(c.get("endedAt") or 0) for c in conds), default=0)
+        for f in sk.get("functions") or []:
+            if f.get("funcType") not in EVENT_BONUS_FUNCS:
+                continue
+            sv = (f.get("svals") or [{}])[0]
+            buffs = f.get("buffs") or [{}]
+            out.append(
+                EventBonus(
+                    entity_id=entity_id,
+                    skill_id=int(sk.get("id", 0)),
+                    name=sk.get("name", "") or "",
+                    event_id=event_id,
+                    func_type=f["funcType"],
+                    buff_type=buffs[0].get("type", "") if f["funcType"] != "gainNp" else "",
+                    value=int(sv.get("Value", 0) or 0),
+                    quest_traits=tuple(
+                        int(t["id"]) for t in f.get("funcquestTvals") or [] if isinstance(t, dict) and t.get("id")
+                    ),
+                    ck_op=trait_ids(buffs[0].get("ckOpIndv")) if f["funcType"] != "gainNp" else (),
+                    started_at=started,
+                    ended_at=ended,
+                )
+            )
+    return out
 
 
 def ingest_equips(

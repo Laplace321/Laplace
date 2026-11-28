@@ -389,14 +389,16 @@ def _dispatch(q: Query, ctx: QueryContext, box=None) -> Outcome:
             return _np_calc(q, store, naming, region_note)
         if q.calc.kind == "伤害":
             return _damage_calc(q, ctx, region, store, naming, region_note)
+        if q.calc.kind == "周回":
+            return _farm_calc(q, ctx, region, store, naming, region_note)
         return _bond_calc(q, store, naming, region_note, box)
     if q.intent == "推荐" or q.recommend is not None:
         rec = q.recommend
         if rec is not None and rec.goal == "羁绊最大":
             return _bond_max(q, store, naming, region_note, box)
-        raise Unsupported(
-            "按回合数通关的组队推荐暂不支持（计划在后续阶段提供）；可以先给出你的编队，我帮你算宝具伤害、逐波判断能否打穿；挂羁绊配队已支持"
-        )
+        if rec is not None and rec.quest and (rec.goal == "通关" or rec.turns):
+            return _farm_recommend(q, ctx, region, store, naming, region_note)
+        raise Unsupported("请告诉我要在哪个关卡通关（周回本），我会推荐能 3T 的编队；也可以给出你的编队让我验证")
     if q.target_kind in KIND_KEY:
         kind = KIND_KEY[q.target_kind]
         if q.intent == "详情":
@@ -484,6 +486,19 @@ def _pick(name: str, candidates: list, label: Callable, exact: Callable) -> obje
 
 def _quests(q: Query, ctx: QueryContext, region, store, naming, region_note) -> Outcome:
     keyword = q.names[0] if q.names else None
+    if q.quest_category:
+        from server.gamedata.quest_terms import matches, resolve_term
+
+        category = resolve_term(q.quest_category)
+        if category is None:
+            raise NotFound(f"不认识的关卡类别「{q.quest_category}」")
+        quests = [x for x in find_quests(store, name_contains=keyword, limit=100000) if matches(x, category)]
+        rows = [
+            {"名称": x.name, "所属": x.war_name, "推荐等级": x.recommend_lv, "体力": x.consume}
+            for x in sorted(quests, key=lambda x: -x.opened_at)
+        ]
+        cond = f"类别：{category}；{region_note}"
+        return Outcome("结果", {"总数": len(rows), "结果": rows[: q.limit], "条件": cond})
     if q.intent in ("列表", "计数"):
         quests = find_quests(store, name_contains=keyword, limit=max(q.limit, 50) if q.intent == "计数" else q.limit)
         if not quests and keyword:
@@ -720,6 +735,45 @@ def _damage_calc(q: Query, ctx: QueryContext, region: str, store, naming, region
         skill_level=c.skill_level,
         enemy_store=ctx.stores.get("JP") if region != "JP" else None,
     )
+    view["数据说明"] = region_note
+    return Outcome("结果", view)
+
+
+def _farm_calc(q: Query, ctx: QueryContext, region: str, store, naming, region_note: str) -> Outcome:
+    from server.calc.farm_view import farm_view
+
+    c = q.calc
+    view = farm_view(
+        store,
+        naming,
+        servants=c.servants,
+        quest=c.quest,
+        ces=c.ces,
+        mystic_code=c.mystic_code,
+        mystic_code_level=c.mystic_code_level,
+        np_level=c.np_level,
+        phase=q.phase,
+        fou=c.fou,
+        enemy_store=ctx.stores.get("JP") if region != "JP" else None,
+    )
+    view["数据说明"] = region_note
+    return Outcome("结果", view)
+
+
+def _farm_recommend(q: Query, ctx: QueryContext, region: str, store, naming, region_note: str) -> Outcome:
+    from server.calc.farm_view import farm_recommend_view
+
+    rec = q.recommend
+    view = farm_recommend_view(
+        store,
+        naming,
+        quest=rec.quest,
+        must_use=rec.must_use,
+        phase=q.phase,
+        enemy_store=ctx.stores.get("JP") if region != "JP" else None,
+    )
+    if rec.turns and rec.turns != view["关卡"]["波数"]:
+        view["说明"].append(f"目前按「一回合一面」模拟（{view['关卡']['波数']} 回合），暂不支持指定 {rec.turns} 回合")
     view["数据说明"] = region_note
     return Outcome("结果", view)
 
