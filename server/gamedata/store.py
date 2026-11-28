@@ -35,7 +35,7 @@ from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
 # 解析/建模逻辑变化时递增：同步发现现有库版本不同会强制重建（代码与数据一致）
-PARSER_VERSION = "2026.11.29-r6c"
+PARSER_VERSION = "2026.11.29-r6d"
 
 _SCHEMA = """
 CREATE TABLE snapshot (
@@ -59,7 +59,7 @@ CREATE TABLE entity_detail (
     entity_id INTEGER PRIMARY KEY, atk_base INTEGER, atk_max INTEGER, hp_base INTEGER, hp_max INTEGER,
     lv_max INTEGER, cost INTEGER, cards TEXT, attribute TEXT, gender TEXT, traits TEXT, trait_adds TEXT,
     star_gen INTEGER, star_absorb INTEGER, instant_death_chance INTEGER, hits_distribution TEXT,
-    bond_growth TEXT
+    bond_growth TEXT, atk_growth TEXT
 );
 CREATE TABLE func_fact (
     fact_id INTEGER PRIMARY KEY, entity_id INTEGER, source TEXT, owner_id INTEGER,
@@ -309,7 +309,7 @@ def build_store(
             [_variant_row(v) for v in data.variants],
         )
         conn.executemany(
-            "INSERT OR REPLACE INTO entity_detail VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO entity_detail VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             [_detail_row(d) for d in data.details],
         )
         conn.executemany("INSERT OR IGNORE INTO entity_alias VALUES (?,?,?)", data.aliases)
@@ -515,7 +515,13 @@ class FactStore:
         if r is None:
             return None
         skills = tuple(
-            MysticCodeSkill(**{**sk, "np_charges": tuple((t, tuple(v)) for t, v in sk.get("np_charges", []))})
+            MysticCodeSkill(
+                **{
+                    **sk,
+                    "np_charges": tuple((t, tuple(v)) for t, v in sk.get("np_charges", [])),
+                    "buffs": tuple((t, b, tuple(v), tuple(cs), tuple(co)) for t, b, v, cs, co in sk.get("buffs", [])),
+                }
+            )
             for sk in json.loads(r["skills"])
         )
         return MysticCode(r["id"], r["name"], skills, r["max_lv"], r["name_cn"])
@@ -705,6 +711,7 @@ def _detail_row(d: EntityDetail) -> tuple:
         d.instant_death_chance,
         json.dumps(d.hits_distribution),
         json.dumps(d.bond_growth),
+        json.dumps(d.atk_growth),
     )
 
 
@@ -727,6 +734,7 @@ def _row_to_detail(r: sqlite3.Row) -> EntityDetail:
         instant_death_chance=r["instant_death_chance"],
         hits_distribution=tuple((c, tuple(h)) for c, h in json.loads(r["hits_distribution"])),
         bond_growth=tuple(json.loads(r["bond_growth"] or "[]")),
+        atk_growth=tuple(json.loads((r["atk_growth"] if "atk_growth" in r.keys() else None) or "[]")),
     )
 
 

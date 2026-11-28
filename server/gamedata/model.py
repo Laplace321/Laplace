@@ -66,6 +66,7 @@ class EntityDetail:
     instant_death_chance: int = 0
     hits_distribution: tuple[tuple[str, tuple[int, ...]], ...] = ()  # (卡色编号, 各 hit 百分比)
     bond_growth: tuple[int, ...] = ()  # 累计羁绊点数：第 i 项为升到 i+1 级所需累计值（R6.0）
+    atk_growth: tuple[int, ...] = ()  # 各等级 ATK：第 i 项为 i+1 级（R6.3，含圣杯等级与礼装等级）
 
 
 @dataclass(frozen=True)

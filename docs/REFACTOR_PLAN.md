@@ -144,7 +144,9 @@
   - ✅ R6.2 首回合 NP：`server/calc/np.py`（开场：礼装满破 / 未满破、附加技能 2；技能立即充能按 L3 作用对象分配——自身、全体、除自己外、可选单体给主力；魔术礼装充能；可换人时被换下者先放技能、换上后排再放并自动挑选最有利方案；NP 槽上限 300%；不计入条件触发、按数量叠加与宝具充能，并逐条说明）、`np_view.py`（全中文：结论、充能来源、换人方案、其他前排）；分享链接按记录操作重放首回合，核对第一次出卡时宝具是否攒够 NP；L2 魔术礼装技能补充充能数值（解析器 r6c）；查询中间语言「计算：首回合NP」（主力、魔术礼装、附加技能 2、技能等级）；分类器把首回合 NP 归入链路 A；实测：村正 + 双斯卡蒂 + 战斗服换孔明 200%，村正 + 梅林 + 奥伯龙（附加 2 十级）170%；评测集 74 / 74，真实模型 3 / 3（含「斯卡蒂」两版本正确追问）；新增 9 项测试
   - ✅ 服务器同步更新：2026-11-29 经授权更新至 develop@3901c3a（解析器 r6c），约 33 秒，JP / CN 均 updated；线上 `laplace` 健康检查 200。
   - ✅ R6.3a 伤害公式本体与核对：`server/calc/damage.py`（A / B / C / D 乘区、职阶攻击补正、职阶与属性克制、首卡 / 卡位 / 暴击 / Extra / 红链、下限截断；单精度逐项相乘）；Chaldea 测试 47 条样本逐条一致（`tests/fixtures/damage_golden_chaldea.json`）；核对报告 [`docs/audits/2026-11-29-damage-verification.md`](audits/2026-11-29-damage-verification.md)（`python -m server.calc.damage_report` 生成）；发现：Chaldea 样本参数基数不统一（曾换算错）、游戏为单精度逐项相乘（顺序由样本反推）、狂阶攻击系数数据为 1.5 与先验不同（待 Laplace 确认）
-  - ⏳ 下一步：待 Laplace 确认核对报告后做 R6.3b——从编队技能 / 礼装 / 被动归集 Buff 到各乘区（按规则表上限截断）、对关卡敌人逐波计算能否打穿（多段血条）、NP 回收；随后 R6.4 配队推荐
+  - ✅ R6.3a 确认：Laplace 确认「宝具威力 950 = +95%」证据、狂阶 1.5；特殊威力（damageSpecial）并入 C 区
+  - ✅ R6.3b-1 编队 Buff 归集：`server/calc/attack.py`（主力职阶技能 / 附加技能 / 礼装 → 编队技能 → 魔术礼装 → 宝具伤害前效果；按游戏 Buff 规则表归入乘区并按上限截断净值；自身 / 对方特性条件、作用对象筛选；技能与宝具强化阶段、等级 ATK）；L2 补充等级 ATK 曲线与魔术礼装 Buff（解析器 r6d）；Chaldea 整场模拟 6 个样本逐条一致（`tests/fixtures/damage_integration_chaldea.json`），核对报告第五节逐条列出 Buff 来源与乘区
+  - ⏳ 下一步：R6.3b-2 关卡敌人逐波击破（多段血条）与对话接入（Query IR 计算类型「伤害」）；R6.3c NP 回收；随后 R6.4 配队推荐
 
 - [ADR-036](architecture-discussions/ADR-036-team-search-from-chaldea.md) 检索式配队推荐：Chaldea 队伍接口仅服务官方客户端，暂不申请授权，按关卡搜索暂缓；分享链接解析已在 R5.7 完成。
 
