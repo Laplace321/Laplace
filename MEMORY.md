@@ -48,6 +48,7 @@
 | 033 | [原生游戏数据模型与效果目录（整体重构）](docs/adr/ADR-033-native-game-data-model.md) | 2026-11-28 | 原型已实现 |
 | 034 | [R6 计算器独立实现，chaldea-laplace 作对照基准](docs/adr/ADR-034-calculator-independent-with-chaldea-laplace-oracle.md) | 2026-11-28 | 已决策 |
 | 035 | [v0.6 正式分层架构与分层修复纪律](docs/adr/ADR-035-v06-layered-architecture.md) | 2026-11-28 | 已采纳 |
+| 037 | [问题 → 查询：受约束 Query IR + 确定性编译（中文字段）](docs/adr/ADR-037-query-ir.md) | 2026-11-28 | 已决策（MCP 待定） |
 
 ## 技术备忘
 
