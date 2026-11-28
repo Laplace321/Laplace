@@ -137,13 +137,17 @@ class Skill:
     single_ally: bool  # 含可选单体的我方效果
 
 
-def compile_skill(store: FactStore, f: Fighter, num: int, notes: set[str]) -> Skill | None:
+def compile_skill(
+    store: FactStore, f: Fighter, num: int, notes: set[str], quest_traits: frozenset[int] | None = None
+) -> Skill | None:
     v = variant(store, f.entity_id, "active", num, f.skill_ranks[num - 1])
     if v is None:
         return None
     lv = f.skill_levels[num - 1]
     label = f"{_name(store, f.entity_id)} 技能{num}「{v.name_cn or v.name}」"
-    effects = tuple(compile_effects(_facts(store, f.entity_id, "active", v.id), {"level": lv}, label, notes))
+    effects = tuple(
+        compile_effects(_facts(store, f.entity_id, "active", v.id, quest_traits), {"level": lv}, label, notes)
+    )
     cd = v.cooldown[min(lv, len(v.cooldown)) - 1] if v.cooldown else 0
     single = any(e.spec.side == "ally" and e.spec.scope == "single" and e.spec.selectable for e in effects)
     return Skill(f.position, num, label, cd, effects, single)
@@ -221,7 +225,12 @@ class Unit:
     buffs: list[BuffInst] = field(default_factory=list)
 
     def copy(self) -> Unit:
-        return Unit(self.fighter, self.np, list(self.cds), [replace(b) for b in self.buffs])
+        return Unit(
+            self.fighter,
+            self.np,
+            list(self.cds),
+            [BuffInst(b.entry, b.turns, b.count, b.functvals) for b in self.buffs],
+        )
 
 
 @dataclass
@@ -237,7 +246,13 @@ class Foe:
         return self.hp > 0
 
     def copy(self) -> Foe:
-        return Foe(self.target, self.bars, self.bar, self.hp, [replace(b) for b in self.debuffs])
+        return Foe(
+            self.target,
+            self.bars,
+            self.bar,
+            self.hp,
+            [BuffInst(b.entry, b.turns, b.count, b.functvals) for b in self.debuffs],
+        )
 
 
 @dataclass
@@ -319,15 +334,17 @@ class Simulator:
         mystic_code_level: int = 10,
         start_np: dict[int, int] | None = None,
         time_limit: float = 15.0,
+        quest_traits: frozenset[int] | None = None,
     ):
         self.store = store
+        self.quest_traits = quest_traits
         self.team = {f.position: f for f in team}
         self.waves = waves
         self.notes: set[str] = set()
         self.skills: dict[tuple[int, int], Skill] = {}
         for f in team:
             for num in (1, 2, 3):
-                sk = compile_skill(store, f, num, self.notes)
+                sk = compile_skill(store, f, num, self.notes, quest_traits)
                 if sk is not None and sk.effects:
                     self.skills[(f.position, num)] = sk
         self.mc = compile_mc(mystic_code, mystic_code_level) if mystic_code else []
@@ -342,6 +359,9 @@ class Simulator:
         self.explored = 0
         self.best: tuple[int, list[TurnLog], str] = (0, [], "")
         self.seen: set = set()
+        self._np_cache: dict[int, tuple] = {}
+        self._damage_cache: dict[tuple, tuple[int, int, int, int]] = {}
+        self._np_effect_cache: dict[tuple[int, int], tuple[list[Effect], list[Effect]]] = {}
 
     # ---- 基础 ----
 
@@ -349,7 +369,7 @@ class Simulator:
         if pos not in self.setups:
             try:
                 self.setups[pos] = static_setup(
-                    self.store, self.team[pos], [p for p in FRONT if p in self.team], self.notes
+                    self.store, self.team[pos], [p for p in FRONT if p in self.team], self.notes, self.quest_traits
                 )
             except ValueError:
                 self.setups[pos] = None
@@ -452,7 +472,7 @@ class Simulator:
     def _fire_np(self, state: State, pos: int, chain_index: int, foe_target: int | None) -> NpHit:
         u = state.units[pos]
         f = u.fighter
-        np_v = variant(self.store, f.entity_id, "np", None, f.np_rank)
+        np_v, facts = self._np_facts(pos)
         oc = 1 + max(0, min(2, (u.np - NP_READY) // NP_READY)) + chain_index + self._sum_buff(u, "chagetd")
         oc = max(1, min(MAX_OC, oc))
         np_before = u.np
@@ -461,21 +481,41 @@ class Simulator:
         hit = NpHit(pos, oc, np_before, 0, [])
         if np_v is None:
             return hit
-        facts = _facts(self.store, f.entity_id, "np", np_v.id)
         setup = self._setup(pos)
-        dmg_fact = setup.damage_fact if setup else None
-        label = f"{_name(self.store, f.entity_id)} 宝具"
-        before = [x for x in facts if dmg_fact is not None and x.position < dmg_fact.position] if dmg_fact else facts
-        after = [x for x in facts if dmg_fact is not None and x.position > dmg_fact.position] if dmg_fact else []
-        for e in compile_effects(before, kw, label, self.notes):
+        before, after = self._np_effects(pos, oc, kw)
+        for e in before:
             self._apply(state, pos, e, pos, foe_target)
         if setup is not None:
             hit.refund = self._damage(state, u, setup, oc, foe_target, hit)
             u.np = min(GAUGE_MAX, u.np + hit.refund)
             self._consume_counts(u)
-        for e in compile_effects(after, kw, label, self.notes):
+        for e in after:
             self._apply(state, pos, e, pos, foe_target)
         return hit
+
+    def _np_facts(self, pos: int):
+        if pos not in self._np_cache:
+            f = self.team[pos]
+            np_v = variant(self.store, f.entity_id, "np", None, f.np_rank)
+            facts = _facts(self.store, f.entity_id, "np", np_v.id, self.quest_traits) if np_v else []
+            self._np_cache[pos] = (np_v, facts)
+        return self._np_cache[pos]
+
+    def _np_effects(self, pos: int, oc: int, kw: dict) -> tuple[list[Effect], list[Effect]]:
+        """宝具伤害前 / 后的效果（按 OC 缓存）。"""
+        key = (pos, oc)
+        if key not in self._np_effect_cache:
+            _, facts = self._np_facts(pos)
+            setup = self._setup(pos)
+            dmg = setup.damage_fact if setup else None
+            label = f"{_name(self.store, self.team[pos].entity_id)} 宝具"
+            before = [x for x in facts if dmg is None or x.position < dmg.position]
+            after = [x for x in facts if dmg is not None and x.position > dmg.position]
+            self._np_effect_cache[key] = (
+                compile_effects(before, kw, label, self.notes),
+                compile_effects(after, kw, label, self.notes),
+            )
+        return self._np_effect_cache[key]
 
     def _damage(self, state: State, u: Unit, setup: AttackSetup, oc: int, foe_target: int | None, hit: NpHit) -> int:
         aoe = "attackEnemyAll" in setup.np_variant.td_effect_flags
@@ -485,22 +525,29 @@ class Simulator:
         own = [b.entry for b in u.buffs if not b.functvals or _match(b.functvals, self.traits[u.fighter.position])]
         np_rate = dict(setup.np_variant.td_np_gain).get("np", 0)
         refund = 0
+        own_key = tuple(own)
         for i in targets:
             fo = state.foes[i]
-            np_up = min(self._sum_buff(u, "dropNp", fo.target.traits), 4000)
-            local = replace(setup, buffs=setup.buffs + own + [b.entry for b in fo.debuffs])
-            enemy = replace(fo.target, hp=(fo.hp,))
-            inp, _applied, _skipped = damage_input(
-                self.store, local, enemy, targeted=True, random=RANDOM_MIN, overcharge=oc
-            )
-            total = calculate_damage(inp).total
+            debuffs = tuple(b.entry for b in fo.debuffs)
+            # 伤害只取决于主力 Buff、敌人减益、OC 与敌人本身：各搜索分支间大量重复，记忆化
+            key = (u.fighter.position, oc, own_key, debuffs, id(fo.target))
+            cached = self._damage_cache.get(key)
+            if cached is None:
+                np_up = min(self._sum_buff(u, "dropNp", fo.target.traits), 4000)
+                local = replace(setup, buffs=setup.buffs + own + list(debuffs))
+                inp, _applied, _skipped = damage_input(
+                    self.store, local, fo.target, targeted=True, random=RANDOM_MIN, overcharge=oc
+                )
+                cached = (calculate_damage(inp).total, inp.card_up, inp.card_resist, np_up)
+                self._damage_cache[key] = cached
+            total, card_up, card_resist, np_up = cached
             base = NpGainInput(
                 np_rate=np_rate,
                 card_type=int(setup.np_card or 2),
                 defender_rate=fo.target.td_rate,
                 is_np=True,
-                card_up=inp.card_up,
-                card_resist=inp.card_resist,
+                card_up=card_up,
+                card_resist=card_resist,
                 np_gain_up=np_up,
             )
             gain, hp_after, _ = attack_np_gain(base, fo.hp, split_hits(total, setup.np_variant.td_distribution))
@@ -632,9 +679,14 @@ class Simulator:
     def _turn_options(self, base: State, wave: int, logs: list[TurnLog], pre_log: list[str]) -> bool:
         opts = self._skill_options(base)
         attackers = self._attackers(base)
+        # 「立即用不吃亏」的技能直接放：只给我方加不限次数、持续到最后一面的 Buff（早放冷却也早转好）
+        remaining = len(self.waves) - wave
+        forced = tuple(o for o in opts if self._persistent(o, remaining))
+        free = [o for o in opts if o not in forced]
         # 先尝试用得多的组合：周回通常把能放的都放出去
         subsets = sorted(
-            (c for r in range(len(opts), -1, -1) for c in itertools.combinations(opts, r)), key=lambda c: -len(c)
+            (forced + c for r in range(len(free), -1, -1) for c in itertools.combinations(free, r)),
+            key=lambda c: -len(c),
         )
         failed: list[frozenset] = []  # 本面打不穿的技能组合：其子集（Buff 更少）同样打不穿
         seen_after: set = set()
@@ -668,6 +720,14 @@ class Simulator:
             if all_short:
                 failed.append(key)
         return False
+
+    def _persistent(self, opt: tuple, remaining: int) -> bool:
+        kind, key = opt
+        effects = self.skills[key].effects if kind == "svt" else next(m for m in self.mc if m.index == key).effects
+        return bool(effects) and all(
+            e.kind == "buff" and e.spec.side == "ally" and e.count == -1 and (e.turns == -1 or e.turns >= remaining)
+            for e in effects
+        )
 
     def _single(self, opt: tuple) -> bool:
         kind, key = opt
@@ -703,11 +763,43 @@ class Simulator:
                     any_clear = True
                     np_after = {p: s2.units[p].np for p in s2.front}
                     self._end_turn(s2)
+                    if wave + 1 < len(self.waves) and not self._np_reachable(s2):
+                        self._record(
+                            wave + 1,
+                            [*logs, TurnLog(wave + 1, actions, hits, np_after, True)],
+                            [],
+                            [],
+                            s2,
+                            "输出从者的 NP 加上本回合所有可用充能也到不了 100%",
+                        )
+                        continue
                     logs.append(TurnLog(wave + 1, actions, hits, np_after, True))
                     if self._dfs(s2, wave + 1, logs):
                         return True
                     logs.pop()
         return False if any_clear else "short"
+
+    def _np_reachable(self, st: State) -> bool:
+        """必要条件：下回合至少一名输出从者能到 100% NP（现有 NP + 可用技能 / 御主技能的最大充能）。"""
+        mc_np = sum(e.value for m in self.mc if st.mc_cds.get(m.index, 0) == 0 for e in m.effects if e.kind == "np")
+        can_swap = any(m.order_change and st.mc_cds.get(m.index, 0) == 0 for m in self.mc) and st.back
+        pool = list(st.front) + (list(st.back) if can_swap else [])
+        for p in pool:
+            if self._setup(p) is None:
+                continue
+            gain = mc_np
+            for (owner, num), sk in self.skills.items():
+                if owner not in pool or st.units[owner].cds[num - 1] > 0:
+                    continue
+                for e in sk.effects:
+                    if e.kind != "np" or e.spec.side != "ally":
+                        continue
+                    if e.spec.scope == "self" and owner != p:
+                        continue
+                    gain += e.value
+            if st.units[p].np + gain >= NP_READY:
+                return True
+        return False
 
     def _foe_targets(self, st: State) -> list[int | None]:
         """单体宝具的目标：依次尝试每个存活敌人（血量高者优先）。"""

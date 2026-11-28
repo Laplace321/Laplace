@@ -78,6 +78,8 @@ def attack_np_gain(base: NpGainInput, enemy_hp: int, hit_damages: list[int]) -> 
 
     返回 (NP 获取合计（0.01%）, 剩余 HP, 每 Hit 是否过量击杀)。
     """
+    normal = hit_np_gain(replace(base, overkill=False))  # 每 Hit 获取只有「普通 / 过量」两种取值
+    over = hit_np_gain(replace(base, overkill=True))
     hp = enemy_hp
     total = 0
     flags: list[bool] = []
@@ -85,5 +87,5 @@ def attack_np_gain(base: NpGainInput, enemy_hp: int, hit_damages: list[int]) -> 
         hp -= dmg
         overkill = hp <= 0
         flags.append(overkill)
-        total += hit_np_gain(replace(base, overkill=overkill))
+        total += over if overkill else normal
     return total, hp, flags

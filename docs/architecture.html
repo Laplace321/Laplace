@@ -725,6 +725,7 @@ query.find_quests(名称, 类型, 战争) · query.get_quest_phase(关卡, 阶�
   <li><strong>伤害公式（R6.3a）</strong>：<code>server/calc/damage.py</code> 按 A/B/C/D 乘区与职阶 / 属性克制计算，单精度逐项相乘；Chaldea 测试 47 条样本逐条一致，核对报告见 <code>docs/audits/2026-11-29-damage-verification.md</code>。</li>
   <li><strong>编队 Buff 归集（R6.3b-1）</strong>：<code>server/calc/attack.py</code> 从职阶技能 / 附加技能 / 礼装 / 编队技能 / 魔术礼装 / 宝具伤害前效果收集 Buff，按游戏 Buff 规则表归入乘区并按上限截断；Chaldea 整场模拟 6 / 6 一致。</li>
   <li><strong>逐波击破（R6.3b-2）</strong>：<code>server/calc/damage_view.py</code> 对关卡每一波每个敌人给出伤害区间与「稳定击破 / 看随机数 / 打不穿」，国服关卡借用日服敌人明细；Query IR 计算类型「伤害」。</li>
+  <li><strong>周回本 3T（R6.3c–R6.4，ADR-039）</strong>：<code>server/calc/np_gain.py</code>（NP 回收）、<code>battle.py</code>（多回合模拟与技能时机搜索）、<code>farm_view.py</code> / <code>farm_recommend.py</code>（验证给定编队、推荐编队）；周回本用语 <code>config/quest_terms.json</code>，辅助模板 <code>config/farm_supports.json</code>；活动特攻按关卡特性计入。</li>
   <li><strong>首回合 NP（R6.2）</strong>：<code>server/calc/np.py</code> 计算主力首回合出卡前 NP（礼装、附加技能 2、技能按作用对象分配、魔术礼装、换人后后排技能），分享链接按记录操作重放首回合核对能否开宝具。</li>
   <li><strong>羁绊计算（R6.1，ADR-038）</strong>：L5 <code>server/calc/</code>——单场羁绊（分步依据）、所需场次、分享队伍羁绊、最大羁绊求解（礼装效果类枚举 + 位置 × COST 动态规划，已证明最优）；玩家可导入 Chaldea 用户数据备份（<code>server/userdata/</code>，只取持有与羁绊，会话内存保存，不落盘）；查询中间语言「计算」「推荐：羁绊最大」。</li>
   <li><strong>计算输入（R6.0）</strong>：<code>gamedata/constants.py</code> 导入常量（羁绊倍率上限等）、御主 COST、职阶攻击补正、职阶 / 属性克制；关卡阶段含基础羁绊与经验，从者详情含羁绊曲线，供 L5 计算层读取。</li>

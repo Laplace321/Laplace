@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -165,9 +166,18 @@ def attacker_atk(store: FactStore, f: Fighter) -> tuple[int, str]:
     return total, "，".join(parts)
 
 
-def _facts(store: FactStore, entity_id: int, source: str, owner_id: int) -> list[FuncFact]:
+def _facts(
+    store: FactStore, entity_id: int, source: str, owner_id: int, quest_traits: frozenset[int] | None = None
+) -> list[FuncFact]:
+    """某技能的函数（按位置）。只在特定关卡生效的函数（活动加成等）仅当关卡特性匹配时保留；无关卡上下文时不计入。"""
     return sorted(
-        (f for f, _ in store.facts_of_entity(entity_id) if f.source == source and f.owner_id == owner_id),
+        (
+            f
+            for f, _ in store.facts_of_entity(entity_id)
+            if f.source == source
+            and f.owner_id == owner_id
+            and (not f.quest_traits or (quest_traits is not None and bool(set(f.quest_traits) & quest_traits)))
+        ),
         key=lambda f: f.position,
     )
 
@@ -233,7 +243,9 @@ def _match(required: tuple[int, ...], traits: frozenset[int]) -> bool:
     return any((t > 0 and t in traits) or (t < 0 and -t not in traits) for t in required)
 
 
-def static_setup(store: FactStore, me: Fighter, field_pos: list[int], notes: set[str]) -> AttackSetup:
+def static_setup(
+    store: FactStore, me: Fighter, field_pos: list[int], notes: set[str], quest_traits: frozenset[int] | None = None
+) -> AttackSetup:
     """主力的宝具、ATK 与常驻 Buff（职阶技能、附加技能、礼装）；不含技能与宝具附带效果。"""
     attacker = me.position
     np_v = variant(store, me.entity_id, "np", None, me.np_rank)
@@ -253,7 +265,7 @@ def static_setup(store: FactStore, me: Fighter, field_pos: list[int], notes: set
     # 1. 主力的职阶技能、附加技能、礼装（常驻效果）
     for v in (x for x in store.variants.values() if x.entity_id == me.entity_id and x.source == "passive"):
         setup.buffs += _buffs_from(
-            _facts(store, me.entity_id, "passive", v.id),
+            _facts(store, me.entity_id, "passive", v.id, quest_traits),
             {"level": 1},
             attacker,
             attacker,
@@ -275,7 +287,7 @@ def static_setup(store: FactStore, me: Fighter, field_pos: list[int], notes: set
             )
             if av:
                 setup.buffs += _buffs_from(
-                    _facts(store, me.entity_id, "append", av.id),
+                    _facts(store, me.entity_id, "append", av.id, quest_traits),
                     {"level": lv},
                     attacker,
                     attacker,
@@ -288,7 +300,7 @@ def static_setup(store: FactStore, me: Fighter, field_pos: list[int], notes: set
     if me.ce_id:
         for ce_v in ce_variants(store, me.ce_id, me.ce_limit_break):
             setup.buffs += _buffs_from(
-                _facts(store, me.ce_id, "equip", ce_v.id),
+                _facts(store, me.ce_id, "equip", ce_v.id, quest_traits),
                 {"level": 1},
                 attacker,
                 attacker,
@@ -298,8 +310,31 @@ def static_setup(store: FactStore, me: Fighter, field_pos: list[int], notes: set
                 None,
                 notes,
             )
-
+    if quest_traits:
+        for b in event_bonus_buffs(store, me.entity_id, quest_traits):
+            setup.buffs.append(b)
+            notes.add("含活动特攻")
     return setup
+
+
+def event_bonus_applies(b, quest_traits: frozenset[int], now: int | None = None) -> bool:
+    """活动加成是否生效：限定关卡特性的看关卡是否带该特性；未限定关卡的只在活动期间生效。"""
+    if b.quest_traits:
+        return bool(set(b.quest_traits) & quest_traits)
+    ts = int(time.time()) if now is None else now
+    return b.started_at <= ts <= b.ended_at
+
+
+def event_bonus_buffs(store: FactStore, entity_id: int, quest_traits: frozenset[int]) -> list[BuffEntry]:
+    """活动特攻（从者活动加成）：关卡特性匹配时作为常驻 Buff 计入（R6.3f，ADR-039）。"""
+    out = []
+    for b in store.event_bonuses(entity_id):
+        if b.func_type == "gainNp" or not b.buff_type or not event_bonus_applies(b, quest_traits):
+            continue
+        out.append(
+            BuffEntry(f"{_name(store, entity_id)}：活动特攻「{b.name}」", b.buff_type, b.value, False, (), b.ck_op)
+        )
+    return out
 
 
 def prepare_attack(
@@ -312,6 +347,7 @@ def prepare_attack(
     mystic_code_id: int | None = None,
     mystic_code_level: int = 10,
     mystic_skills_used: tuple[int, ...] = (),
+    quest_traits: frozenset[int] | None = None,
 ) -> AttackSetup:
     """skills_used 为 None 时：前排全部技能都放，可选单体给主力。"""
     by_pos = {m.position: m for m in team}
@@ -320,9 +356,9 @@ def prepare_attack(
         raise ValueError("主力需要在前排")
     notes: set[str] = set()
     field_pos = [p for p in FRONT if p in by_pos]
-    setup = static_setup(store, me, field_pos, notes)
+    setup = static_setup(store, me, field_pos, notes, quest_traits)
     np_v, dmg = setup.np_variant, setup.damage_fact
-    np_facts = _facts(store, me.entity_id, "np", np_v.id)
+    np_facts = _facts(store, me.entity_id, "np", np_v.id, quest_traits)
     detail = store.detail(me.entity_id)
     traits = frozenset(detail.traits if detail else ())
     np_kw = {"np_level": me.np_level, "overcharge": overcharge}
@@ -340,7 +376,7 @@ def prepare_attack(
             continue
         lv = m.skill_levels[use.skill - 1]
         setup.buffs += _buffs_from(
-            _facts(store, m.entity_id, "active", sv.id),
+            _facts(store, m.entity_id, "active", sv.id, quest_traits),
             {"level": lv},
             use.actor,
             attacker,

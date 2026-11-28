@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from server.calc.attack import Fighter
+from server.calc.attack import Fighter, event_bonus_applies
 from server.calc.battle import BattleResult, Simulator
 from server.calc.damage_view import quest_waves, resolve_battle_quest
 from server.calc.np import MemberNp, NpMember, _start_np
@@ -20,12 +20,30 @@ FULL_APPENDS = (10, 10, 10, 10, 10)
 DEFAULT_FOU = 1000
 
 
-def start_np(store: FactStore, f: Fighter) -> int:
-    """开场 NP（0.01% 单位）：礼装开场充能 + 附加技能 2「魔力装填」。"""
+def start_np(store: FactStore, f: Fighter, quest_traits: frozenset[int] | None = None) -> int:
+    """开场 NP（0.01% 单位）：礼装开场充能 + 附加技能 2「魔力装填」+ 活动加成的开场充能（关卡特性匹配时）。"""
     target = MemberNp(f.position, f.entity_id)
     append2 = f.append_levels[1] if len(f.append_levels) > 1 else 0
     _start_np(store, NpMember(f.position, f.entity_id, append2_level=append2, ce_id=f.ce_id), target)
-    return int(round(target.total * 100))
+    total = int(round(target.total * 100))
+    if quest_traits:
+        for b in store.event_bonuses(f.entity_id):
+            if b.func_type == "gainNp" and event_bonus_applies(b, quest_traits):
+                total += b.value
+    return min(total, 30000)
+
+
+def quest_field_traits(
+    store: FactStore, quest_id: int, phase: int, enemy_store: FactStore | None = None
+) -> frozenset[int]:
+    """关卡阶段特性（活动关卡特性等）；本服缺阶段明细时用另一服同 ID 关卡。"""
+    for st in (store, enemy_store):
+        if st is None:
+            continue
+        qp = st.quest_phase(quest_id, phase)
+        if qp is not None and qp.field_traits:
+            return frozenset(qp.field_traits)
+    return frozenset()
 
 
 def build_team(
@@ -64,6 +82,12 @@ def result_view(store: FactStore, naming: Naming, team: list[Fighter], result: B
     def name(pos: int) -> str:
         return store.entities[by_pos[pos].entity_id].name_cn or "从者"
 
+    dup = {n for n in (name(p) for p in by_pos) if sum(1 for q in by_pos if name(q) == n) > 1}
+
+    def _unit(pos: int) -> str:
+        """同名从者（如双术阶阿尔托莉雅）按编队位置区分。"""
+        return f"{name(pos)}（{POSITIONS[pos]}）" if name(pos) in dup else name(pos)
+
     turns = []
     for t in result.turns:
         turns.append(
@@ -84,7 +108,7 @@ def result_view(store: FactStore, naming: Naming, team: list[Fighter], result: B
                     for h in t.nps
                     for n, d, hp, killed in h.damages
                 ],
-                "回合结束NP": {name(p): _pct(v) for p, v in t.np_after.items()},
+                "回合结束NP": {_unit(p): _pct(v) for p, v in t.np_after.items()},
                 "本回合": "清场" if t.cleared else "未清场",
             }
         )
@@ -123,14 +147,16 @@ def farm_view(
         raise QueryError(f"关卡「{q.name}」第 {ph} 阶段没有敌人明细")
     waves = [waves_map[w] for w in sorted(waves_map)]
     mc = resolve_mystic_code(store, mystic_code) if mystic_code else None
+    traits = quest_field_traits(store, q.id, ph, enemy_store)
     sim = Simulator(
         store,
         team,
         waves,
         mystic_code=mc,
         mystic_code_level=mystic_code_level,
-        start_np={f.position: start_np(store, f) for f in team},
+        start_np={f.position: start_np(store, f, traits) for f in team},
         time_limit=time_limit,
+        quest_traits=traits,
     )
     result = sim.solve()
     view: dict = {
@@ -141,7 +167,7 @@ def farm_view(
             | ({"礼装": store.entities[f.ce_id].name_cn or "礼装"} if f.ce_id else {})
             for f in team
         ],
-        "开场NP": {store.entities[f.entity_id].name_cn or "从者": _pct(start_np(store, f)) for f in team},
+        "开场NP": {store.entities[f.entity_id].name_cn or "从者": _pct(start_np(store, f, traits)) for f in team},
     }
     if mc is not None:
         view["魔术礼装"] = f"{mc.name_cn or mc.name}（等级{mystic_code_level}）"
@@ -150,9 +176,82 @@ def farm_view(
         f"按满练计算：技能 10 级、附加技能全部 10 级（含「魔力装填」开场 NP）、礼装满破满级、芙芙 +{DEFAULT_FOU if fou is None else fou}、"
         f"从者自然满级；宝具 {np_level} 宝",
         "一回合清一面，只靠宝具；伤害与 NP 回收都按最低随机数（0.9）计算",
-        "未计入：普通指令卡与暴击、条件触发或概率生效的效果、敌方被动与关卡场地效果、活动特攻",
+        "未计入：普通指令卡与暴击、条件触发或概率生效的效果、敌方被动与关卡场地效果",
     ]
     if len(waves) != 3:
         notes.append(f"这个关卡有 {len(waves)} 波敌人")
     view["说明"] = notes + result.notes
+    return view
+
+
+def farm_recommend_view(
+    store: FactStore,
+    naming: Naming,
+    *,
+    quest: str,
+    must_use: list[str] | None = None,
+    phase: int | None = None,
+    enemy_store: FactStore | None = None,
+    limit: int = 3,
+) -> dict:
+    """给定关卡 → 推荐能稳定 3T 的编队（每个主力一种配法），附每回合操作。"""
+    from server.calc.farm_recommend import recommend
+
+    q, ph = resolve_battle_quest(store, quest, phase)
+    waves_map = quest_waves(store, q.id, ph)
+    borrowed = False
+    if not waves_map and enemy_store is not None:
+        waves_map = quest_waves(enemy_store, q.id, ph)
+        borrowed = bool(waves_map)
+    if not waves_map:
+        raise QueryError(f"关卡「{q.name}」第 {ph} 阶段没有敌人明细，暂时无法模拟")
+    waves = [waves_map[w] for w in sorted(waves_map)]
+    traits = quest_field_traits(store, q.id, ph, enemy_store)
+    required = {resolve_entity(store, n, kind="servant", naming=naming).id for n in must_use or []}
+    found, tried, timed_out = recommend(store, waves, must_use=required or None, limit=limit, quest_traits=traits)
+    view: dict = {
+        "关卡": {"名称": q.name, "所属": q.war_name, "阶段": ph, "波数": len(waves)}
+        | ({"敌人数据": "取自日服同一关卡（国服数据不含敌人明细）"} if borrowed else {}),
+        "敌人": [
+            {
+                "波次": f"第 {i + 1} 波",
+                "敌人": [f"{e.name}（{naming.class_name(e.class_name) or e.class_name}，{e.hp[0]:,}）" for e in wave],
+            }
+            for i, wave in enumerate(waves)
+        ],
+    }
+    plans = []
+    for r in found:
+        team = r.candidate.team
+        mc = store.mystic_code(r.mystic_code_id)
+        plan = {
+            "主力": entity_label(store.entities[r.candidate.attacker], naming),
+            "配法": r.candidate.template,
+            "编队": [
+                f"{POSITIONS[f.position]}：{entity_label(store.entities[f.entity_id], naming)}"
+                + (f"（宝具{f.np_level}）" if f.position == 0 and f.np_level > 1 else "")
+                for f in team
+            ],
+            "魔术礼装": (mc.name_cn or mc.name) if mc else "",
+        }
+        plan |= result_view(store, naming, team, r.result)
+        if "含活动特攻" in r.result.notes:
+            plan["活动特攻"] = "已计入"
+        plans.append(plan)
+    view["推荐编队"] = plans
+    if not plans:
+        view["结论"] = (
+            "在默认练度下没有找到能稳定 3T 的单核编队"
+            + ("（搜索时间用尽，可能还有未验证的组合）" if timed_out else "")
+            + "；可以尝试提高主力宝具等级，或指定编队让我验证"
+        )
+    else:
+        view["结论"] = f"找到 {len(plans)} 套能稳定 3T 的编队（按最低随机数）"
+    view["说明"] = [
+        "按满练计算：技能 10 级、附加技能全部 10 级、礼装未佩戴（主力可自行加礼装进一步提升）、芙芙 +1000；"
+        "主力三星及以下按宝具 5，其余按宝具 1；辅助为常用双辅助模板",
+        "一回合清一面，只靠宝具；伤害与 NP 回收都按最低随机数计算",
+        "活动关卡会计入活动特攻从者的加成",
+        f"共验证 {tried} 个候选主力",
+    ]
     return view
