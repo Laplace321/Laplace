@@ -303,13 +303,14 @@
         {"name": "mooncell.py", "description": "R4 Mooncell 汇总数据页（英灵图鉴/数据、礼装图鉴/数据）按修订号同步中文名与社区昵称，记录来源与许可"},
         {"name": "content.py", "description": "R5.1 内容域（原链路 B）：战争、活动与兑换商店、卡池 UP、道具、从者素材需求、关卡掉落统计"},
         {"name": "content_query.py", "description": "R5.1 内容域查询：find_events / get_event_shop / find_gachas / find_items / item_usage / drop_locations / materials_for（区服本地时间，掉落标注来源区服，只推荐可反复挑战关卡）"},
+        {"name": "entity_view.py", "description": "R5.4 L4 实体工具：resolve_entity / get_entity（全中文详情投影，默认满级并写明条件）/ filter_entities（属性筛选）/ region_presence（跨区服实装）"},
         {"name": "naming.py", "description": "R5.3 L3 命名规则：特性（去前缀、实体本人）、枚举（Chaldea 中文名 + 补充译名）、卡色；不输出 ID 或英文内部名"},
         {"name": "quests.py", "description": "R2 关卡与敌人：nice_war 全量关卡元数据；按 config/quest_sync.json 选择阶段导入编队限制、场地特性、敌人（波次/HP/特性/技能引用/多段血条）"}
       ],
       "cli": "python -m server.gamedata build [--fetch] [--force] [--region JP|CN]；python -m server.gamedata sync [--region JP --region CN] [--no-alert]",
       "scheduling": "服务器宿主机 cron 每 6 小时运行 deploy/gamedata-sync/run.sh（独立容器、内存上限 1600 MB、flock）",
       "l2DetailTables": ["entity_detail", "skill_variant.cooldown/td_*/name_cn", "func_fact.turn_matrix/count_matrix/trigger_window", "item.name_cn"],
-      "queries": ["find_entities", "find_quests", "get_quest_phase", "find_events", "get_event_shop", "find_gachas", "find_items", "item_usage", "drop_locations", "materials_for"],
+      "queries": ["get_entity", "filter_entities", "region_presence", "resolve_entity", "find_entities", "find_quests", "get_quest_phase", "find_events", "get_event_shop", "find_gachas", "find_items", "item_usage", "drop_locations", "materials_for"],
       "outputs": ["server/data/raw/{region}/（原始快照 + manifest，不入库）", "server/data/raw/{region}_quests/（关卡阶段明细缓存，不入库）", "server/data/gamedata_{region}.sqlite（事实库，JP / CN 各一份，不入库；国服关卡无敌人明细）"]
     },
     "graph": {

@@ -31,7 +31,9 @@
      "aliases_zh": ["充能减少", "减充能", "减少充能"], "description": "减少敌方的宝具充能（敌方充能槽）"}
   ],
   "semantics": {
-    "_comment": "value_field：数值取原始数值中的哪个字段（默认 Value）；value_kind：percent / count / hp / reference / none / raw（默认按单位推断，触发类为 reference）；role：primary（默认）/ attribute（修饰主效果，没有独立数值或数值是附加量）/ specialization（主效果的细分，展示时取代上级）；parent：所修饰或细分的效果；name_template：按函数特性生成名称，{trait_vals} 为状态特性名。",
+    "npDamage": {"display_name": "宝具伤害"},
+    "upDamage": {"name_template": "对{ck_op}特攻"},
+    "_comment": "value_field：数值取原始数值中的哪个字段（默认 Value）；value_kind：percent / count / hp / reference / none / raw（默认按单位推断，触发类为 reference）；role：primary（默认）/ attribute（修饰主效果，没有独立数值或数值是附加量）/ specialization（主效果的细分，展示时取代上级）；parent：所修饰或细分的效果；name_template：按函数特性生成名称，{trait_vals} 为状态特性名，{ck_op} / {ck_self} 为 Buff 生效条件特性名；display_name：展示名（默认取第一个别名）。",
     "pierceDefence": {"role": "attribute", "parent": "npDamage", "value_kind": "none", "display_prefix": "无视防御的"},
     "damageNpSP": {"role": "attribute", "parent": "npDamage", "value_field": "Correction", "value_kind": "percent", "percent_base": 10, "display_suffix": "（特攻）"},
     "subStatePositive": {"role": "specialization", "parent": "subState"},

@@ -273,6 +273,25 @@ def run_audit(
     ).fetchone()[0]
     findings.append(Finding("D19", "掉落统计中的一次性关卡（刷取推荐需排除）", "L4", "review", one_off, []))
 
+    # D20 hard：作用对象的手写声明与 Chaldea 官方描述矛盾（如 ptOneOther 被声明为单体）（L3）
+    from server.gamedata.targets import _KNOWN_TARGETS
+
+    enum_targets = Naming.load_default().enum
+    conflicts = []
+    for raw, spec in _KNOWN_TARGETS.items():
+        text = enum_targets("func_target_type", raw)
+        if not text:
+            continue
+        if "全体" in text and spec.scope != "all":
+            conflicts.append([raw, text, spec.scope])
+        elif "单体" in text and "全体" not in text and spec.scope not in ("single", "random"):
+            conflicts.append([raw, text, spec.scope])
+        elif "除自身" in text and spec.includes_self:
+            conflicts.append([raw, text, "includes_self"])
+        elif text == "自身" and spec.scope != "self":
+            conflicts.append([raw, text, spec.scope])
+    findings.append(Finding("D20", "作用对象声明与 Chaldea 描述矛盾", "L3", "hard", len(conflicts), conflicts))
+
     # D14 hard：作用对象未声明、效果目录无法匹配、子技能缺失新增 → 必须为 0（由构建诊断同步检查）
     stats = store.snapshot().get("built_stats", {})
     findings.append(

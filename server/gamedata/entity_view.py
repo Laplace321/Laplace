@@ -1,0 +1,395 @@
+"""L4 工具：实体解析、实体详情投影（get_entity）、属性筛选（filter_entities）、跨区服实装（region_presence）。
+
+输出是给大模型、卡片、计算器共用的唯一投影：
+- 全中文键与值（AGENTS.md §9），不含任何内部 ID、英文枚举或英文技能名
+- 默认满级（技能 Lv.10、宝具 NP1 / OC1、强化后、满破 / 满灵基）并在「条件」中写明（ADR-035）
+- 效果按 L3 归并为陈述：修饰属性并入主效果、细分取代上级、特性按命名规则成文
+L4 只做投影，不修正下层语义（AGENTS.md §17）：发现错误应回到 L2 / L3 修复。
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from typing import Literal
+
+from server.gamedata.catalog import EffectCatalog
+from server.gamedata.model import Entity, EntityDetail, FuncFact, SkillVariant
+from server.gamedata.naming import Naming
+from server.gamedata.query import AmbiguousQuery, QueryError, VariantMode, _selected_variants
+from server.gamedata.store import FactStore
+
+CARD_LETTER = {"1": "A", "2": "B", "3": "Q", "4": "E"}
+STRENGTHENED = 99  # Atlas strengthStatus：强化后版本
+
+
+# ── 实体解析 ─────────────────────────────────────────────────
+
+
+def entity_label(entity: Entity, naming: Naming | None = None) -> str:
+    """带区分信息的中文标签：从者附职阶（同名从者不同职阶时必须可区分），礼装注明类型。"""
+    name = entity.name_cn or "暂无中文名"
+    if entity.kind == "ce":
+        return f"{name}（概念礼装）"
+    cls = naming.class_name(entity.class_name) if naming else None
+    return f"{name}（{cls or '从者'}）"
+
+
+def resolve_entity(
+    store: FactStore, query: str | int, *, kind: str | None = None, naming: Naming | None = None
+) -> Entity:
+    """按 ID、图鉴编号（需 kind）、中文名、原名或社区昵称解析实体；多个候选抛 AmbiguousQuery。"""
+    entities = [e for e in store.entities.values() if kind is None or e.kind == kind]
+    if isinstance(query, int) or str(query).isdigit():
+        number = int(query)
+        hits = [e for e in entities if e.id == number] or [e for e in entities if e.collection_no == number]
+    else:
+        text = str(query).strip()
+        hits = [e for e in entities if text in (e.name_cn, e.name)]
+        if not hits:
+            hits = [e for e in store.entities_by_alias(text) if kind is None or e.kind == kind]
+    if not hits:
+        raise QueryError(f"没有找到「{query}」")
+    if len(hits) > 1:
+        raise AmbiguousQuery(
+            f"「{query}」对应多个对象",
+            [(str(e.id), entity_label(e, naming)) for e in hits],
+        )
+    return hits[0]
+
+
+def _kind_label(entity: Entity) -> str:
+    return "概念礼装" if entity.kind == "ce" else "从者"
+
+
+# ── 数值与效果陈述 ───────────────────────────────────────────
+
+
+def _fmt(value: float | None, unit: str | None) -> str | None:
+    if value is None:
+        return None
+    text = f"{value:g}"
+    return {"percent": f"{text}%", "count": f"{text}个", "hp": text, "raw": text}.get(unit or "raw", text)
+
+
+def _render_name(catalog: EffectCatalog, naming: Naming, key: str, fact: FuncFact) -> str:
+    eff = catalog.effects[key]
+    if eff.name_template:
+        name = eff.name_template
+        if "{trait_vals}" in name:
+            name = name.replace("{trait_vals}", naming.traits(fact.trait_vals) if fact.trait_vals else "")
+        if "{ck_op}" in name:
+            ck = fact.buff.ck_op if fact.buff else ()
+            name = name.replace("{ck_op}", naming.traits(ck) if ck else "特定对象")
+        if "{ck_self}" in name:
+            ck = fact.buff.ck_self if fact.buff else ()
+            name = name.replace("{ck_self}", naming.traits(ck) if ck else "")
+        return name if name.strip() else (eff.display_name or eff.name_zh)
+    return eff.display_name or eff.name_zh
+
+
+def _range_text(catalog: EffectCatalog, key: str, fact: FuncFact) -> str | None:
+    """成长说明：技能 Lv.1→Lv.10；宝具 NP1→NP5 与 OC1→OC5（数值有变化时才给出）。"""
+    unit = catalog.value_unit(key, fact)
+    if fact.source == "np":
+        parts = []
+        lo, hi = catalog.value_of(key, fact, np_level=1), catalog.value_of(key, fact, np_level=5)
+        if lo is not None and hi is not None and lo != hi:
+            parts.append(f"宝具等级1 {_fmt(lo, unit)} → 宝具等级5 {_fmt(hi, unit)}")
+        lo, hi = catalog.value_of(key, fact, overcharge=1), catalog.value_of(key, fact, overcharge=5)
+        if lo is not None and hi is not None and lo != hi:
+            parts.append(f"充能100% {_fmt(lo, unit)} → 充能500% {_fmt(hi, unit)}")
+        return "；".join(parts) or None
+    if fact.source == "active":
+        lo, hi = catalog.value_of(key, fact, level=1), catalog.value_of(key, fact, level=10)
+        if lo is not None and hi is not None and lo != hi:
+            return f"1级 {_fmt(lo, unit)} → 10级 {_fmt(hi, unit)}"
+    return None
+
+
+def describe_fact(
+    catalog: EffectCatalog,
+    naming: Naming,
+    fact: FuncFact,
+    tags: frozenset[str],
+    *,
+    level: int,
+    np_level: int,
+    overcharge: int,
+) -> list[dict]:
+    """把一个函数事实渲染为若干条中文效果陈述。"""
+    if not fact.player_visible or not tags:
+        return []
+    lv = {"level": level, "np_level": np_level, "overcharge": overcharge}
+    lines = []
+    for primary, attrs in catalog.statements(tags):
+        if catalog.effects[primary].value_kind == "reference":
+            # 触发时机不是效果：其子技能效果已单独成行并带「触发」说明（ADR-035）
+            continue
+        name = _render_name(catalog, naming, primary, fact)
+        prefix = "".join(catalog.effects[a].display_prefix for a in attrs if catalog.effects[a].display_prefix)
+        extras = []
+        for attr in attrs:
+            value = catalog.value_of(attr, fact, **lv)
+            if value is None:
+                continue
+            target_trait = fact.field_at("Target", **lv)
+            subject = naming.trait(target_trait) if target_trait else None
+            label = f"对{subject}特攻" if subject else catalog.effects[attr].name_zh
+            extras.append(f"{label} {_fmt(value, catalog.value_unit(attr, fact))}")
+        line: dict = {"效果": prefix + name}
+        value = catalog.value_of(primary, fact, **lv)
+        if value is not None:
+            line["数值"] = _fmt(value, catalog.value_unit(primary, fact))
+        growth = _range_text(catalog, primary, fact)
+        if growth:
+            line["成长"] = growth
+        if extras:
+            line["附加"] = "；".join(extras)
+        line["对象"] = naming.target(fact.target.raw) or "特定对象"
+        rate = fact.field_at("Rate", **lv)
+        if rate is not None and 0 < rate < 1000:
+            line["成功率"] = f"{rate / 10:g}%"
+        turns, count = fact.turn_at(**lv), fact.count_at(**lv)
+        if turns and turns > 0:
+            line["持续"] = f"{turns}回合"
+        if count and count > 0:
+            line["次数"] = f"{count}次"
+        if fact.trigger:
+            timing = naming.trigger(fact.trigger.buff_type) or "满足条件时发动"
+            window = fact.trigger_window_at(**lv)
+            line["触发"] = f"{timing}（{window}回合内）" if window and window > 0 else timing
+        lines.append(line)
+    return lines
+
+
+# ── 实体详情 ────────────────────────────────────────────────
+
+
+def _skill_name(v: SkillVariant) -> str:
+    return v.name_cn or "暂无中文名"
+
+
+def _version_note(v: SkillVariant, siblings: list[SkillVariant]) -> str | None:
+    others = [s for s in siblings if s.id != v.id]
+    if v.source == "equip":  # 礼装的版本差异是满破，不是技能强化
+        if not others:
+            return None
+        return "满破版本；另有未满破版本" if v.cond_limit_count >= 4 else "未满破版本；另有满破版本"
+    if v.strength_status == STRENGTHENED or v.cond_quest_id:
+        note = "强化后（需完成强化关卡）"
+    else:
+        note = None
+    if others and any(s.priority < v.priority for s in others):
+        note = (note or "当前版本") + "；另有强化前版本"
+    return note
+
+
+def _traits_block(naming: Naming, detail: EntityDetail | None) -> dict:
+    if detail is None:
+        return {}
+    named = [n for n in (naming.trait(t) for t in detail.traits) if n]
+    block: dict = {"常驻特性": list(dict.fromkeys(named))}
+    hidden = len(detail.traits) - len(named)
+    if hidden:
+        block["其他特性"] = f"另有{hidden}个未收录中文名的内部特性"
+    conditional = []
+    for add in detail.trait_adds:
+        names = [n for n in (naming.trait(t) for t in add.traits) if n]
+        if add.event_id:
+            when = "特定活动期间"
+        elif add.limit_count >= 0:
+            when = f"灵基第{add.limit_count}阶段时"
+        else:
+            when = "满足条件时"
+        if add.cond_type == "questClear":
+            when += "，通关指定关卡后"
+        conditional.append({"特性": "、".join(names) or "特殊特性", "条件": when})
+    if conditional:
+        block["条件特性"] = conditional
+    return block
+
+
+def get_entity(
+    store: FactStore,
+    catalog: EffectCatalog,
+    naming: Naming,
+    query: str | int,
+    *,
+    kind: str | None = None,
+    level: int = 10,
+    np_level: int = 1,
+    overcharge: int = 1,
+    variant: VariantMode = "latest",
+    limit_count: int | None = None,
+    sections: tuple[str, ...] = ("基础", "技能", "宝具", "职阶技能", "附加技能"),
+) -> dict:
+    """实体详情投影。默认满级并在「条件」中写明；sections 可只取部分以控制篇幅。"""
+    if not (1 <= level <= 10 and 1 <= np_level <= 5 and 1 <= overcharge <= 5):
+        raise QueryError("等级参数越界：技能 1–10，宝具等级与 OC 1–5")
+    entity = resolve_entity(store, query, kind=kind, naming=naming)
+    detail = store.detail(entity.id)
+    snap = store.snapshot()
+    allowed = _selected_variants(store, variant, limit_count)
+    variants = [v for key, v in store.variants.items() if v.entity_id == entity.id and key in allowed]
+    all_variants: dict[tuple[str, int], list[SkillVariant]] = defaultdict(list)
+    for v in store.variants.values():
+        if v.entity_id == entity.id:
+            all_variants[(v.source, v.num)].append(v)
+    facts_by_owner: dict[tuple[str, int], list[tuple[FuncFact, frozenset[str]]]] = defaultdict(list)
+    for fact, tags in store.facts_of_entity(entity.id):
+        facts_by_owner[(fact.source, fact.owner_id)].append((fact, tags))
+    lv = {"level": level, "np_level": np_level, "overcharge": overcharge}
+
+    def effects_of(v: SkillVariant) -> list[dict]:
+        lines: list[dict] = []
+        for fact, tags in facts_by_owner.get((v.source, v.id), []):
+            lines.extend(describe_fact(catalog, naming, fact, tags, **lv))
+        return lines
+
+    view: dict = {"名称": entity.name_cn or "暂无中文名", "类型": _kind_label(entity)}
+    nicknames = store.aliases(entity.id)
+    if nicknames:
+        view["昵称"] = nicknames[:10]
+    if "基础" in sections:
+        base: dict = {"稀有度": f"{entity.rarity}星", "图鉴编号": entity.collection_no}
+        if entity.kind == "servant":
+            base["职阶"] = naming.class_name(entity.class_name) or "特殊职阶"
+        if detail is not None:
+            base["满级ATK"], base["满级HP"] = detail.atk_max, detail.hp_max
+            if entity.kind == "servant":
+                base["配卡"] = "".join(CARD_LETTER.get(c, "") for c in detail.cards)
+                base["属性"] = naming.enum("attribute", detail.attribute) or "未知"
+                base["性别"] = naming.enum("gender", detail.gender) or "未知"
+                base["产星率"] = f"{detail.star_gen / 10:g}%"
+                base["被即死率"] = f"{detail.instant_death_chance / 10:g}%"
+                base.update(_traits_block(naming, detail))
+        view["基础"] = base
+    groups = {
+        "技能": "active",
+        "宝具": "np",
+        "职阶技能": "passive",
+        "附加技能": "append",
+        "礼装效果": "equip",
+    }
+    for title, source in groups.items():
+        if title not in sections and not (title == "礼装效果" and entity.kind == "ce"):
+            continue
+        selected = sorted((v for v in variants if v.source == source), key=lambda v: (v.num, -v.priority))
+        if not selected:
+            continue
+        blocks = []
+        for v in selected:
+            block: dict = {"名称": _skill_name(v)}
+            if source == "active":
+                block["槽位"] = v.num
+                if v.cooldown:
+                    block["冷却"] = f"{v.cooldown[min(level, len(v.cooldown)) - 1]}回合"
+            if source == "np":
+                block["卡色"] = naming.card(v.td_card) or "未知"
+                flags = [naming.enum("td_effect_flag", f) for f in v.td_effect_flags]
+                block["范围"] = "、".join(f for f in flags if f) or "未知"
+                if v.td_rank:
+                    block["等级"] = v.td_rank
+            note = _version_note(v, all_variants[(v.source, v.num)])
+            if note:
+                block["版本"] = note
+            if source == "equip":
+                block["满破"] = "是" if v.cond_limit_count >= 4 else "否"
+            block["效果"] = effects_of(v)
+            blocks.append(block)
+        view[title] = blocks
+    view["条件"] = {
+        "技能等级": f"{level}级",
+        "宝具": f"宝具等级{np_level}，充能{overcharge * 100}%",
+        "版本": {"latest": "强化后版本", "base": "强化前版本", "all": "全部版本"}[variant],
+        "灵基 / 满破": "满灵基 / 满破" if limit_count is None else f"不超过第{limit_count}阶段",
+    }
+    view["来源"] = {
+        "数据": f"Atlas Academy {'国服' if snap.get('region') == 'CN' else '日服'}数据（版本 {snap.get('data_ver')}）",
+        "中文名": "优先国服官方译名，其次 Mooncell 社区译名（CC BY-NC-SA 4.0）",
+    }
+    return view
+
+
+# ── 属性筛选 ────────────────────────────────────────────────
+
+
+NP_TARGET_WORDS = {"全体": "attackEnemyAll", "光炮": "attackEnemyAll", "单体": "attackEnemyOne", "辅助": "support"}
+CARD_WORDS = {"蓝卡": "1", "arts": "1", "红卡": "2", "buster": "2", "绿卡": "3", "quick": "3"}
+
+
+def filter_entities(
+    store: FactStore,
+    naming: Naming,
+    *,
+    kind: Literal["servant", "ce"] = "servant",
+    class_name: str | None = None,
+    rarity: int | None = None,
+    np_card: str | None = None,
+    np_target: str | None = None,
+    attribute: str | None = None,
+    gender: str | None = None,
+    traits: tuple[str | int, ...] = (),
+    limit: int = 50,
+) -> list[Entity]:
+    """按属性筛选实体（Q3）。参数接受中文（剑阶 / 蓝卡 / 全体 / 天 / 女性 / 龙）或原始键。"""
+    trait_ids = {_trait_id(naming, t) for t in traits}
+    if None in trait_ids:
+        missing = [t for t in traits if _trait_id(naming, t) is None]
+        raise QueryError(f"不认识的特性：{'、'.join(map(str, missing))}")
+    class_key = _reverse(naming.class_name, class_name, {e.class_name for e in store.entities.values()})
+    attr_key = _reverse(lambda k: naming.enum("attribute", k), attribute, naming.enum_keys("attribute"))
+    gender_key = _reverse(lambda k: naming.enum("gender", k), gender, naming.enum_keys("gender"))
+    card_key = CARD_WORDS.get((np_card or "").lower(), np_card)
+    target_key = NP_TARGET_WORDS.get(np_target or "", np_target)
+    latest_np = {}
+    for v in store.variants.values():
+        if v.source == "np" and (v.entity_id not in latest_np or v.priority > latest_np[v.entity_id].priority):
+            latest_np[v.entity_id] = v
+    result = []
+    for e in sorted(store.entities.values(), key=lambda x: x.collection_no):
+        if e.kind != kind or (rarity is not None and e.rarity != rarity):
+            continue
+        if class_key and e.class_name != class_key:
+            continue
+        detail = store.detail(e.id) if (attr_key or gender_key or trait_ids) else None
+        if attr_key and (detail is None or detail.attribute != attr_key):
+            continue
+        if gender_key and (detail is None or detail.gender != gender_key):
+            continue
+        if trait_ids and (detail is None or not trait_ids <= set(detail.traits)):
+            continue
+        np_ = latest_np.get(e.id)
+        if card_key and (np_ is None or np_.td_card != card_key):
+            continue
+        if target_key and (np_ is None or target_key not in np_.td_effect_flags):
+            continue
+        result.append(e)
+        if len(result) >= limit:
+            break
+    return result
+
+
+def _reverse(name_of, wanted: str | None, keys) -> str | None:
+    """中文名或原始键 → 原始键；职阶等允许省略「阶」字（剑 / 剑阶）。"""
+    if not wanted:
+        return None
+    for key in keys:
+        name = name_of(key) or ""
+        if wanted in (key, name) or (name and name.rstrip("阶") == wanted.rstrip("阶")):
+            return key
+    raise QueryError(f"不认识的取值：{wanted}")
+
+
+def _trait_id(naming: Naming, value: str | int) -> int | None:
+    if isinstance(value, int) or str(value).isdigit():
+        return int(value)
+    return naming.trait_id(str(value))
+
+
+# ── 跨区服 ─────────────────────────────────────────────────
+
+
+def region_presence(stores: dict[str, FactStore], entity: Entity) -> dict[str, bool]:
+    """按游戏 ID 判断各区服是否已实装（国服晚于日服，日服新内容在国服库中不存在）。"""
+    return {region: entity.id in store.entities for region, store in stores.items()}

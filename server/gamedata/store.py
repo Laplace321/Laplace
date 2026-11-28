@@ -421,6 +421,16 @@ class FactStore:
         row = self._conn.execute("SELECT * FROM snapshot").fetchone()
         return {k: (json.loads(row[k]) if k in ("files", "built_stats") else row[k]) for k in row.keys()}
 
+    def facts_of_entity(self, entity_id: int) -> list[tuple[FuncFact, frozenset[str]]]:
+        """某实体的全部函数事实（含条件触发子技能）及其效果标签，按来源、技能、函数位置排序。"""
+        rows = self._conn.execute(
+            "SELECT f.*, group_concat(t.effect_key) AS tags FROM func_fact f "
+            "LEFT JOIN effect_tag t ON t.fact_id = f.fact_id WHERE f.entity_id = ? "
+            "GROUP BY f.fact_id ORDER BY f.source, f.owner_id, f.position, f.sub_position",
+            (entity_id,),
+        ).fetchall()
+        return [(_row_to_fact(r), frozenset((r["tags"] or "").split(",")) - {""}) for r in rows]
+
     def facts_for_effects(self, keys: frozenset[str]) -> list[tuple[FuncFact, frozenset[str]]]:
         """取带有任一效果标签的函数事实，附带它命中的标签。"""
         if not keys:

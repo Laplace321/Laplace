@@ -50,7 +50,8 @@ _KNOWN_TARGETS: dict[str, TargetSpec] = {
         _t("self", "ally", "self", True, False, False),
         _t("commandTypeSelfTreasureDevice", "ally", "self", True, False, False),
         _t("ptOne", "ally", "single", True, True, True),
-        _t("ptOneOther", "ally", "single", False, True, True),
+        # Chaldea：除选择的己方单体以外的己方全体（选别人时自身也受益）
+        _t("ptOneOther", "ally", "all", True, True, True),
         _t("ptAnother", "ally", "single", False, True, False),
         _t("ptSelfAnotherFirst", "ally", "single", False, True, False),
         _t("ptSelfAnotherRandom", "ally", "random", False, True, False),

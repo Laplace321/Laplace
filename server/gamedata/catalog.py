@@ -99,6 +99,7 @@ class EffectDef:
     value_kind: str | None = None  # None = 按单位推断
     percent_base: int | None = None  # 覆盖单位表的百分比基数
     name_template: str | None = None
+    display_name: str | None = None
     display_prefix: str = ""
     display_suffix: str = ""
     native: bool = False  # 原生兜底效果（以 Chaldea 枚举译名命名）
@@ -212,6 +213,7 @@ class EffectCatalog:
                 value_kind=meta.get("value_kind") or ("reference" if is_trigger else None),
                 percent_base=meta.get("percent_base"),
                 name_template=meta.get("name_template"),
+                display_name=meta.get("display_name"),
                 display_prefix=meta.get("display_prefix", ""),
                 display_suffix=meta.get("display_suffix", ""),
             )
