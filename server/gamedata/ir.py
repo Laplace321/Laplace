@@ -148,10 +148,11 @@ class Recommend(_M):
 
 
 class Calc(_M):
-    """计算：羁绊（ADR-038）——单场羁绊与升级所需场次；首回合NP（R6.2）——主力首回合出卡前能攒多少 NP。"""
+    """计算：羁绊（ADR-038）——单场羁绊与升级所需场次；首回合NP（R6.2）——主力首回合出卡前能攒多少 NP；
+    伤害（R6.3）——主力宝具的伤害，给了关卡则逐波判断能否打穿。"""
 
-    kind: Literal["羁绊", "首回合NP"] = Field(alias="类型")
-    quest: str | None = Field(None, alias="关卡", description="羁绊计算必填")
+    kind: Literal["羁绊", "首回合NP", "伤害"] = Field(alias="类型")
+    quest: str | None = Field(None, alias="关卡", description="羁绊计算必填；伤害计算可选（逐波判断能否打穿）")
     servants: list[str] = Field(
         alias="从者",
         min_length=1,
@@ -169,6 +170,11 @@ class Calc(_M):
         None, alias="附加技能2", ge=0, le=10, description="「魔力装填」等级；不填视为未解放"
     )
     skill_level: int = Field(10, alias="技能等级", ge=1, le=10)
+    np_level: int = Field(1, alias="宝具等级", ge=1, le=5, description="伤害：主力宝具等级（几宝）")
+    overcharge: int = Field(1, alias="OC", ge=1, le=5, description="伤害：宝具 OC 阶段")
+    fou: int | None = Field(None, alias="芙芙", ge=0, le=2000, description="伤害：主力 ATK 芙芙；不填按 1000")
+    level: int | None = Field(None, alias="等级", ge=1, le=120, description="伤害：主力等级；不填按自然满级")
+    enemy_class: str | None = Field(None, alias="敌人职阶", description="伤害：不给关卡时可指定敌人职阶")
 
     @model_validator(mode="after")
     def _check(self) -> Calc:

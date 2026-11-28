@@ -146,7 +146,8 @@
   - ✅ R6.3a 伤害公式本体与核对：`server/calc/damage.py`（A / B / C / D 乘区、职阶攻击补正、职阶与属性克制、首卡 / 卡位 / 暴击 / Extra / 红链、下限截断；单精度逐项相乘）；Chaldea 测试 47 条样本逐条一致（`tests/fixtures/damage_golden_chaldea.json`）；核对报告 [`docs/audits/2026-11-29-damage-verification.md`](audits/2026-11-29-damage-verification.md)（`python -m server.calc.damage_report` 生成）；发现：Chaldea 样本参数基数不统一（曾换算错）、游戏为单精度逐项相乘（顺序由样本反推）、狂阶攻击系数数据为 1.5 与先验不同（待 Laplace 确认）
   - ✅ R6.3a 确认：Laplace 确认「宝具威力 950 = +95%」证据、狂阶 1.5；特殊威力（damageSpecial）并入 C 区
   - ✅ R6.3b-1 编队 Buff 归集：`server/calc/attack.py`（主力职阶技能 / 附加技能 / 礼装 → 编队技能 → 魔术礼装 → 宝具伤害前效果；按游戏 Buff 规则表归入乘区并按上限截断净值；自身 / 对方特性条件、作用对象筛选；技能与宝具强化阶段、等级 ATK）；L2 补充等级 ATK 曲线与魔术礼装 Buff（解析器 r6d）；Chaldea 整场模拟 6 个样本逐条一致（`tests/fixtures/damage_integration_chaldea.json`），核对报告第五节逐条列出 Buff 来源与乘区
-  - ⏳ 下一步：R6.3b-2 关卡敌人逐波击破（多段血条）与对话接入（Query IR 计算类型「伤害」）；R6.3c NP 回收；随后 R6.4 配队推荐
+  - ✅ R6.3b-2 逐波击破与对话接入：`server/calc/damage_view.py`（给定编队 → 宝具伤害区间；给关卡则逐波逐个敌人判断「稳定击破 / 看随机数 / 打不穿」，多段血条展开；国服导出无敌人明细时借用日服同一关卡并注明）；Query IR 计算类型「伤害」（宝具等级、OC、芙芙、等级、敌人职阶）；实体解析支持「术阶斯卡蒂」「斯卡蒂术阶」等职阶词 + 名字写法；默认养成假设（芙芙 +1000、技能 10 级、1 宝、礼装满破）写入结果说明
+  - ⏳ 下一步：R6.3c NP 回收（打完一波后的 NP，支撑多回合模拟）；随后 R6.4 配队推荐（按回合数通关）
 
 - [ADR-036](architecture-discussions/ADR-036-team-search-from-chaldea.md) 检索式配队推荐：Chaldea 队伍接口仅服务官方客户端，暂不申请授权，按关卡搜索暂缓；分享链接解析已在 R5.7 完成。
 
