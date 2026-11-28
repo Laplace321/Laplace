@@ -1,0 +1,896 @@
+[
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "基准：NP1 OC1 无芙芙",
+  "期望": 12542,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · NP 1 OC 1 no fou as base",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "卡位不影响宝具",
+  "期望": 12542,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · chainPos does not affect NP",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100,
+   "chain_pos": 3
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "首卡加成不作用于宝具",
+  "期望": 12542,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · NP does not benefit from firstCardBonus",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100,
+   "first_card_type": 2
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "红链不作用于宝具",
+  "期望": 12542,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · NP does not benefit from busterChainMod",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100,
+   "first_card_type": 2,
+   "chain": "buster"
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "ATK 变化（120 级 + 2000 礼装 + 1000 芙芙）",
+  "期望": 19469,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · servant attack change",
+  "参数": {
+   "attack": 17418,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "宝具等级 5（倍率 600%）",
+  "期望": 18814,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · damageRate change NP 5 OC 1 no fou",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 6000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "[A] 红卡性能 +50%",
+  "期望": 18814,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · cardBuff & cardResist",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100,
+   "card_up": 500
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "[A] 红卡性能 +113.7%、敌方红卡耐性 +63.7%（净 +50%）",
+  "期望": 18814,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · cardBuff & cardResist",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100,
+   "card_up": 1137,
+   "card_resist": 637
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "随机数取最大 1.1",
+  "期望": 15330,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · fixed random change",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 1100,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "[B] 攻击力 +18%",
+  "期望": 14800,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · attackBuff & defenseBuff",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100,
+   "atk_up": 180
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "[B] 攻击力 +54%、敌方防御 +36%（净 +18%）",
+  "期望": 14800,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · attackBuff & defenseBuff",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100,
+   "atk_up": 540,
+   "def_up": 360
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "[B] 特防 40%",
+  "期望": 7525,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · specialDefenseBuff",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100,
+   "special_def": 400
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "[B] 特防 200%（下限为 0）",
+  "期望": 0,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · specialDefenseBuff",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100,
+   "special_def": 2000
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "[C] 特攻状态 +40%",
+  "期望": 17559,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · damageBuff & damageDefBuff & npDamageBuff",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100,
+   "damage_up": 400
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "[C] 特攻 +20%、宝具威力 +20%（同区相加）",
+  "期望": 17559,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · damageBuff & damageDefBuff & npDamageBuff",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100,
+   "damage_up": 200,
+   "np_damage_up": 200
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "[C] 特攻 +37.5%、特攻耐性 30%、宝具威力 +32.5%（净 +40%）",
+  "期望": 17559,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · damageBuff & damageDefBuff & npDamageBuff",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100,
+   "damage_up": 375,
+   "damage_def": 300,
+   "np_damage_up": 325
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "特殊威力 +40%",
+  "期望": 17559,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · specialDamageBuff",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100,
+   "special_damage_up": 400
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "伤害附加 +400",
+  "期望": 12942,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · damageAdditionBuff & damageReductionBuff",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100,
+   "damage_add": 400
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "伤害附加 +675、被伤害减免 275（净 +400）",
+  "期望": 12942,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · damageAdditionBuff & damageReductionBuff",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100,
+   "damage_add": 675,
+   "damage_receive": -275
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "被伤害减免极大（下限为 0）",
+  "期望": 0,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · damageAdditionBuff & damageReductionBuff",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100,
+   "damage_receive": -99999999
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）宝具 vs 天属性术阶",
+  "名称": "芙芙 1000 + 双光之高扬斯卡娅（攻 +18%、红卡 +150%、宝威 +30%）",
+  "期望": 52388,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · with 1000 Fou & double Koyanskaya of Light",
+  "参数": {
+   "attack": 12221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": true,
+   "np_rate": 4000,
+   "np_special_rate": 1000,
+   "card_type": 2,
+   "total_hits": 100,
+   "atk_up": 180,
+   "card_up": 1500,
+   "np_damage_up": 300
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）指令卡 vs 天属性术阶",
+  "名称": "Arts 第 2 张，首卡 Arts（无首卡加成）",
+  "期望": 2508,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · firstCardBonus",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": false,
+   "card_type": 1,
+   "first_card_type": 1,
+   "chain_pos": 2,
+   "total_hits": 100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）指令卡 vs 天属性术阶",
+  "名称": "Arts 第 2 张，首卡 Quick（无首卡加成）",
+  "期望": 2508,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · firstCardBonus",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": false,
+   "card_type": 1,
+   "first_card_type": 3,
+   "chain_pos": 2,
+   "total_hits": 100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）指令卡 vs 天属性术阶",
+  "名称": "Arts 第 2 张，首卡 Buster（+0.5）",
+  "期望": 3553,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · firstCardBonus",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": false,
+   "card_type": 1,
+   "first_card_type": 2,
+   "chain_pos": 2,
+   "total_hits": 100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）指令卡 vs 天属性术阶",
+  "名称": "Arts 第 2 张，Mighty Chain（视同首卡加成）",
+  "期望": 3553,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · firstCardBonus",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": false,
+   "card_type": 1,
+   "first_card_type": 3,
+   "chain": "mighty",
+   "chain_pos": 2,
+   "total_hits": 100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）指令卡 vs 天属性术阶",
+  "名称": "Quick 第 1 张（被动 Quick +8%）",
+  "期望": 1806,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · cardCorrection",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": false,
+   "card_type": 3,
+   "first_card_type": 3,
+   "chain_pos": 1,
+   "card_up": 80,
+   "total_hits": 100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）指令卡 vs 天属性术阶",
+  "名称": "Quick 第 2 张（被动 Quick +8%）",
+  "期望": 2167,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · cardCorrection",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": false,
+   "card_type": 3,
+   "first_card_type": 3,
+   "chain_pos": 2,
+   "card_up": 80,
+   "total_hits": 100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）指令卡 vs 天属性术阶",
+  "名称": "Quick 第 3 张（被动 Quick +8%）",
+  "期望": 2528,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · cardCorrection",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": false,
+   "card_type": 3,
+   "first_card_type": 3,
+   "chain_pos": 3,
+   "card_up": 80,
+   "total_hits": 100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）指令卡 vs 天属性术阶",
+  "名称": "Buster 第 2 张暴击（首卡 Arts）",
+  "期望": 7525,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · criticalDamageBuff",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": false,
+   "card_type": 2,
+   "first_card_type": 1,
+   "chain_pos": 2,
+   "critical": true,
+   "total_hits": 100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）指令卡 vs 天属性术阶",
+  "名称": "Buster 第 2 张暴击 + 暴击威力 +80%",
+  "期望": 13546,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · criticalDamageBuff",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": false,
+   "card_type": 2,
+   "first_card_type": 1,
+   "chain_pos": 2,
+   "critical": true,
+   "critical_damage_up": 800,
+   "total_hits": 100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）指令卡 vs 天属性术阶",
+  "名称": "Buster 第 2 张暴击 + 暴击威力 +50% + 特攻 +30%（C 区相加）",
+  "期望": 13546,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · criticalDamageBuff",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": false,
+   "card_type": 2,
+   "first_card_type": 1,
+   "chain_pos": 2,
+   "critical": true,
+   "critical_damage_up": 500,
+   "damage_up": 300,
+   "total_hits": 100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）指令卡 vs 天属性术阶",
+  "名称": "Buster 第 1 张（首卡 Buster）",
+  "期望": 4180,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · buster chain",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": false,
+   "card_type": 2,
+   "first_card_type": 2,
+   "chain_pos": 1,
+   "total_hits": 100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）指令卡 vs 天属性术阶",
+  "名称": "Buster 第 1 张，红链（+ATK×0.2）",
+  "期望": 6425,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · buster chain",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": false,
+   "card_type": 2,
+   "first_card_type": 2,
+   "chain_pos": 1,
+   "chain": "buster",
+   "total_hits": 100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）指令卡 vs 天属性术阶",
+  "名称": "Buster 第 3 张，红链",
+  "期望": 7679,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · buster chain",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": false,
+   "card_type": 2,
+   "first_card_type": 2,
+   "chain_pos": 3,
+   "chain": "buster",
+   "total_hits": 100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）指令卡 vs 天属性术阶",
+  "名称": "Extra（首卡 Buster，×2.0）",
+  "期望": 6271,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · extraModifier",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": false,
+   "card_type": 4,
+   "first_card_type": 2,
+   "chain_pos": 4,
+   "total_hits": 100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅（剑，地）指令卡 vs 天属性术阶",
+  "名称": "Extra 红链后（×3.5，不吃红链 ATK 加成）",
+  "期望": 10974,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · extraModifier",
+  "参数": {
+   "attack": 11221,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 900,
+   "random": 900,
+   "is_np": false,
+   "card_type": 4,
+   "first_card_type": 2,
+   "chain_pos": 4,
+   "chain": "buster",
+   "total_hits": 100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅〔Alter〕（枪，天）Buster 第 1 张：职阶 × 属性克制",
+  "名称": "vs 天属性枪阶（1.0 × 1.0）",
+  "期望": 4767,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · vs Sky Lancer",
+  "参数": {
+   "attack": 10968,
+   "class_attack_rate": 1050,
+   "is_np": false,
+   "card_type": 2,
+   "first_card_type": 2,
+   "chain_pos": 1,
+   "random": 900,
+   "total_hits": 100,
+   "class_advantage": 1000,
+   "attribute_advantage": 1000
+  }
+ },
+ {
+  "分组": "阿尔托莉雅〔Alter〕（枪，天）Buster 第 1 张：职阶 × 属性克制",
+  "名称": "vs 地属性裁定者（0.5 × 1.1）",
+  "期望": 2622,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · vs Earth Ruler",
+  "参数": {
+   "attack": 10968,
+   "class_attack_rate": 1050,
+   "is_np": false,
+   "card_type": 2,
+   "first_card_type": 2,
+   "chain_pos": 1,
+   "random": 900,
+   "total_hits": 100,
+   "class_advantage": 500,
+   "attribute_advantage": 1100
+  }
+ },
+ {
+  "分组": "阿尔托莉雅〔Alter〕（枪，天）Buster 第 1 张：职阶 × 属性克制",
+  "名称": "vs 人属性弓阶（2.0 × 0.9）",
+  "期望": 8582,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · vs Human Archer",
+  "参数": {
+   "attack": 10968,
+   "class_attack_rate": 1050,
+   "is_np": false,
+   "card_type": 2,
+   "first_card_type": 2,
+   "chain_pos": 1,
+   "random": 900,
+   "total_hits": 100,
+   "class_advantage": 2000,
+   "attribute_advantage": 900
+  }
+ },
+ {
+  "分组": "阿尔托莉雅〔Alter〕（枪，天）Buster 第 1 张：职阶 × 属性克制",
+  "名称": "Extra（hit 合计 100）vs 天属性枪阶",
+  "期望": 7151,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · totalHits",
+  "参数": {
+   "attack": 10968,
+   "class_attack_rate": 1050,
+   "is_np": false,
+   "card_type": 4,
+   "first_card_type": 2,
+   "chain_pos": 4,
+   "random": 900,
+   "total_hits": 100,
+   "class_advantage": 1000,
+   "attribute_advantage": 1000
+  }
+ },
+ {
+  "分组": "杨贵妃（降临者，人）宝具 vs 天属性术阶：[D] 宝具特攻倍率",
+  "名称": "NP5 OC1 不计宝具特攻",
+  "期望": 45744,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · NP 5 OC 1 with no npSpecificDamage",
+  "参数": {
+   "attack": 13342,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 1100,
+   "is_np": true,
+   "card_type": 1,
+   "total_hits": 100,
+   "damage_add": 175,
+   "random": 900,
+   "np_rate": 15000,
+   "np_special_rate": 1000
+  }
+ },
+ {
+  "分组": "杨贵妃（降临者，人）宝具 vs 天属性术阶：[D] 宝具特攻倍率",
+  "名称": "NP5 OC3 不计宝具特攻",
+  "期望": 45744,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · NP 5 OC 3 with no npSpecificDamage",
+  "参数": {
+   "attack": 13342,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 1100,
+   "is_np": true,
+   "card_type": 1,
+   "total_hits": 100,
+   "damage_add": 175,
+   "random": 900,
+   "np_rate": 15000,
+   "np_special_rate": 1000
+  }
+ },
+ {
+  "分组": "杨贵妃（降临者，人）宝具 vs 天属性术阶：[D] 宝具特攻倍率",
+  "名称": "NP5 OC1 宝具特攻 150%",
+  "期望": 68529,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · NP 5 OC 1 with npSpecificDamage",
+  "参数": {
+   "attack": 13342,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 1100,
+   "is_np": true,
+   "card_type": 1,
+   "total_hits": 100,
+   "damage_add": 175,
+   "random": 900,
+   "np_rate": 15000,
+   "np_special_rate": 1500
+  }
+ },
+ {
+  "分组": "杨贵妃（降临者，人）宝具 vs 天属性术阶：[D] 宝具特攻倍率",
+  "名称": "NP5 OC3 宝具特攻 175%",
+  "期望": 79921,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · NP 5 OC 3 with npSpecificDamage",
+  "参数": {
+   "attack": 13342,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 1100,
+   "is_np": true,
+   "card_type": 1,
+   "total_hits": 100,
+   "damage_add": 175,
+   "random": 900,
+   "np_rate": 15000,
+   "np_special_rate": 1750
+  }
+ },
+ {
+  "分组": "杨贵妃（降临者，人）宝具 vs 天属性术阶：[D] 宝具特攻倍率",
+  "名称": "NP5 OC4 宝具特攻 187.5%",
+  "期望": 85617,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · NP 5 OC 4 with npSpecificDamage",
+  "参数": {
+   "attack": 13342,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 1100,
+   "is_np": true,
+   "card_type": 1,
+   "total_hits": 100,
+   "damage_add": 175,
+   "random": 900,
+   "np_rate": 15000,
+   "np_special_rate": 1875
+  }
+ },
+ {
+  "分组": "杨贵妃（降临者，人）宝具 vs 天属性术阶：[D] 宝具特攻倍率",
+  "名称": "NP5 OC5 宝具特攻 200%",
+  "期望": 91314,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · NP 5 OC 5 with npSpecificDamage",
+  "参数": {
+   "attack": 13342,
+   "class_attack_rate": 1000,
+   "class_advantage": 1000,
+   "attribute_advantage": 1100,
+   "is_np": true,
+   "card_type": 1,
+   "total_hits": 100,
+   "damage_add": 175,
+   "random": 900,
+   "np_rate": 15000,
+   "np_special_rate": 2000
+  }
+ },
+ {
+  "分组": "弗拉德三世（狂，地）120 级 vs 地属性枪阶（凯妮斯）",
+  "名称": "随机数 1.099、攻 +70%、红卡 +100%、宝具威力 +95%",
+  "期望": 954401,
+  "来源": "chaldea test/app/battle/utils/battle_utils_test.dart · Vald III vs Caenis 1.099",
+  "参数": {
+   "attack": 19175,
+   "class_attack_rate": 1100,
+   "class_advantage": 1500,
+   "attribute_advantage": 1000,
+   "is_np": true,
+   "card_type": 1,
+   "total_hits": 100,
+   "random": 1099,
+   "atk_up": 700,
+   "card_up": 1000,
+   "np_damage_up": 950,
+   "np_rate": 18000,
+   "np_special_rate": 1000
+  }
+ }
+]
