@@ -123,6 +123,8 @@
 
 ### R6 · 计算器与智能推荐
 
+- 讨论中：[ADR-036](architecture-discussions/ADR-036-team-search-from-chaldea.md) 基于 Chaldea 玩家队伍的检索式配队推荐（Chaldea 队伍接口仅服务官方客户端，需申请授权；分享链接解析可先行）。
+
 - 路线（[ADR-034](adr/ADR-034-calculator-independent-with-chaldea-laplace-oracle.md)）：Python 独立实现所需子集，不复制 chaldea-laplace（AGPL-3.0）源码；以其测试场景与期望数值作黄金样本对照；推荐结果附「在 Chaldea Laplace 中打开」复核链接。
 - NP 计算：首回合 NP、充能来源（技能/礼装/宝具/被动/触发）、受益者与等级约束。
 - 伤害计算：按 AGENTS.md 伤害公式实现 A/B/C/D 乘区，结合敌人 HP 与多段血条判断能否击破。
