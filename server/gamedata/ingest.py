@@ -376,6 +376,20 @@ def _add_aliases(result: IngestResult, mooncell: MooncellNames | None, kind: str
         result.aliases.append((entity_id, alias, "mooncell"))
 
 
+def add_manual_aliases(result: IngestResult, table: dict) -> list[str]:
+    """可运营配置的手工昵称（昵称 → 图鉴编号）写入 result.aliases（来源 manual）。返回无法对应的条目。"""
+    by_no = {(e.kind, e.collection_no): e.id for e in result.entities}
+    missing = []
+    for kind in ("servant", "ce"):
+        for alias, no in (table.get(kind) or {}).items():
+            entity_id = by_no.get((kind, int(no)))
+            if entity_id is None:
+                missing.append(f"{kind}:{alias}→{no}")
+            else:
+                result.aliases.append((entity_id, alias, "manual"))
+    return missing
+
+
 def cn_name_map(mappings: dict) -> dict[str, str]:
     """从 knowledge/mappings.json 的 svt_names（日文原名 → 各区服名）提取中文名。"""
     return {jp: names["CN"] for jp, names in mappings.get("svt_names", {}).items() if names.get("CN")}

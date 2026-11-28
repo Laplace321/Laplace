@@ -4,6 +4,9 @@ Mooncell 维护两张汇总数据页，每页一次请求即可拿到全部条�
 - 「英灵图鉴/数据」：id（图鉴编号）、name_cn、name_jp、name_other（社区昵称，& 分隔）
 - 「礼装图鉴/数据」：id（图鉴编号）、name（有译名时为中文，否则保留日文）、name_other
 
+另外，从者各自页面的「昵称」字段（|昵称=）比数据页的 name_other 更全（约多一倍），按页面修订号增量同步，
+缓存于 raw/mooncell/servant_pages.json。
+
 先只请求修订号（rvprop=ids），与本地缓存一致则不下载正文。缓存保存 pageid / revid / 许可信息，
 展示和导出时需携带来源与许可（站点默认 CC BY-NC-SA 4.0）。
 """
@@ -22,6 +25,11 @@ from server.gamedata.snapshot import RAW_DIR, USER_AGENT
 
 MOONCELL_API = "https://fgo.wiki/api.php"
 DATA_PAGES = {"servant": "英灵图鉴/数据", "ce": "礼装图鉴/数据"}
+SERVANT_CATEGORY = "Category:从者"
+PAGE_BATCH = 50
+_RE_NICKNAME = re.compile(r"\|昵称=([^\n|]*)")
+_RE_COLLECTION_NO = re.compile(r"\|序号=(\d+)")
+_RE_PAREN = re.compile(r"^(.+?)[（(].+[）)]$")
 _KANA = re.compile(r"[぀-ヿ]")
 
 
@@ -149,6 +157,116 @@ def fetch_mooncell_names(
     return changed
 
 
+def parse_page_nicknames(wikitext: str) -> tuple[int | None, list[str]]:
+    """从者页面 wikitext → (图鉴编号, 昵称)；「拉二（拉美西斯二世）」额外提取括号前的「拉二」。"""
+    no_match = _RE_COLLECTION_NO.search(wikitext)
+    no = int(no_match.group(1)) if no_match else None
+    nick_match = _RE_NICKNAME.search(wikitext)
+    if not nick_match:
+        return no, []
+    out: list[str] = []
+    for nick in (n.strip() for n in re.split(r"[,，、]", nick_match.group(1)) if n.strip()):
+        out.append(nick)
+        short = _RE_PAREN.match(nick)
+        if short and short.group(1).strip():
+            out.append(short.group(1).strip())
+    return no, list(dict.fromkeys(out))
+
+
+def _pages_path(root: Path) -> Path:
+    return root / "mooncell" / "servant_pages.json"
+
+
+def fetch_servant_page_nicknames(
+    root: Path = RAW_DIR, *, force: bool = False, session: requests.Session | None = None
+) -> bool:
+    """同步从者页面的「昵称」字段：列出分类成员 → 批量取修订号 → 只下载有变化的页面。返回是否有更新。"""
+    http = session or requests.Session()
+    http.headers.setdefault("User-Agent", USER_AGENT)
+    path = _pages_path(root)
+    cached = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    pages: dict[str, dict] = cached.get("pages", {})
+    titles: list[str] = []
+    params = {
+        "action": "query",
+        "format": "json",
+        "formatversion": "2",
+        "list": "categorymembers",
+        "cmtitle": SERVANT_CATEGORY,
+        "cmlimit": 500,
+        "cmtype": "page",
+    }
+    while True:
+        resp = http.get(MOONCELL_API, params=params, timeout=30)
+        resp.raise_for_status()
+        data = resp.json()
+        titles += [m["title"] for m in data.get("query", {}).get("categorymembers", [])]
+        if "continue" not in data:
+            break
+        params.update(data["continue"])
+    if not titles:
+        raise ValueError("Mooncell 从者分类为空")
+    stale: list[tuple[str, int]] = []
+    for i in range(0, len(titles), PAGE_BATCH):
+        resp = http.get(
+            MOONCELL_API,
+            params={
+                "action": "query",
+                "format": "json",
+                "formatversion": "2",
+                "prop": "revisions",
+                "rvprop": "ids",
+                "titles": "|".join(titles[i : i + PAGE_BATCH]),
+            },
+            timeout=30,
+        )
+        resp.raise_for_status()
+        for pg in resp.json().get("query", {}).get("pages", []):
+            if not pg.get("revisions"):
+                continue
+            revid = int(pg["revisions"][0]["revid"])
+            if force or pages.get(pg["title"], {}).get("revid") != revid:
+                stale.append((pg["title"], revid))
+    for i in range(0, len(stale), PAGE_BATCH):
+        batch = stale[i : i + PAGE_BATCH]
+        resp = http.get(
+            MOONCELL_API,
+            params={
+                "action": "query",
+                "format": "json",
+                "formatversion": "2",
+                "prop": "revisions",
+                "rvprop": "ids|content",
+                "rvslots": "main",
+                "revids": "|".join(str(r) for _, r in batch),
+            },
+            timeout=60,
+        )
+        resp.raise_for_status()
+        for pg in resp.json().get("query", {}).get("pages", []):
+            rev = (pg.get("revisions") or [{}])[0]
+            text = rev.get("slots", {}).get("main", {}).get("content", "")
+            no, nicks = parse_page_nicknames(text)
+            pages[pg["title"]] = {"revid": int(rev.get("revid", 0)), "no": no, "nicknames": nicks}
+    live = set(titles)
+    removed = [t for t in pages if t not in live]
+    for t in removed:
+        del pages[t]
+    if not stale and not removed and path.exists():
+        return False
+    payload = {
+        "fetched_at": datetime.now(UTC).isoformat(),
+        "category": SERVANT_CATEGORY,
+        "source_url": "https://fgo.wiki/w/" + SERVANT_CATEGORY,
+        "pages": pages,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+    return True
+
+
 def load_mooncell_names(root: Path = RAW_DIR) -> MooncellNames:
     """读取缓存；缺失的类型返回空映射（中文名回退到其他来源）。"""
     result = MooncellNames()
@@ -161,4 +279,11 @@ def load_mooncell_names(root: Path = RAW_DIR) -> MooncellNames:
         result.names[kind] = names
         result.aliases[kind] = aliases
         result.revisions[kind] = int(cached.get("revid", 0))
+    pages_path = _pages_path(root)
+    if pages_path.exists():
+        servant_aliases = result.aliases.setdefault("servant", {})
+        for page in json.loads(pages_path.read_text(encoding="utf-8")).get("pages", {}).values():
+            if page.get("no") and page.get("nicknames"):
+                merged = servant_aliases.setdefault(int(page["no"]), [])
+                merged += [n for n in page["nicknames"] if n not in merged]
     return result
