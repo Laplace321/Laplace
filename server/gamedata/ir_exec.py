@@ -385,6 +385,8 @@ def _dispatch(q: Query, ctx: QueryContext, box=None) -> Outcome:
     region, store, region_note = _store_for(ctx, q.params)
     naming = ctx.namings[region]
     if q.intent == "计算" and q.calc is not None:
+        if q.calc.kind == "首回合NP":
+            return _np_calc(q, store, naming, region_note)
         return _bond_calc(q, store, naming, region_note, box)
     if q.intent == "推荐" or q.recommend is not None:
         rec = q.recommend
@@ -687,6 +689,25 @@ def _bond_max(q: Query, store, naming, region_note: str, box) -> Outcome:
         budget=rec.cost_cap,
         teapot=rec.teapot,
         box=box,
+    )
+    view["数据说明"] = region_note
+    return Outcome("结果", view)
+
+
+def _np_calc(q: Query, store, naming, region_note: str) -> Outcome:
+    from server.calc.np_view import first_turn_np_view
+
+    c = q.calc
+    view = first_turn_np_view(
+        store,
+        naming,
+        servants=c.servants,
+        ces=c.ces,
+        attacker=c.attacker,
+        mystic_code=c.mystic_code,
+        mystic_code_level=c.mystic_code_level,
+        append2_level=c.append2_level,
+        skill_level=c.skill_level,
     )
     view["数据说明"] = region_note
     return Outcome("结果", view)

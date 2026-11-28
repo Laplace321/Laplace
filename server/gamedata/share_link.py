@@ -365,6 +365,9 @@ def explain_share(team: ShareTeam, store: FactStore, naming: Naming, other_store
     notes.append("站位按开场编队与换人记录推算；若中途有从者阵亡由后排补位，之后的站位可能不同")
     view["说明"] = notes
 
+    first_np = _share_first_turn_np(team, store, names)
+    if first_np:
+        view["首回合出卡前NP"] = first_np
     bond = _share_bond(team, quest_store if quest is not None else store, names, quest)
     if bond:
         view["单场羁绊"] = bond
@@ -489,3 +492,51 @@ def _share_bond(team: ShareTeam, store: FactStore, names: _Names, quest) -> dict
         "合计": sum(mb.bond for mb in result.members),
         "说明": "按分享的编队计算（助战不获得羁绊）；未计入从者活动被动与活动加成",
     }
+
+
+def _share_first_turn_np(team: ShareTeam, store: FactStore, names: _Names) -> list[dict] | None:
+    """按记录的首回合操作重放充能（R6.2），核对第一次出卡时宝具是否攒够 NP。"""
+    from server.calc.np import NpMember, ReplayAction, replay_first_turn
+
+    first_attack = next((i for i, a in enumerate(team.actions) if a.kind == "attack"), None)
+    if first_attack is None:
+        return None
+    np_members = [
+        NpMember(
+            position=m.slot,
+            entity_id=m.svt_id,
+            skill_levels=tuple(m.skill_levels) or (10, 10, 10),
+            append2_level=m.append_levels[1] if len(m.append_levels) > 1 else 0,
+            ce_id=m.ce_id,
+            ce_limit_break=m.ce_limit_break,
+            support=m.support in SUPPORT_TYPES,
+        )
+        for m in team.members
+        if m is not None
+    ]
+    actions = [
+        ReplayAction(a.slot, a.skill, a.player_target)
+        for a in team.actions[:first_attack]
+        if a.kind == "skill" and a.skill is not None
+    ]
+    result = replay_first_turn(
+        store,
+        np_members,
+        actions,
+        mystic_code_id=team.mystic_code_id,
+        mystic_code_level=team.mystic_code_level or 10,
+        swaps=list(team.replace_members),
+    )
+    attack = team.actions[first_attack]
+    # 出卡记录中的位置是当时的前排位置；重放结果按编队位置给出，按前排顺序对应
+    field_order = list(result)
+    td_positions = {field_order[a.slot] for a in attack.attacks if a.is_td and 0 <= a.slot < len(field_order)}
+    rows = []
+    for pos, mb in result.items():
+        row = {"从者": names.short(mb.entity_id), "NP": f"{mb.total:g}%"}
+        if pos in td_positions:
+            row["本回合宝具"] = (
+                "够" if mb.total >= 100 else "按记录 NP 不足 100%（可能依赖未计入的充能来源，如条件触发或活动加成）"
+            )
+        rows.append(row)
+    return rows

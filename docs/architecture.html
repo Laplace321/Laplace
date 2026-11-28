@@ -722,6 +722,7 @@ query.find_quests(名称, 类型, 战争) · query.get_quest_phase(关卡, 阶�
   <li><strong>效果目录</strong>：未知 validate 规则加载即报错；单位由 FuncType / BuffAction 百分比基数推导，不再在查询入口分别换算。</li>
   <li><strong>作用对象</strong>：逐个声明 FuncTargetType 语义（如 <code>ptOther</code> 不含自身），未知枚举进入构建诊断。</li>
   <li><strong>证据</strong>：每条命中附技能版本、函数位置、原始值、换算值、作用对象、触发时机。</li>
+  <li><strong>首回合 NP（R6.2）</strong>：<code>server/calc/np.py</code> 计算主力首回合出卡前 NP（礼装、附加技能 2、技能按作用对象分配、魔术礼装、换人后后排技能），分享链接按记录操作重放首回合核对能否开宝具。</li>
   <li><strong>羁绊计算（R6.1，ADR-038）</strong>：L5 <code>server/calc/</code>——单场羁绊（分步依据）、所需场次、分享队伍羁绊、最大羁绊求解（礼装效果类枚举 + 位置 × COST 动态规划，已证明最优）；玩家可导入 Chaldea 用户数据备份（<code>server/userdata/</code>，只取持有与羁绊，会话内存保存，不落盘）；查询中间语言「计算」「推荐：羁绊最大」。</li>
   <li><strong>计算输入（R6.0）</strong>：<code>gamedata/constants.py</code> 导入常量（羁绊倍率上限等）、御主 COST、职阶攻击补正、职阶 / 属性克制；关卡阶段含基础羁绊与经验，从者详情含羁绊曲线，供 L5 计算层读取。</li>
   <li><strong>分享链接讲解（R5.7，ADR-036 方案 B）</strong>：消息含 Chaldea Laplace 分享链接时进入 <code>share_link</code> 节点，本地解码（<code>gamedata/share_link.py</code>，不请求 Chaldea 服务器）并经事实库讲解关卡、魔术礼装、编队与逐回合操作；L2 新增 <code>mystic_code</code> 表。</li>

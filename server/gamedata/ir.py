@@ -148,15 +148,33 @@ class Recommend(_M):
 
 
 class Calc(_M):
-    """计算（ADR-038）：目前支持羁绊——指定从者在某关卡的单场羁绊与升级所需场次。"""
+    """计算：羁绊（ADR-038）——单场羁绊与升级所需场次；首回合NP（R6.2）——主力首回合出卡前能攒多少 NP。"""
 
-    kind: Literal["羁绊"] = Field(alias="类型")
-    quest: str = Field(alias="关卡")
-    servants: list[str] = Field(alias="从者", min_length=1, max_length=5)
-    ces: list[str] = Field(default_factory=list, alias="礼装", max_length=5, description="依次对应从者")
+    kind: Literal["羁绊", "首回合NP"] = Field(alias="类型")
+    quest: str | None = Field(None, alias="关卡", description="羁绊计算必填")
+    servants: list[str] = Field(
+        alias="从者",
+        min_length=1,
+        max_length=6,
+        description="按编队顺序：前 3 名为前排，其余为后排；同一从者带两名就写两次",
+    )
+    ces: list[str] = Field(default_factory=list, alias="礼装", max_length=6, description="依次对应从者；不带写空字符串")
     current_level: int | None = Field(None, alias="当前羁绊", ge=0, le=15)
     target_level: int | None = Field(None, alias="目标羁绊", ge=1, le=15)
     teapot: bool = Field(False, alias="茶壶")
+    attacker: str | None = Field(None, alias="主力", description="首回合NP：要开宝具的从者；不填为第一名")
+    mystic_code: str | None = Field(None, alias="魔术礼装")
+    mystic_code_level: int = Field(10, alias="魔术礼装等级", ge=1, le=10)
+    append2_level: int | None = Field(
+        None, alias="附加技能2", ge=0, le=10, description="「魔力装填」等级；不填视为未解放"
+    )
+    skill_level: int = Field(10, alias="技能等级", ge=1, le=10)
+
+    @model_validator(mode="after")
+    def _check(self) -> Calc:
+        if self.kind == "羁绊" and not self.quest:
+            raise ValueError("羁绊计算需要填写「关卡」")
+        return self
 
 
 class Query(_M):

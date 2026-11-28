@@ -35,7 +35,7 @@ from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
 # 解析/建模逻辑变化时递增：同步发现现有库版本不同会强制重建（代码与数据一致）
-PARSER_VERSION = "2026.11.29-r6b"
+PARSER_VERSION = "2026.11.29-r6c"
 
 _SCHEMA = """
 CREATE TABLE snapshot (
@@ -514,7 +514,10 @@ class FactStore:
             return None
         if r is None:
             return None
-        skills = tuple(MysticCodeSkill(**sk) for sk in json.loads(r["skills"]))
+        skills = tuple(
+            MysticCodeSkill(**{**sk, "np_charges": tuple((t, tuple(v)) for t, v in sk.get("np_charges", []))})
+            for sk in json.loads(r["skills"])
+        )
         return MysticCode(r["id"], r["name"], skills, r["max_lv"], r["name_cn"])
 
     # ── 计算用常量（R6.0）──────────────────────────────────
@@ -541,6 +544,14 @@ class FactStore:
 
     def attribute_relation(self, atk: str, dfn: str) -> int | None:
         return self._scalar("SELECT rate FROM attribute_relation WHERE atk=? AND def=?", (atk, dfn))
+
+    def mystic_codes(self) -> list:
+        """全部魔术礼装（名称解析用）。"""
+        try:
+            ids = [r[0] for r in self._conn.execute("SELECT id FROM mystic_code ORDER BY id")]
+        except sqlite3.OperationalError:
+            return []
+        return [self.mystic_code(i) for i in ids]
 
     def quest(self, quest_id: int) -> Quest | None:
         row = self._conn.execute("SELECT * FROM quest WHERE id = ?", (quest_id,)).fetchone()
