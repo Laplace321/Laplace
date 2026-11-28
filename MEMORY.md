@@ -7,7 +7,7 @@
 
 ## 当前迭代计划 (Next Steps)
 
-0. **[进行中] v0.6 整体重构（ADR-033）**: 进度看板 `docs/REFACTOR_PLAN.md`（R0–R8）。R0–R4 已完成并合并 develop（R4 服务器 cron 安装待授权，见 `deploy/gamedata-sync/README.md`）；下一步 R5 Agent 工具层。每阶段须同步架构图/需求描述/更新日志（AGENTS.md §16）。
+0. **[进行中] v0.6 整体重构（ADR-033）**: 进度看板 `docs/REFACTOR_PLAN.md`（R0–R8）。R0–R4 已完成并合并 develop；R4 同步已在服务器运行（cron 每 6 小时，状态 `server/data/gamedata_sync_status.json`）；下一步 R5 Agent 工具层。每阶段须同步架构图/需求描述/更新日志（AGENTS.md §16）。
 1. **Phase 5 全部完成**：P1（5/5）+ P2（4/4：LLM Retry、前端体验补齐、异步日志、工程自动化）。下一步进入 Phase 6。详见 `需求描述.md`。
 2. **多语言 UI 本地化支持 (I18n)**: 按照系统本地的语言（Locale）做显示。
 3. **更多查询维度的支持**: 增加指令卡性能、宝具 NP 回收等进阶硬核数值查询。
@@ -17,7 +17,8 @@
 - **macOS pip 外部管理**: 需使用 `python3 -m venv .venv` 创建虚拟环境
 - **昵称被 LLM 改写导致搜不到从者**: 双层防护已实施（Prompt 约束 + 归一化匹配）
 - **[已修复] 技能强化导致自充重复计算**: `data_loader.py` 的 `extract_np_charges()` 已用 `skillNum` 去重，同一技能槽仅保留最新版本。待办：不同服务器多版本技能的选择逻辑需要产品设计
-- **线上旧数据陈旧**: 2026-11-28 检查，线上 `servants_db.json` 最后构建于 2026-07-04，服务器无定时任务；新数据层 R4 同步安装后解决（旧链路需手动 `data_loader` 刷新）
+- **线上旧链路数据仍需手动刷新**: 2026-11-28 已手动刷新（备份 `/opt/laplace/server/data/backup-20261128/`）；旧 `data_loader` 的 Atlas CN 缓存无过期机制，刷新需先清 `server/data/atlas_cn/*.json`。R8 切到新数据层后由定时同步覆盖
+- **线上访问日志格式报错**: uvicorn 日志配置在部分记录上抛 `KeyError: 'client_addr'`（非致命，2026-11-28 前已存在），待修
 - **旧数据层已知误标（重构中不再修补）**: 两个 NP 查询入口单位不一致（2 vs 43）；对敌方充能、解除自身防御强化被标成玩家效果。新链路见 ADR-033
 
 ## ADR 索引

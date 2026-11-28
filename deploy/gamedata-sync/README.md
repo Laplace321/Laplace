@@ -3,6 +3,8 @@
 在服务器上每 6 小时运行一次 `python -m server.gamedata sync`：检测 Atlas（JP / CN）与 Mooncell 数据变化，有变化才下载与重建事实库，异常通过 `.env` 中已配置的 Bark / Telegram 告警。
 
 > ⚠️ 安装、更新本同步任务属于线上服务器变更，必须先得到 Laplace 明确授权（AGENTS.md 禁止事项）。
+>
+> 状态：2026-11-28 已在线上服务器安装运行（develop@ad50969）。更新同步代码时按下方「更新代码」执行，同样需要授权。
 
 ## 运行方式
 
