@@ -83,7 +83,7 @@ class AttrCond(_M):
     @model_validator(mode="after")
     def _non_empty(self) -> AttrCond:
         if not any(v not in (None, []) for v in self.model_dump().values()):
-            raise ValueError("属性条件至少填写一项")
+            raise ValueError("属性条件至少填写一项；不需要属性条件时请删除这一项")
         return self
 
 
@@ -246,7 +246,30 @@ def explain_errors(exc: ValidationError) -> list[str]:
             if bound in ctx:
                 reason += f"（{word} {ctx[bound]}）"
         lines.append(f"{loc}：{reason}")
+    for err in errors:  # 字段写错位置：指出它属于哪个对象
+        key = str(err["loc"][-1]) if err["loc"] else ""
+        if err["type"] == "extra_forbidden" and key in _FIELD_OWNERS:
+            lines.append(f"「{key}」应写在{_FIELD_OWNERS[key]}中，不能写在这里")
+    if any(e["type"] == "extra_forbidden" and str(e["loc"][-1]).isascii() for e in errors):
+        lines.append(
+            "字段名必须使用中文，例如「对象」「意图」「名称」「条件」「效果」「属性」「受益者」，不要使用英文字段名"
+        )
     return list(dict.fromkeys(lines))
+
+
+def _field_owners() -> dict[str, str]:
+    places = {
+        Params: "「参数」",
+        Sort: "「排序」",
+        TimeFilter: "「时间」",
+        EffectCond: "「效果」条件",
+        AttrCond: "「属性」条件",
+    }
+    owners: dict[str, str] = {}
+    for model, place in places.items():
+        for name, info in model.model_fields.items():
+            owners.setdefault(info.alias or name, place)
+    return owners
 
 
 def parse_query(data: dict | str) -> Query:
@@ -254,6 +277,9 @@ def parse_query(data: dict | str) -> Query:
     if isinstance(data, str):
         return Query.model_validate_json(data)
     return Query.model_validate(data)
+
+
+_FIELD_OWNERS = _field_owners()
 
 
 # ── JSON Schema（结构化输出用；小词表写入枚举） ────────────────
@@ -276,16 +302,76 @@ def class_vocabulary(naming: Naming, class_keys: set[str]) -> list[str]:
     return sorted({n for n in (naming.class_name(k) for k in class_keys) if n})
 
 
-def query_json_schema(catalog: EffectCatalog, naming: Naming, class_keys: set[str]) -> dict:
-    """生成 IR 的 JSON Schema，并把效果名、职阶写成枚举（实体名、特性等大词表由名称解析处理）。"""
+def query_json_schema(
+    catalog: EffectCatalog, naming: Naming, class_keys: set[str], *, with_vocabulary: bool = True
+) -> dict:
+    """生成 IR 的 JSON Schema。
+
+    with_vocabulary=True 时把效果名、职阶写成枚举（离线校验、MCP 等）；规划节点已在 Prompt 中给出词表，
+    传 False 只约束字段结构——结构化输出的 Schema 计入输入 token，重复词表会使每次调用多出数千 token。
+    """
     schema = copy.deepcopy(Query.model_json_schema(by_alias=True))
+    schema["description"] = (
+        "Laplace 查询中间语言（中文字段）。只描述玩家要查什么，不要编造效果名；"
+        "实体名写玩家原话，由程序解析，一词多义时程序会追问玩家。"
+    )
+    if not with_vocabulary:
+        return schema
     defs = schema.get("$defs", {})
     eff_name = defs["EffectCond"]["properties"]["名称"]
     eff_name["anyOf"] = [{"type": "string", "enum": effect_vocabulary(catalog)}, {"type": "null"}]
     cls = defs["AttrCond"]["properties"]["职阶"]
     cls["anyOf"] = [{"type": "string", "enum": class_vocabulary(naming, class_keys)}, {"type": "null"}]
-    schema["description"] = (
-        "Laplace 查询中间语言（中文字段）。只描述玩家要查什么，不要编造效果名；"
-        "实体名写玩家原话，由程序解析，一词多义时程序会追问玩家。"
-    )
     return schema
+
+
+# ── 字段说明（写进规划 Prompt；由模型定义生成，避免与 Schema 漂移） ─────────
+
+
+def _type_text(annotation) -> str:
+    from typing import get_args, get_origin
+
+    args = get_args(annotation)
+    origin = get_origin(annotation)
+    if origin is Literal:
+        return "「" + "」「".join(map(str, args)) + "」之一"
+    if args:
+        parts = [_type_text(a) for a in args if a is not type(None)]
+        return " 或 ".join(dict.fromkeys(p for p in parts if p))
+    names = {str: "文字", int: "整数", float: "数字", bool: "是 / 否"}
+    if annotation in names:
+        return names[annotation]
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return f"对象（见「{_MODEL_TITLES.get(annotation.__name__, annotation.__name__)}」）"
+    return ""
+
+
+_MODEL_TITLES = {
+    "Query": "查询",
+    "Clause": "条件",
+    "EffectCond": "效果条件",
+    "AttrCond": "属性条件",
+    "EntityRef": "实体引用",
+    "Params": "参数",
+    "Sort": "排序",
+    "TimeFilter": "时间",
+    "Recommend": "推荐",
+}
+
+
+def field_guide() -> str:
+    """各对象的中文字段、取值与说明（列表形式），供规划 Prompt 使用。"""
+    blocks = []
+    for model in (Query, Clause, EffectCond, AttrCond, EntityRef, Params, Sort, TimeFilter, Recommend):
+        lines = [f"【{_MODEL_TITLES[model.__name__]}】"]
+        for name, info in model.model_fields.items():
+            if model is Query and name == "version":
+                continue
+            text = f"- {info.alias or name}：{_type_text(info.annotation)}"
+            if info.annotation is not None and "list[" in str(info.annotation):
+                text += "（列表）"
+            if info.description:
+                text += f"；{info.description}"
+            lines.append(text)
+        blocks.append("\n".join(lines))
+    return "\n".join(blocks)

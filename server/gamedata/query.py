@@ -42,6 +42,14 @@ class AmbiguousQuery(QueryError):
         self.candidates = candidates
 
 
+class NotFound(QueryError):
+    """找不到对象；suggestions 为相近的真实名称（可作为澄清选项）。"""
+
+    def __init__(self, message: str, suggestions: list[str] | None = None):
+        super().__init__(message)
+        self.suggestions = suggestions or []
+
+
 @dataclass(frozen=True)
 class Evidence:
     effect_key: str

@@ -71,6 +71,17 @@ def _compute_servant_briefs(state: PipelineState, returned_servants: list[dict])
     return briefs
 
 
+def _ir_brief(state: PipelineState) -> str:
+    """查询中间语言轮次的摘要：用执行结果里的中文查询说明（ADR-037）。"""
+    if state.extras.get("query_ir") is None:
+        return ""
+    result = state.extras.get("executor_result")
+    ctx = getattr(result, "custom_context", None)
+    if not isinstance(ctx, dict):
+        return ""
+    return str(ctx.get("查询") or ctx.get("名称") or ctx.get("活动") or ctx.get("道具") or ctx.get("关卡") or "")
+
+
 @with_trace(Phase.NODE_GENERATE)
 async def generate_node(state: PipelineState) -> PipelineState:
     """RAG 生成：组装 context → LLM 调用 → 写入 state.reply / query。"""
@@ -89,7 +100,10 @@ async def generate_node(state: PipelineState) -> PipelineState:
 
     # ── 构建 context ──
     applied_filters = describe_filters(skill_calls)
-    if result.custom_context:
+    if state.extras.get("query_ir") is not None:
+        # 查询中间语言结果已是全中文、带依据的完整上下文（ADR-037），不再附加旧链路字段
+        context_data = result.custom_context
+    elif result.custom_context:
         context_data = {
             "知识数据": result.custom_context,
             "已应用的筛选条件": applied_filters,
@@ -201,6 +215,8 @@ async def generate_node(state: PipelineState) -> PipelineState:
     )
 
     query_info: dict = {"mode": "skill", "skill_calls": skill_calls}
+    if state.extras.get("query_ir") is not None:  # 多轮追问在上一轮 IR 基础上修改
+        query_info["query_ir"] = state.extras["query_ir"]
     if result.rejected_skills:
         query_info["rejected_skills"] = result.rejected_skills
 
@@ -214,7 +230,7 @@ async def generate_node(state: PipelineState) -> PipelineState:
     if session_store is not None and state.session_id:
         # summary：截断 reply 作为对下一轮分类器的精简摘要（≤200 char）。
         # 保留筛选条件简介，便于 LLM 理解延续语境。
-        applied_brief = applied_filters or "（无筛选条件）"
+        applied_brief = applied_filters or _ir_brief(state) or "（无筛选条件）"
         raw_summary = f"上一轮：{applied_brief}；命中 {total_found} 条；回复要点：{final_reply}"
         if len(raw_summary) > PREV_SUMMARY_MAX_CHARS:
             raw_summary = raw_summary[: PREV_SUMMARY_MAX_CHARS - 1] + "…"
@@ -301,7 +317,9 @@ async def generate_stream_node(state: PipelineState) -> AsyncGenerator[dict | Pi
 
         # ── 构建 context（与 generate_node 完全一致）──
         applied_filters = describe_filters(skill_calls)
-        if result.custom_context:
+        if state.extras.get("query_ir") is not None:
+            context_data = result.custom_context
+        elif result.custom_context:
             context_data = {
                 "知识数据": result.custom_context,
                 "已应用的筛选条件": applied_filters,
@@ -398,6 +416,8 @@ async def generate_stream_node(state: PipelineState) -> AsyncGenerator[dict | Pi
         # 关键修复点（a37bf312 bug）：final_reply 一确定就立即同步构造快照，
         # 避免后续 await log_trace_event 在取消语境中被中断导致 save_turn 丢失。
         query_info: dict = {"mode": "skill", "skill_calls": skill_calls}
+        if state.extras.get("query_ir") is not None:  # 多轮追问在上一轮 IR 基础上修改
+            query_info["query_ir"] = state.extras["query_ir"]
         if result.rejected_skills:
             query_info["rejected_skills"] = result.rejected_skills
 
@@ -407,7 +427,7 @@ async def generate_stream_node(state: PipelineState) -> AsyncGenerator[dict | Pi
         state.query = query_info
 
         if save_enabled:
-            applied_brief = applied_filters or "（无筛选条件）"
+            applied_brief = applied_filters or _ir_brief(state) or "（无筛选条件）"
             raw_summary = f"上一轮：{applied_brief}；命中 {total_found} 条；回复要点：{final_reply}"
             if len(raw_summary) > PREV_SUMMARY_MAX_CHARS:
                 raw_summary = raw_summary[: PREV_SUMMARY_MAX_CHARS - 1] + "…"

@@ -35,7 +35,15 @@ from server.gamedata.entity_view import entity_label, filter_entities, get_entit
 from server.gamedata.ir import AttrCond, Clause, EffectCond, Params, Query, explain_errors, parse_query
 from server.gamedata.model import Entity
 from server.gamedata.naming import Naming
-from server.gamedata.query import AmbiguousQuery, Evidence, QueryError, find_entities, find_quests, get_quest_phase
+from server.gamedata.query import (
+    AmbiguousQuery,
+    Evidence,
+    NotFound,
+    QueryError,
+    find_entities,
+    find_quests,
+    get_quest_phase,
+)
 from server.gamedata.store import FactStore
 
 Status = Literal["结果", "澄清", "暂不支持", "无法执行"]
@@ -120,7 +128,14 @@ def _compile_effect(cond: EffectCond, kind: str, params: Params, catalog: Effect
         raise Unsupported("按指定从者判断效果是否适用（如「能给某从者增伤」）暂不支持")
     if cond.opponent is not None:
         raise Unsupported("按指定敌人或关卡判断特攻是否命中暂不支持")
-    definition, preset = catalog.resolve_query(cond.name)  # 一词多义抛 AmbiguousEffectName
+    try:
+        definition, preset = catalog.resolve_query(cond.name)  # 一词多义抛 AmbiguousEffectName
+    except AmbiguousEffectName:
+        raise
+    except KeyError as exc:
+        raise QueryError(_unknown_effect_message(cond.name, catalog)) from exc
+    if definition.value_kind in ("none", "reference") and (cond.min_value is not None or cond.max_value is not None):
+        raise QueryError(f"「{cond.name}」没有数值，不能设置「最小值」「最大值」，请删除这两项")
     kwargs: dict = {"effect": cond.name, "kind": kind, **level_kwargs(params, kind)}
     if cond.beneficiary is not None:
         kwargs["beneficiary"] = BENEFICIARY_KEY[cond.beneficiary]
@@ -148,6 +163,19 @@ def _compile_effect(cond: EffectCond, kind: str, params: Params, catalog: Effect
         parts.append(f"不高于 {cond.max_value:g}")
     label = f"效果「{cond.name}」" + (f"（{name}；{'，'.join(parts)}）" if parts or name != cond.name else "")
     return EffectNode(kwargs, label)
+
+
+def _unknown_effect_message(name: str, catalog: EffectCatalog) -> str:
+    """效果名不在目录中：给出最接近的可用名称，便于大模型修正。"""
+    import difflib
+
+    from server.gamedata.ir import effect_vocabulary
+
+    vocab = effect_vocabulary(catalog)
+    close = difflib.get_close_matches(name, vocab, n=5, cutoff=0.3)
+    contains = [w for w in vocab if w in name or name in w][:5]
+    hints = list(dict.fromkeys([*contains, *close]))[:5]
+    return f"效果目录中没有「{name}」" + (f"，可用的相近说法：{'、'.join(hints)}" if hints else "")
 
 
 def _compile_attr(cond: AttrCond, kind: str) -> AttrNode:
@@ -202,9 +230,16 @@ Hits = dict[int, tuple[float | None, tuple[Evidence, ...]]]
 
 def _eval(node: Node, store: FactStore, ctx: QueryContext, naming: Naming, kind: str) -> Hits:
     if isinstance(node, EffectNode):
-        return {m.entity.id: (m.score, m.evidence) for m in find_entities(store, ctx.catalog, **node.kwargs)}
+        hits = {m.entity.id: (m.score, m.evidence) for m in find_entities(store, ctx.catalog, **node.kwargs)}
+        if not hits and ("min_value" in node.kwargs or "max_value" in node.kwargs):
+            _check_threshold_applies(node, store, ctx)
+        return hits
     if isinstance(node, AttrNode):
-        return {e.id: (None, ()) for e in filter_entities(store, naming, limit=1_000_000, **node.kwargs)}
+        try:
+            return {e.id: (None, ()) for e in filter_entities(store, naming, limit=1_000_000, **node.kwargs)}
+        except QueryError as exc:
+            hint = _misplaced_traits(node.kwargs.get("traits", ()), store, naming)
+            raise QueryError(f"{exc}；{hint}" if hint else str(exc)) from exc
     parts = [_eval(c, store, ctx, naming, kind) for c in node.children]
     if node.op == "and":
         keys = set(parts[0]).intersection(*parts[1:])
@@ -225,6 +260,30 @@ def _eval(node: Node, store: FactStore, ctx: QueryContext, naming: Naming, kind:
     if node.op == "or":
         return union
     return {e.id: (None, ()) for e in store.entities.values() if e.kind == kind and e.id not in union}
+
+
+def _check_threshold_applies(node: EffectNode, store: FactStore, ctx: QueryContext) -> None:
+    """阈值条件下无结果时：若该效果本身没有数值（如闪避、无敌），说明阈值写错而不是「没有」。"""
+    loose = {k: v for k, v in node.kwargs.items() if k not in ("min_value", "max_value")}
+    matches = find_entities(store, ctx.catalog, **loose)
+    if matches and all(m.score is None for m in matches):
+        raise QueryError(f"「{node.kwargs['effect']}」没有数值，不能设置「最小值」「最大值」，请删除这两项")
+
+
+def _misplaced_traits(words, store: FactStore, naming: Naming) -> str:
+    """把职阶、性别、属性写进了「特性」时，指出应写的字段（词表来自命名规则，不硬编码）。"""
+    owners: dict[str, str] = {}
+    for key in {e.class_name for e in store.entities.values()}:
+        name = naming.class_name(key)
+        if name:
+            owners[name] = owners[name.rstrip("阶")] = "职阶"
+    for kind, field_name in (("gender", "性别"), ("attribute", "属性")):
+        for key in naming.enum_keys(kind):
+            name = naming.enum(kind, key)
+            if name:
+                owners[name] = field_name
+    hints = [f"「{w}」应写在「{owners[w]}」中" for w in words if w in owners]
+    return "；".join(hints)
 
 
 # ── 渲染 ────────────────────────────────────────────────────
@@ -312,6 +371,10 @@ def run(raw: dict | str | Query, ctx: QueryContext) -> Outcome:
             "澄清",
             {"问题": f"「{exc.name}」可能指以下几种效果，想查哪一种？", "候选": [c.name_zh for c in exc.candidates]},
         )
+    except NotFound as exc:
+        if exc.suggestions:  # 找不到但有相近的真实名称：请玩家确认，而不是让大模型猜
+            return Outcome("澄清", {"问题": f"{exc}，你是不是想找：", "候选": exc.suggestions})
+        return Outcome("无法执行", {"原因": [str(exc)]})
     except AmbiguousQuery as exc:
         return Outcome("澄清", {"问题": f"{exc}，想查哪一个？", "候选": [label for _, label in exc.candidates]})
     except (QueryError, KeyError) as exc:
@@ -397,9 +460,9 @@ def _entity_list(q: Query, ctx: QueryContext, store, naming, kind, region_note) 
 
 
 def _pick(name: str, candidates: list, label: Callable, exact: Callable) -> object:
-    """名称检索结果 → 唯一对象；完全匹配优先；多个候选抛 AmbiguousQuery；没有抛 QueryError。"""
+    """名称检索结果 → 唯一对象；完全匹配优先；多个候选抛 AmbiguousQuery；没有抛 NotFound。"""
     if not candidates:
-        raise QueryError(f"没有找到「{name}」")
+        raise NotFound(f"没有找到「{name}」")
     exact_hits = [c for c in candidates if exact(c)]
     pool = exact_hits or candidates
     labels = list(dict.fromkeys(label(c) for c in pool))
@@ -412,9 +475,13 @@ def _quests(q: Query, ctx: QueryContext, region, store, naming, region_note) -> 
     keyword = q.names[0] if q.names else None
     if q.intent in ("列表", "计数"):
         quests = find_quests(store, name_contains=keyword, limit=max(q.limit, 50) if q.intent == "计数" else q.limit)
+        if not quests and keyword:
+            raise NotFound(f"没有找到名称含「{keyword}」的关卡", _quest_suggestions(store, keyword))
         rows = [{"名称": x.name, "所属": x.war_name, "体力": x.consume} for x in quests]
         return Outcome("结果", {"总数": len(rows), "结果": rows[: q.limit], "条件": region_note})
     quests = find_quests(store, name_contains=keyword, limit=30)
+    if not quests:
+        raise NotFound(f"没有找到关卡「{keyword}」", _quest_suggestions(store, keyword))
     quest = _pick(keyword, quests, lambda x: f"{x.name}（{x.war_name}）", lambda x: x.name == keyword)
     phases = quest.phases_with_enemies or quest.phases
     phase = q.phase or (max(phases) if phases else 1)
@@ -455,6 +522,15 @@ def _quests(q: Query, ctx: QueryContext, region, store, naming, region_note) -> 
         "数据说明": note,
     }
     return Outcome("结果", body)
+
+
+def _quest_suggestions(store: FactStore, keyword: str, limit: int = 8) -> list[str]:
+    """关卡名找不到时逐步缩短关键词再检索（玩家常把关卡名说成「某某战剑阶关卡」），返回真实关卡名。"""
+    for size in range(len(keyword) - 1, 1, -1):
+        found = find_quests(store, name_contains=keyword[:size], limit=limit)
+        if found:
+            return list(dict.fromkeys(q.name for q in found))[:limit]
+    return []
 
 
 def _time_kwargs(q: Query, ctx: QueryContext) -> dict:

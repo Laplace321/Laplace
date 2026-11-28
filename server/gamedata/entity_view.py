@@ -15,7 +15,7 @@ from typing import Literal
 from server.gamedata.catalog import EffectCatalog
 from server.gamedata.model import Entity, EntityDetail, FuncFact, SkillVariant
 from server.gamedata.naming import Naming
-from server.gamedata.query import AmbiguousQuery, QueryError, VariantMode, _selected_variants
+from server.gamedata.query import AmbiguousQuery, NotFound, QueryError, VariantMode, _selected_variants
 from server.gamedata.store import FactStore
 
 CARD_LETTER = {"1": "A", "2": "B", "3": "Q", "4": "E"}
@@ -53,7 +53,38 @@ def resolve_entity(
             by_alias = [e for e in store.entities_by_alias(text) if kind is None or e.kind == kind]
             partial = [e for e in entities if len(text) >= 2 and text in (e.name_cn or "")]
             hits = list({e.id: e for e in [*by_alias, *partial]}.values())
+        if not hits:
+            raise NotFound(f"没有找到「{query}」", _suggest(store, text, entities, naming))
     return _single(hits, query, naming)
+
+
+def _suggest(store: FactStore, text: str, entities: list[Entity], naming: Naming | None, limit: int = 5) -> list[str]:
+    """相近的真实名称（中文名或昵称，按相似度），用于「没有找到」时请玩家确认。"""
+    import difflib
+
+    allowed = {e.id: e for e in entities}
+    names: dict[str, int] = {}
+    for e in entities:
+        if e.name_cn:
+            names.setdefault(e.name_cn, e.id)
+    for alias, entity_id in store._conn.execute("SELECT alias, entity_id FROM entity_alias"):
+        if entity_id in allowed:
+            names.setdefault(alias, entity_id)
+    chars = set(text)
+    scored = sorted(
+        ((difflib.SequenceMatcher(None, text, n).ratio() + len(chars & set(n)) / max(len(chars), 1), n) for n in names),
+        reverse=True,
+    )
+    labels: list[str] = []
+    for score, name in scored:
+        if score < 0.8:
+            break
+        label = entity_label(allowed[names[name]], naming)
+        if label not in labels:
+            labels.append(label)
+        if len(labels) >= limit:
+            break
+    return labels
 
 
 def _single(hits: list[Entity], query: str | int, naming: Naming | None) -> Entity:

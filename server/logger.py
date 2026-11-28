@@ -172,6 +172,11 @@ class Phase:
     NODE_MERGE_FILTERS = "node_merge_filters"
     NODE_FALLBACK = "node_fallback"
     NODE_AGENT = "node_agent"
+    NODE_QUERY_IR = "node_query_ir"
+
+    # ── 查询中间语言（ADR-037）──
+    QUERY_IR_PLAN = "query_ir_plan"
+    QUERY_IR_RESULT = "query_ir_result"
 
 
 PHASES: frozenset[str] = frozenset(
@@ -212,6 +217,9 @@ PHASES: frozenset[str] = frozenset(
         Phase.NODE_MERGE_FILTERS,
         Phase.NODE_FALLBACK,
         Phase.NODE_AGENT,
+        Phase.NODE_QUERY_IR,
+        Phase.QUERY_IR_PLAN,
+        Phase.QUERY_IR_RESULT,
     }
 )
 

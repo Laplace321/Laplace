@@ -1,0 +1,183 @@
+"""查询中间语言节点（ADR-037 / R5.6）：大模型写查询 → 程序校验并执行 → 交给生成或澄清。
+
+替代旧链路的「路由大模型选 Skill + 填写内部枚举参数」与链路 B 的 atlas_index：
+- 大模型只输出中文字段的 Query IR（结构化输出 + JSON Schema 词表约束）
+- 「无法执行」时把中文原因交回大模型修正，最多 ``MAX_REPAIRS`` 次
+- 「澄清」复用 clarify 节点（候选即选项，玩家选择后标签可直接回传）
+- 「结果」「暂不支持」交给 generate 节点，用 IR 专用生成 Prompt 忠实转述
+- 多轮：上一轮 IR 保存在 TurnSnapshot.query["query_ir"]，追问时在其基础上修改
+
+本节点只做编排（L6），不解释数据：所有语义在 L3、所有查询在 L4（AGENTS.md §17）。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+from server.gamedata.ir import class_vocabulary, effect_vocabulary, field_guide, query_json_schema
+from server.gamedata.ir_exec import Outcome, QueryContext, run
+from server.gamedata.runtime import get_query_context
+from server.graph.decorators import with_trace
+from server.graph.state import PipelineState
+from server.llm import chat_completion
+from server.logger import Phase, log_trace_event
+from server.prompts import build_query_ir_prompt, build_query_ir_user_message, get_ir_generation_prompt
+from server.skills.executor import ExecutionResult
+
+MAX_REPAIRS = 2
+NOT_UNDERSTOOD = "我没能理解要查什么，可以换个说法，或者说得更具体一些吗？"
+
+
+class IRResponse:
+    """让 generate 节点使用 IR 专用生成 Prompt（与 ResponseSkill.build_prompt 同签名）。"""
+
+    name = "respond_query_ir"
+
+    def build_prompt(self, user_message: str, context_json: str) -> str:
+        return get_ir_generation_prompt(user_message, context_json)
+
+
+def _vocab(ctx: QueryContext) -> tuple[dict, str]:
+    """JSON Schema 与规划 Prompt（两者使用同一份效果 / 职阶词表）。"""
+    region = "CN" if "CN" in ctx.stores else next(iter(ctx.stores))
+    store, naming = ctx.stores[region], ctx.namings[region]
+    classes = {e.class_name for e in store.entities.values() if e.kind == "servant"}
+    schema = query_json_schema(ctx.catalog, naming, classes, with_vocabulary=False)  # 词表已在 Prompt 中
+    prompt = build_query_ir_prompt(field_guide(), effect_vocabulary(ctx.catalog), class_vocabulary(naming, classes))
+    return schema, prompt
+
+
+def _parse_json(content: str | dict) -> dict:
+    """只做 JSON 解析；字段校验交给 ir_exec.run，以便把中文原因交回大模型修正。"""
+    if isinstance(content, dict):
+        return dict(content)
+    text = content.strip()
+    if text.startswith("```"):
+        text = text.strip("`").removeprefix("json").strip()
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise ValueError("查询应为 JSON 对象")
+    return data
+
+
+def _prev_ir(state: PipelineState) -> dict | None:
+    if state.turn_type not in ("MINOR", "CORRECTION"):
+        return None
+    prev = state.extras.get("prev_turn")
+    query = getattr(prev, "query", None) or {}
+    ir = query.get("query_ir") if isinstance(query, dict) else None
+    return ir if isinstance(ir, dict) else None
+
+
+def _thinking(state: PipelineState, phase: str, message: str) -> None:
+    if state.extras.get("streaming"):
+        state.pending_events.append({"type": "thinking", "data": {"phase": phase, "message": message}})
+
+
+async def _plan(
+    state: PipelineState, ctx: QueryContext, model: str | None = None
+) -> tuple[dict | None, Outcome | None, list[str]]:
+    """生成并执行 IR；返回 (最后一次 IR, 结果, 历次失败原因)。大模型调用失败时 IR 为 None。
+
+    model：指定模型（评测对比用）；None 按提供商链默认顺序。
+    """
+    schema, system_prompt = _vocab(ctx)
+    prev_ir = _prev_ir(state)
+    problems: list[str] = []
+    ir: dict | None = None
+    outcome: Outcome | None = None
+    for attempt in range(MAX_REPAIRS + 1):
+        try:
+            response = await chat_completion(
+                system_prompt=system_prompt,
+                user_message=build_query_ir_user_message(
+                    state.user_message, prev_ir, problems or None, ir if problems else None
+                ),
+                model=model,
+                temperature=0.0,
+                json_mode=True,
+                response_schema=lambda: schema,
+                response_validator=_parse_json,
+            )
+        except Exception as exc:  # noqa: BLE001 — 所有提供商失败：交给上层降级
+            problems = [f"大模型调用失败：{exc}"]
+            break
+        state.model_used = response.pop("_model", state.model_used)
+        usage = response.pop("_usage", {}) or {}
+        response_format = response.pop("_response_format", None)
+        for key in ("_provider", "_attempts"):
+            response.pop(key, None)
+        state.trace_total_tokens += usage.get("total_tokens", 0)
+        ir = response
+        state.extras["ir_attempts"] = attempt + 1
+        outcome = await asyncio.to_thread(run, ir, ctx)
+        await log_trace_event(
+            state.trace_id,
+            Phase.QUERY_IR_PLAN,
+            {
+                "attempt": attempt + 1,
+                "model": state.model_used,
+                "response_format": response_format,
+                "ir": ir,
+                "status": outcome.status,
+                "reasons": outcome.body.get("原因"),
+            },
+        )
+        if outcome.status != "无法执行":
+            break
+        problems = list(outcome.body.get("原因") or ["查询无法执行"])
+    return ir, outcome, problems
+
+
+@with_trace(Phase.NODE_QUERY_IR)
+async def query_ir_node(state: PipelineState) -> PipelineState:
+    _thinking(state, "routing", "正在理解你的问题...")
+    ctx = get_query_context()
+    if ctx is None:  # 事实库不可用：回到旧链路的兜底节点
+        state.extras["bail_out"] = "routing_failed"
+        state.extras["routing_error"] = "query_context_unavailable"
+        return state
+
+    ir, outcome, problems = await _plan(state, ctx)
+    state.metric_labels["skill_names"] = "query_ir"
+    state.extras["query_ir"] = ir
+    state.skill_calls = []
+    state.response_skill_name = IRResponse.name
+
+    if ir is None:  # 所有提供商均失败：与旧路由失败同样降级
+        state.extras["bail_out"] = "routing_failed"
+        state.extras["routing_error"] = "；".join(problems)
+        return state
+    if outcome is None or outcome.status == "无法执行":
+        state.metric_labels["error_reason"] = "query_ir_failed"
+        await log_trace_event(state.trace_id, Phase.QUERY_IR_RESULT, {"status": "无法执行", "reasons": problems})
+        state.extras["bail_out"] = "clarification"
+        state.extras["routing_result"] = {
+            "clarification": {"question": NOT_UNDERSTOOD, "options": [], "ambiguous_field": "", "type": "query_ir"}
+        }
+        return state
+
+    await log_trace_event(state.trace_id, Phase.QUERY_IR_RESULT, {"status": outcome.status, "body": outcome.body})
+    if outcome.status == "澄清":
+        state.extras["bail_out"] = "clarification"
+        state.extras["routing_result"] = {
+            "clarification": {
+                "question": outcome.body.get("问题", ""),
+                "options": list(outcome.body.get("候选", [])),
+                "ambiguous_field": "名称",
+                "type": "query_ir",
+            }
+        }
+        return state
+
+    description = outcome.body.get("查询") or "已理解你的问题"
+    _thinking(state, "routed", f"查询：{description}" if outcome.status == "结果" else "这个问题目前还查不了")
+    total = outcome.body.get("总数")
+    state.extras["executor_result"] = ExecutionResult(
+        servants=[],
+        total_found=int(total) if isinstance(total, int) else 0,
+        response_skill=IRResponse(),
+        custom_context=outcome.to_dict(),
+    )
+    return state

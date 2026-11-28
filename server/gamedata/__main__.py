@@ -33,6 +33,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--no-alert", action="store_true", help="只写状态文件，不发送告警")
     e = sub.add_parser("eval-ir", help="查询中间语言评测集：标准 IR → 执行结果断言")
     e.add_argument("--json", action="store_true", help="输出 JSON")
+    e.add_argument("--llm", action="store_true", help="用真实大模型把问题写成 IR 后再断言（需配置大模型密钥）")
+    e.add_argument("--model", help="与 --llm 一起使用：指定模型（模型选型对比）")
     sub.add_parser("ir-schema", help="输出查询中间语言的 JSON Schema（效果名、职阶为枚举）")
     args = parser.parse_args(argv)
     if args.cmd in ("eval-ir", "ir-schema"):
@@ -81,10 +83,37 @@ def _ir_command(args) -> int:
         classes = {e.class_name for e in store.entities.values() if e.kind == "servant"}
         print(json.dumps(query_json_schema(ctx.catalog, naming, classes), ensure_ascii=False, indent=2))
         return 0
-    results = evaluate(ctx)
+    if args.llm:
+        import asyncio
+        from pathlib import Path
+
+        from dotenv import load_dotenv
+
+        # 与服务入口一致：从仓库根目录 .env 读取大模型配置（必须在导入大模型模块之前）
+        load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
+        from server.gamedata.ir_eval import evaluate_with_llm
+
+        pairs = asyncio.run(evaluate_with_llm(ctx, model=args.model))
+        results = [r for r, _ in pairs]
+        irs = {r.question: ir for r, ir in pairs}
+    else:
+        results, irs = evaluate(ctx), {}
     passed = sum(r.passed for r in results)
     if args.json:
-        rows = [{"问题": r.question, "通过": r.passed, "状态": r.status, "问题列表": r.problems} for r in results]
+        rows = [
+            {
+                "问题": r.question,
+                "通过": r.passed,
+                "状态": r.status,
+                "问题列表": r.problems,
+                "查询": irs.get(r.question),
+                "耗时秒": round(r.seconds, 2),
+                "修正次数": r.repairs,
+                "tokens": r.tokens,
+                "模型": r.model,
+            }
+            for r in results
+        ]
         print(json.dumps({"通过": passed, "总数": len(results), "明细": rows}, ensure_ascii=False, indent=2))
     else:
         for r in results:
