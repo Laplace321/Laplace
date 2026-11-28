@@ -460,6 +460,16 @@
   | `server/pipeline.py` → `_handle_guide_pipeline()` | `server/pipeline.py` → `stream_event_generator()` 链路 C 分支 |
 - **目的**：确保流式与非流式路径行为一致，避免功能漂移。此约束已同步记录到记忆系统 `feedback_bc_generation_adapter_decoupling.md`。
 
+### 16. 计划阶段文档同步纪律 (Plan-Phase Documentation Sync)
+- **准则**：**[绝对纪律]** 实施计划（如 `docs/REFACTOR_PLAN.md` 的每个阶段）中的每一张计划，都必须把文档同步作为交付的一部分，而不是事后补做。这是保障项目实施计划与开源文档一致性的关键步骤。
+- **执行**：每个阶段结束前必须完成：
+  1. **架构图**：同步 `docs/architecture.html` 与 `docs/architecture.json`（版本号、最后更新日期一致，见 §13）。
+  2. **需求描述**：更新 `需求描述.md` 路线图中对应阶段的状态。
+  3. **更新日志**：`docs/CHANGELOG.md` 追加里程碑；有玩家可见变化时按 §14 生成 `demo/changelog-data.json`（文案需用户确认），无玩家可见变化时在计划中注明。
+  4. **计划看板**：更新计划文档中的阶段状态、验收结果与下一步。
+  5. 阶段未完成上述同步，不得标记为完成，也不得合并到 `develop`。
+- **目的**：避免代码领先文档、计划与现状脱节，让开源读者与 Agent 始终读到真实进度。
+
 ## 敏感信息防护 (Secret Protection)
 
 ### 1. 环境变量文件管理
