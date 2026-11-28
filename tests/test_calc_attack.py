@@ -69,3 +69,59 @@ def test_kill_verdict(store):
     assert np_damage(store, setup, [weak])[0].verdict == "稳定击破"
     assert np_damage(store, setup, [strong])[0].verdict == "打不穿"
     assert np_damage(store, setup, [edge])[0].verdict.startswith("看随机数")
+
+
+# ── 逐波视图（R6.3b-2）────────────────────────────────────
+
+CN_DB = ROOT / "server" / "data" / "gamedata_CN.sqlite"
+SKADI = "斯卡哈·斯卡蒂（术阶）"
+
+
+@pytest.fixture(scope="module")
+def cn_ctx():
+    if not (CN_DB.exists() and REAL_DB.exists() and buff_actions()):
+        pytest.skip("未构建本地事实库")
+    from server.gamedata.runtime import get_query_context
+
+    return get_query_context()
+
+
+def test_wave_view_borrows_jp_enemies(cn_ctx):
+    """缺陷类别：国服导出没有敌人明细时逐波结果为空却给出结论。"""
+    from server.calc.damage_view import np_damage_view
+
+    v = np_damage_view(
+        cn_ctx.stores["CN"],
+        cn_ctx.namings["CN"],
+        servants=["千子村正", SKADI, SKADI],
+        ces=["万华镜"],
+        quest="冻土的试炼",
+        enemy_store=cn_ctx.stores["JP"],
+    )
+    assert v["关卡"]["敌人数据"].startswith("取自日服")
+    assert v["逐波结果"] and all(w["敌人"] for w in v["逐波结果"])
+    for wave in v["逐波结果"]:
+        for row in wave["敌人"]:
+            assert row["结论"] in ("稳定击破", "看随机数（可能击破）", "打不穿", "未知血量")
+
+
+def test_view_states_assumptions_and_skips(cn_ctx):
+    """缺陷类别：养成假设与未计入的增益没有告诉玩家。"""
+    from server.calc.damage_view import np_damage_view
+
+    v = np_damage_view(
+        cn_ctx.stores["CN"], cn_ctx.namings["CN"], servants=["千子村正", SKADI, SKADI], enemy_class="狂阶"
+    )
+    assert any("芙芙 +1000" in n for n in v["说明"])
+    assert any("原初之卢恩" in s for s in v["未计入"])  # 斯卡蒂技能1只加绿卡，村正宝具为蓝卡
+    assert any("冰冻暴风雪" in a for a in v["计入的增益"])
+
+
+def test_class_advantage_changes_damage(cn_ctx):
+    from server.calc.damage_view import np_damage_view
+
+    st, nm = cn_ctx.stores["CN"], cn_ctx.namings["CN"]
+    neutral = np_damage_view(st, nm, servants=["千子村正"])
+    berserker = np_damage_view(st, nm, servants=["千子村正"], enemy_class="狂阶")
+    low = lambda v: int(v["伤害"].split(" ~ ")[0].replace(",", ""))  # noqa: E731
+    assert low(berserker) >= 2 * low(neutral) - 1

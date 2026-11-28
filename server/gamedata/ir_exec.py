@@ -387,12 +387,16 @@ def _dispatch(q: Query, ctx: QueryContext, box=None) -> Outcome:
     if q.intent == "计算" and q.calc is not None:
         if q.calc.kind == "首回合NP":
             return _np_calc(q, store, naming, region_note)
+        if q.calc.kind == "伤害":
+            return _damage_calc(q, ctx, region, store, naming, region_note)
         return _bond_calc(q, store, naming, region_note, box)
     if q.intent == "推荐" or q.recommend is not None:
         rec = q.recommend
         if rec is not None and rec.goal == "羁绊最大":
             return _bond_max(q, store, naming, region_note, box)
-        raise Unsupported("按回合数通关的组队推荐暂不支持（需要伤害计算，计划在计算器后续阶段提供）；挂羁绊配队已支持")
+        raise Unsupported(
+            "按回合数通关的组队推荐暂不支持（计划在后续阶段提供）；可以先给出你的编队，我帮你算宝具伤害、逐波判断能否打穿；挂羁绊配队已支持"
+        )
     if q.target_kind in KIND_KEY:
         kind = KIND_KEY[q.target_kind]
         if q.intent == "详情":
@@ -689,6 +693,32 @@ def _bond_max(q: Query, store, naming, region_note: str, box) -> Outcome:
         budget=rec.cost_cap,
         teapot=rec.teapot,
         box=box,
+    )
+    view["数据说明"] = region_note
+    return Outcome("结果", view)
+
+
+def _damage_calc(q: Query, ctx: QueryContext, region: str, store, naming, region_note: str) -> Outcome:
+    from server.calc.damage_view import np_damage_view
+
+    c = q.calc
+    view = np_damage_view(
+        store,
+        naming,
+        servants=c.servants,
+        ces=c.ces,
+        attacker=c.attacker,
+        quest=c.quest,
+        phase=q.phase,
+        enemy_class=c.enemy_class,
+        mystic_code=c.mystic_code,
+        mystic_code_level=c.mystic_code_level,
+        np_level=c.np_level,
+        overcharge=c.overcharge,
+        fou=c.fou,
+        level=c.level,
+        skill_level=c.skill_level,
+        enemy_store=ctx.stores.get("JP") if region != "JP" else None,
     )
     view["数据说明"] = region_note
     return Outcome("结果", view)

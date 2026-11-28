@@ -53,9 +53,37 @@ def resolve_entity(
             by_alias = [e for e in store.entities_by_alias(text) if kind is None or e.kind == kind]
             partial = [e for e in entities if len(text) >= 2 and text in (e.name_cn or "")]
             hits = list({e.id: e for e in [*by_alias, *partial]}.values())
+        if not hits and naming is not None:
+            hits = _by_class_phrase(store, text, entities, naming, kind)
         if not hits:
             raise NotFound(f"没有找到「{query}」", _suggest(store, text, entities, naming))
     return _single(hits, query, naming)
+
+
+def _by_class_phrase(
+    store: FactStore, text: str, entities: list[Entity], naming: Naming, kind: str | None
+) -> list[Entity]:
+    """「术阶斯卡蒂」「斯卡蒂术阶」「术斯卡蒂」：职阶词 + 名字 → 该职阶下按名字解析的候选。"""
+    for key in sorted({e.class_name for e in entities if e.class_name}):
+        cls = naming.class_name(key)
+        if not cls:
+            continue
+        base = cls.split("(")[0].split("（")[0]
+        for word in dict.fromkeys((cls, base, base.rstrip("阶"))):
+            if not word or len(text) <= len(word):
+                continue
+            rest = text[len(word) :] if text.startswith(word) else text[: -len(word)] if text.endswith(word) else None
+            rest = rest.strip("·（）() ") if rest else None
+            if not rest or len(rest) < 2:
+                continue
+            same_class = [e for e in entities if e.class_name == key]
+            hits = [e for e in same_class if rest in (e.name_cn, e.name)]
+            if not hits:
+                alias_ids = {e.id for e in store.entities_by_alias(rest)}
+                hits = [e for e in same_class if e.id in alias_ids or rest in (e.name_cn or "")]
+            if hits:
+                return hits
+    return []
 
 
 def _suggest(store: FactStore, text: str, entities: list[Entity], naming: Naming | None, limit: int = 5) -> list[str]:

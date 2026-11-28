@@ -467,3 +467,14 @@ def test_real_muramasa_no_leaks():
         assert leaks == []
     finally:
         st.close()
+
+
+def test_resolve_class_phrase(ctx):
+    """「枪阶阿尔托莉雅」「阿尔托莉雅枪」：职阶词 + 名字消除同名歧义；职阶不符时不误命中。"""
+    store, naming = ctx
+    lancer = resolve_entity(store, "枪阶阿尔托莉雅·潘德拉贡", kind="servant", naming=naming)
+    assert lancer.class_name == "lancer"
+    assert resolve_entity(store, "阿尔托莉雅·潘德拉贡剑", kind="servant", naming=naming).class_name == "saber"
+    assert resolve_entity(store, "枪阿尔托莉雅", kind="servant", naming=naming).class_name == "lancer"
+    with pytest.raises(QueryError):
+        resolve_entity(store, "枪阶千子村正", kind="servant", naming=naming)
