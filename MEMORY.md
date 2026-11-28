@@ -44,6 +44,7 @@
 | 031 | [跨轮从者基础数据注入 Pipeline C](docs/adr/ADR-031-cross-turn-servant-brief-injection.md) | 2026-06-12 | 已实施 |
 | 032 | [分类器 FALLBACK 链路 + 评分 BI 同步双修复](docs/adr/ADR-032-classifier-fallback-and-rating-bi-sync.md) | 2026-06-12 | 已实施 |
 | 033 | [原生游戏数据模型与效果目录（整体重构）](docs/adr/ADR-033-native-game-data-model.md) | 2026-11-28 | 原型已实现 |
+| 034 | [R6 计算器独立实现，chaldea-laplace 作对照基准](docs/adr/ADR-034-calculator-independent-with-chaldea-laplace-oracle.md) | 2026-11-28 | 已决策 |
 
 ## 技术备忘
 
