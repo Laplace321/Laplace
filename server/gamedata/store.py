@@ -35,7 +35,7 @@ from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
 # 解析/建模逻辑变化时递增：同步发现现有库版本不同会强制重建（代码与数据一致）
-PARSER_VERSION = "2026.11.28-r5f"
+PARSER_VERSION = "2026.11.28-r5g"
 
 _SCHEMA = """
 CREATE TABLE snapshot (
@@ -112,6 +112,9 @@ CREATE INDEX idx_gacha_featured_svt ON gacha_featured (svt_id);
 CREATE TABLE item (
     id INTEGER PRIMARY KEY, name TEXT, type TEXT, uses TEXT, background TEXT, event_id INTEGER, detail TEXT,
     name_cn TEXT
+);
+CREATE TABLE mystic_code (
+    id INTEGER PRIMARY KEY, name TEXT, name_cn TEXT, max_lv INTEGER, skills TEXT
 );
 CREATE TABLE material_need (
     entity_id INTEGER, kind TEXT, level INTEGER, item_id INTEGER, amount INTEGER, qp INTEGER
@@ -244,6 +247,13 @@ def _insert_content(conn: sqlite3.Connection, content: ContentIngestResult, drop
             for i in content.items
         ],
     )
+    conn.executemany(
+        "INSERT OR REPLACE INTO mystic_code VALUES (?,?,?,?,?)",
+        [
+            (m.id, m.name, m.name_cn, m.max_lv, json.dumps([asdict(sk) for sk in m.skills], ensure_ascii=False))
+            for m in content.mystic_codes
+        ],
+    )
     conn.executemany("INSERT INTO material_need VALUES (?,?,?,?,?,?)", [astuple(m) for m in content.materials])
     conn.executemany(
         "INSERT INTO quest_drop VALUES (?,?,?,?,?,?,?,?,?)", [(*astuple(d), drop_region) for d in content.drops]
@@ -349,6 +359,7 @@ def build_store(
             "events": len(content.events) if content else 0,
             "gachas": len(content.gachas) if content else 0,
             "items": len(content.items) if content else 0,
+            "mystic_codes": len(content.mystic_codes) if content else 0,
             "material_needs": len(content.materials) if content else 0,
             "drops": len(content.drops) if content else 0,
             "drop_source_region": (drop_region or meta.region) if content else None,
@@ -471,6 +482,19 @@ class FactStore:
         sql += " ORDER BY war_id, id LIMIT ?"
         args.append(limit)
         return [_row_to_quest(r) for r in self._conn.execute(sql, args)]
+
+    def mystic_code(self, mc_id: int):
+        """魔术礼装（名称、技能顺序与是否换人）；不存在时返回 None。"""
+        from server.gamedata.content import MysticCode, MysticCodeSkill
+
+        try:
+            r = self._conn.execute("SELECT * FROM mystic_code WHERE id=?", (mc_id,)).fetchone()
+        except sqlite3.OperationalError:  # 旧库无此表
+            return None
+        if r is None:
+            return None
+        skills = tuple(MysticCodeSkill(**sk) for sk in json.loads(r["skills"]))
+        return MysticCode(r["id"], r["name"], skills, r["max_lv"], r["name_cn"])
 
     def quest(self, quest_id: int) -> Quest | None:
         row = self._conn.execute("SELECT * FROM quest WHERE id = ?", (quest_id,)).fetchone()

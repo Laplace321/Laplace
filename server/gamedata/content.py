@@ -103,6 +103,26 @@ class Drop:
     drop_expected: float
 
 
+@dataclass(frozen=True)
+class MysticCodeSkill:
+    """魔术礼装技能。index 为玩家界面上的第几个技能（0 起，即导出列表顺序）。"""
+
+    index: int
+    skill_id: int
+    name: str
+    order_change: bool  # 含换人（replaceMember）函数
+    name_cn: str | None = None
+
+
+@dataclass(frozen=True)
+class MysticCode:
+    id: int
+    name: str
+    skills: tuple[MysticCodeSkill, ...]
+    max_lv: int
+    name_cn: str | None = None
+
+
 @dataclass
 class ContentIngestResult:
     wars: list[War] = field(default_factory=list)
@@ -112,6 +132,7 @@ class ContentIngestResult:
     items: list[Item] = field(default_factory=list)
     materials: list[MaterialNeed] = field(default_factory=list)
     drops: list[Drop] = field(default_factory=list)
+    mystic_codes: list[MysticCode] = field(default_factory=list)
 
 
 def _clean(text: str | None) -> str:
@@ -126,6 +147,7 @@ def ingest_content(
     items: Iterable[dict] = (),
     servants: Iterable[dict] = (),
     phase_details: dict[tuple[int, int], dict] | None = None,
+    mystic_codes: Iterable[dict] = (),
     result: ContentIngestResult | None = None,
 ) -> ContentIngestResult:
     """可分批调用（传入同一个 result），以便先处理从者素材、释放从者原始数据后再加载体积较大的活动导出。"""
@@ -223,4 +245,19 @@ def ingest_content(
                     drop_expected=float(drop.get("dropExpected", 0.0)),
                 )
             )
+    for mc in mystic_codes:
+        skills = tuple(
+            MysticCodeSkill(
+                index=i,
+                skill_id=int(sk["id"]),
+                name=_clean(sk.get("name")),
+                order_change=any(f.get("funcType") == "replaceMember" for f in sk.get("functions", [])),
+            )
+            for i, sk in enumerate(mc.get("skills", []))
+        )
+        result.mystic_codes.append(
+            MysticCode(
+                id=int(mc["id"]), name=_clean(mc.get("name")), skills=skills, max_lv=int(mc.get("maxLv", 10) or 10)
+            )
+        )
     return result

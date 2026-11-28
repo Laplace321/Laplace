@@ -62,9 +62,41 @@ def _apply_cn_names(region: str, data, content) -> None:
     if region == "CN":
         data.variants[:] = [replace(v, name_cn=v.name) for v in data.variants]
         content.items[:] = [replace(i, name_cn=i.name) for i in content.items]
+        content.mystic_codes[:] = [
+            replace(m, name_cn=m.name, skills=tuple(replace(sk, name_cn=sk.name) for sk in m.skills))
+            for m in content.mystic_codes
+        ]
         return
     data.variants[:] = [replace(v, name_cn=skills.get((v.source, v.id))) for v in data.variants]
     content.items[:] = [replace(i, name_cn=items.get(i.id)) for i in content.items]
+    mc_names, mc_skill_names = _cn_mystic_code_names()
+    content.mystic_codes[:] = [
+        replace(
+            m,
+            name_cn=mc_names.get(m.id),
+            skills=tuple(replace(sk, name_cn=mc_skill_names.get(sk.skill_id)) for sk in m.skills),
+        )
+        for m in content.mystic_codes
+    ]
+
+
+def _cn_mystic_code_names() -> tuple[dict[int, str], dict[int, str]]:
+    """国服库的魔术礼装与技能中文名（按 ID 关联；国服库缺失或为旧库时返回空映射）。"""
+    path = default_db_path("CN")
+    if not path.exists():
+        return {}, {}
+    import sqlite3
+
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        rows = conn.execute("SELECT id, name, skills FROM mystic_code").fetchall()
+    except sqlite3.Error:
+        return {}, {}
+    finally:
+        conn.close()
+    names = {i: n for i, n, _ in rows if n}
+    skill_names = {sk["skill_id"]: sk["name"] for _, _, raw in rows for sk in json.loads(raw) if sk.get("name")}
+    return names, skill_names
 
 
 CATALOG_INPUTS = (
@@ -205,7 +237,12 @@ def build_region(region: str, fetch: bool, force: bool, refresh_triggers: bool =
     gc.collect()
     # 内容域导出体积大（活动约 43 MB），逐个加载、导入后立即释放，控制峰值内存
     ingest_content(wars=load_wars(region, RAW_DIR), result=content)
-    for key, name in (("events", "nice_event.json"), ("gachas", "nice_gacha.json"), ("items", "nice_item.json")):
+    for key, name in (
+        ("events", "nice_event.json"),
+        ("gachas", "nice_gacha.json"),
+        ("items", "nice_item.json"),
+        ("mystic_codes", "nice_mystic_code.json"),
+    ):
         ingest_content(**{key: load_content_file(region, name)}, result=content)
         gc.collect()
     drop_details, drop_region = _drop_details(region, pairs)

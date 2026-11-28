@@ -1,0 +1,442 @@
+"""Chaldea Laplace 分享链接解析与队伍讲解（ADR-036 方案 B，R5.7）。
+
+只解析玩家主动粘贴的 ``…/laplace/share?data=…`` 链接，本地解码，不请求 Chaldea 服务器。
+数据格式（为互通而独立实现，未复制 Chaldea 源码）：``data`` = 可选前缀 ``G`` + base64url(gzip(UTF-8 JSON))；
+JSON 主要字段：``quest``（关卡与阶段）、``team``（魔术礼装、前排 / 后排各 3 名从者的练度与礼装）、
+``actions``（按顺序的技能与出卡记录，每次出卡结束一回合）、``delegate.replaceMemberIndexes``（换人记录）、
+``isCritTeam`` 与 ``options``。
+
+层次：本模块属 L4 工具——解码是输入适配，名称、技能、关卡全部经 L2 事实库与 L3 命名解析，输出全中文、不含内部 ID。
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import json
+import re
+import zlib
+from dataclasses import dataclass, field
+from urllib.parse import parse_qs, urlparse
+
+from server.gamedata.entity_view import entity_label
+from server.gamedata.model import SkillVariant
+from server.gamedata.naming import Naming
+from server.gamedata.store import FactStore
+
+SHARE_URL_RE = re.compile(r"https?://(?:[\w-]+\.)*chaldea\.center/laplace/share/?\?[^\s<>\"'）)]+", re.IGNORECASE)
+MAX_ENCODED_CHARS = 64_000  # 链接里的数据长度上限
+MAX_DECODED_BYTES = 2_000_000  # 解压后上限，防止压缩炸弹
+CARD_NAMES = {1: "Arts", 2: "Buster", 3: "Quick", 4: "Extra"}
+SUPPORT_TYPES = {"friend": "助战", "npc": "NPC 助战"}
+SLOT_NAMES = ("前排1", "前排2", "前排3", "后排1", "后排2", "后排3")
+REGION_NAMES = {"JP": "日服", "CN": "国服", "NA": "美服", "TW": "台服", "KR": "韩服"}
+
+
+class ShareLinkError(ValueError):
+    """链接无法解析；消息为面向玩家的中文说明。"""
+
+
+# ── 解码 ────────────────────────────────────────────────────
+
+
+def find_share_links(text: str) -> list[str]:
+    return SHARE_URL_RE.findall(text or "")
+
+
+def _b64url_decode(text: str) -> bytes:
+    text = text.strip()
+    try:
+        return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    except (binascii.Error, ValueError) as exc:
+        raise ShareLinkError("链接里的队伍数据不完整或已损坏，请重新复制分享链接") from exc
+
+
+def _gunzip_limited(raw: bytes) -> bytes:
+    decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)  # gzip 头
+    try:
+        out = decoder.decompress(raw, MAX_DECODED_BYTES)
+    except zlib.error as exc:
+        raise ShareLinkError("链接里的队伍数据无法解压，请重新复制分享链接") from exc
+    if decoder.unconsumed_tail:
+        raise ShareLinkError("链接里的队伍数据过大，无法解析")
+    return out
+
+
+def decode_share_link(link: str) -> dict:
+    """分享链接（或其 data 参数）→ 原始 JSON 字典。"""
+    if "://" in link:
+        query = parse_qs(urlparse(link).query)
+        data = (query.get("data") or [None])[0]
+        if data is None:
+            if query.get("id"):
+                raise ShareLinkError(
+                    "这条链接只含队伍编号，需要 Chaldea 服务器才能读取。"
+                    "请在 Chaldea 的 Laplace 中使用「复制分享链接」（含队伍数据）后再发给我"
+                )
+            raise ShareLinkError("链接中没有队伍数据")
+    else:
+        data = link
+    data = data.strip()
+    if not data:
+        raise ShareLinkError("链接中没有队伍数据")
+    if len(data) > MAX_ENCODED_CHARS:
+        raise ShareLinkError("链接里的队伍数据过大，无法解析")
+    payload = data[1:] if data[0] == "G" else data
+    try:
+        decoded = json.loads(_gunzip_limited(_b64url_decode(payload)).decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ShareLinkError("链接里的队伍数据格式不正确") from exc
+    if not isinstance(decoded, dict) or not isinstance(decoded.get("team"), dict):
+        raise ShareLinkError("链接里没有编队信息")
+    return decoded
+
+
+def encode_share_data(data: dict) -> str:
+    """JSON → ``G`` + base64url(gzip)（测试与回链用）。"""
+    import gzip
+
+    raw = gzip.compress(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), 9)
+    return "G" + base64.urlsafe_b64encode(raw).decode("ascii")
+
+
+# ── 结构 ────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class ShareMember:
+    slot: int
+    svt_id: int
+    level: int
+    limit_count: int
+    skill_ids: tuple[int | None, ...]
+    skill_levels: tuple[int, ...]
+    append_levels: tuple[int, ...]
+    td_id: int | None
+    td_level: int
+    atk_fou: int
+    ce_id: int | None
+    ce_limit_break: bool
+    ce_level: int
+    support: str
+
+
+@dataclass(frozen=True)
+class ShareAttack:
+    slot: int
+    card_type: int
+    is_td: bool
+    critical: bool
+
+
+@dataclass(frozen=True)
+class ShareAction:
+    kind: str  # skill / attack / base
+    slot: int | None  # 技能：前排位置（None 为御主技能）
+    skill: int | None
+    player_target: int
+    attacks: tuple[ShareAttack, ...] = ()
+
+
+@dataclass(frozen=True)
+class ShareTeam:
+    quest_id: int | None
+    phase: int | None
+    region: str | None
+    mystic_code_id: int | None
+    mystic_code_level: int
+    members: tuple[ShareMember | None, ...]  # 6 个位置：前排 0–2、后排 3–5
+    actions: tuple[ShareAction, ...]
+    replace_members: tuple[tuple[int, int], ...]
+    is_crit_team: bool
+    options: dict = field(default_factory=dict)
+
+
+def _int(value, default: int = 0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _opt_int(value) -> int | None:
+    v = _int(value, -1)
+    return v if v > 0 else None
+
+
+def _member(slot: int, raw) -> ShareMember | None:
+    if not isinstance(raw, dict) or not _opt_int(raw.get("svtId")):
+        return None
+    equip = raw.get("equip1") if isinstance(raw.get("equip1"), dict) else {}
+    ce_id = _opt_int(equip.get("id")) or _opt_int(raw.get("ceId"))
+    return ShareMember(
+        slot=slot,
+        svt_id=_int(raw["svtId"]),
+        level=_int(raw.get("lv")),
+        limit_count=_int(raw.get("limitCount")),
+        skill_ids=tuple(_opt_int(s) for s in (raw.get("skillIds") or [])[:3]),
+        skill_levels=tuple(_int(v) for v in (raw.get("skillLvs") or [])[:3]),
+        append_levels=tuple(_int(v) for v in (raw.get("appendLvs") or [])[:5]),
+        td_id=_opt_int(raw.get("tdId")),
+        td_level=_int(raw.get("tdLv"), 1),
+        atk_fou=_int(raw.get("atkFou")),
+        ce_id=ce_id,
+        ce_limit_break=bool(equip.get("limitBreak", raw.get("ceLimitBreak", False))),
+        ce_level=_int(equip.get("lv", raw.get("ceLv"))),
+        support=str(raw.get("supportType") or "none"),
+    )
+
+
+def parse_share_team(data: dict) -> ShareTeam:
+    team = data.get("team") or {}
+    on_field = list(team.get("onFieldSvts") or [])[:3]
+    backup = list(team.get("backupSvts") or [])[:3]
+    slots = (on_field + [None] * (3 - len(on_field))) + (backup + [None] * (3 - len(backup)))
+    members = tuple(_member(i, raw) for i, raw in enumerate(slots))
+    if not any(members):
+        raise ShareLinkError("链接里的编队没有从者")
+    actions = []
+    for rec in data.get("actions") or []:
+        if not isinstance(rec, dict):
+            continue
+        opts = rec.get("options") if isinstance(rec.get("options"), dict) else {}
+        attacks = tuple(
+            ShareAttack(
+                slot=_int(a.get("svt")),
+                card_type=_int(a.get("cardType")),
+                is_td=bool(a.get("isTD")),
+                critical=bool(a.get("critical")),
+            )
+            for a in (rec.get("attacks") or [])
+            if isinstance(a, dict)
+        )
+        svt = rec.get("svt")
+        actions.append(
+            ShareAction(
+                kind=str(rec.get("type") or "base"),
+                slot=_int(svt) if svt is not None else None,
+                skill=_int(rec.get("skill")) if rec.get("skill") is not None else None,
+                player_target=_int(opts.get("playerTarget")),
+                attacks=attacks,
+            )
+        )
+    quest = data.get("quest") if isinstance(data.get("quest"), dict) else {}
+    mc = team.get("mysticCode") if isinstance(team.get("mysticCode"), dict) else {}
+    delegate = data.get("delegate") if isinstance(data.get("delegate"), dict) else {}
+    swaps = tuple(
+        (_int(p[0]), _int(p[1]))
+        for p in (delegate.get("replaceMemberIndexes") or [])
+        if isinstance(p, list | tuple) and len(p) == 2
+    )
+    raw_opts = data.get("options") if isinstance(data.get("options"), dict) else {}
+    return ShareTeam(
+        quest_id=_opt_int(quest.get("id")),
+        phase=_opt_int(quest.get("phase")),
+        region=str(quest.get("region")).upper() if quest.get("region") else None,
+        mystic_code_id=_opt_int(mc.get("mysticCodeId")),
+        mystic_code_level=_int(mc.get("level")),
+        members=members,
+        actions=tuple(actions),
+        replace_members=swaps,
+        is_crit_team=bool(data.get("isCritTeam")),
+        options={
+            "mighty_chain": bool(raw_opts.get("mightyChain")),
+            "disable_event": bool(raw_opts.get("disableEvent")),
+            "point_buffs": len(raw_opts.get("pointBuffs") or {}),
+        },
+    )
+
+
+# ── 讲解 ────────────────────────────────────────────────────
+
+
+class _Names:
+    """按 ID 查名称（技能 / 宝具版本、从者、礼装），找不到时给中文占位，绝不输出 ID。"""
+
+    def __init__(self, store: FactStore, naming: Naming):
+        self.store, self.naming = store, naming
+        self.variants: dict[tuple[str, int], SkillVariant] = {
+            (src, oid): v for (_, src, oid), v in store.variants.items()
+        }
+
+    def entity(self, entity_id: int | None, fallback: str) -> str:
+        e = self.store.entities.get(entity_id) if entity_id else None
+        return entity_label(e, self.naming) if e else fallback
+
+    def short(self, entity_id: int | None, fallback: str = "未知从者") -> str:
+        e = self.store.entities.get(entity_id) if entity_id else None
+        return (e.name_cn or fallback) if e else fallback
+
+    def skill(self, member: ShareMember, index: int) -> SkillVariant | None:
+        sid = member.skill_ids[index] if index < len(member.skill_ids) else None
+        if sid and ("active", sid) in self.variants:
+            return self.variants[("active", sid)]
+        candidates = [
+            v
+            for (eid, src, _), v in self.store.variants.items()
+            if eid == member.svt_id and src == "active" and v.num == index + 1
+        ]
+        return max(candidates, key=lambda v: v.priority) if candidates else None
+
+    def td(self, member: ShareMember) -> SkillVariant | None:
+        if member.td_id and ("np", member.td_id) in self.variants:
+            return self.variants[("np", member.td_id)]
+        candidates = [v for (eid, src, _), v in self.store.variants.items() if eid == member.svt_id and src == "np"]
+        return max(candidates, key=lambda v: v.priority) if candidates else None
+
+
+def _skill_selectable(store: FactStore, variant: SkillVariant | None) -> bool:
+    if variant is None:
+        return False
+    return any(
+        f.source == "active" and f.owner_id == variant.id and f.target.selectable
+        for f, _ in store.facts_of_entity(variant.entity_id)
+    )
+
+
+def _member_view(m: ShareMember, names: _Names) -> dict:
+    td = names.td(m)
+    level = [f"Lv.{m.level}" if m.level else None, f"灵基第{m.limit_count}阶段"]
+    if m.skill_levels:
+        level.append("技能 " + "/".join(str(v) for v in m.skill_levels))
+    level.append(f"宝具等级{m.td_level}")
+    if m.atk_fou:
+        level.append(f"ATK 芙芙 +{m.atk_fou}")
+    view: dict = {"位置": SLOT_NAMES[m.slot], "从者": names.entity(m.svt_id, "未收录的从者")}
+    view["练度"] = "，".join(x for x in level if x)
+    if any(m.append_levels):
+        view["附加技能"] = "/".join(str(v) for v in m.append_levels)
+    if td is not None and td.name_cn:
+        view["宝具"] = td.name_cn
+    if m.ce_id:
+        ce = names.short(m.ce_id, "未收录的礼装")
+        view["礼装"] = f"{ce}（{'满破' if m.ce_limit_break else '未满破'}" + (
+            f"，Lv.{m.ce_level}）" if m.ce_level else "）"
+        )
+    if m.support in SUPPORT_TYPES:
+        view["来源"] = SUPPORT_TYPES[m.support]
+    return view
+
+
+def explain_share(team: ShareTeam, store: FactStore, naming: Naming, other_stores: dict | None = None) -> dict:
+    """分享队伍 → 全中文讲解数据（关卡、魔术礼装、编队、逐回合操作、条件与区服提示）。"""
+    names = _Names(store, naming)
+    region = store.snapshot().get("region")
+    view: dict = {}
+    quest = store.quest(team.quest_id) if team.quest_id else None
+    quest_store = store
+    if quest is None and team.quest_id:
+        for other in (other_stores or {}).values():
+            quest = other.quest(team.quest_id)
+            if quest is not None:
+                quest_store = other
+                break
+    if quest is not None:
+        view["关卡"] = {
+            "名称": quest.name,
+            "所属": quest.war_name,
+            "阶段": team.phase or "未注明",
+            "体力": quest.consume,
+        }
+        if quest_store is not store:
+            view["关卡"]["说明"] = f"{REGION_NAMES.get(region, region)}暂无该关卡，名称取自其他区服"
+    else:
+        view["关卡"] = "分享数据中没有可识别的关卡" if not team.quest_id else "本地资料中找不到这个关卡"
+    if team.region and team.region != region:
+        view["队伍来源区服"] = REGION_NAMES.get(team.region, team.region)
+
+    mc = store.mystic_code(team.mystic_code_id) if team.mystic_code_id else None
+    if mc is not None:
+        view["魔术礼装"] = f"{mc.name_cn or mc.name}（等级{team.mystic_code_level}）"
+    elif team.mystic_code_id:
+        view["魔术礼装"] = "未收录的魔术礼装"
+    view["编队"] = [_member_view(m, names) for m in team.members if m is not None]
+
+    view["回合"] = _turns(team, store, names, mc)
+    notes = []
+    if team.is_crit_team:
+        notes.append("这套队伍依赖暴击，实际打法可能需要运气或重试")
+    if team.options.get("mighty_chain"):
+        notes.append("模拟时开启了「Mighty Chain」规则")
+    if team.options.get("disable_event"):
+        notes.append("模拟时关闭了活动加成")
+    elif team.options.get("point_buffs"):
+        notes.append("模拟时使用了活动点数加成")
+    notes.append("站位按开场编队与换人记录推算；若中途有从者阵亡由后排补位，之后的站位可能不同")
+    view["说明"] = notes
+
+    missing = []
+    if region == "CN" and other_stores:
+        for m in team.members:
+            if m is None:
+                continue
+            for eid in (m.svt_id, m.ce_id):
+                if eid and eid not in store.entities and any(eid in s.entities for s in other_stores.values()):
+                    label = names.entity(eid, "")
+                    other = next(s for s in other_stores.values() if eid in s.entities)
+                    missing.append(entity_label(other.entities[eid], naming) if not label else label)
+    if missing:
+        view["国服尚未实装"] = list(dict.fromkeys(missing))
+    return view
+
+
+def _turns(team: ShareTeam, store: FactStore, names: _Names, mc) -> list[dict]:
+    field_slots = [0, 1, 2]  # 前排位置 → 编队槽位
+    backup_slots = [3, 4, 5]
+    swaps = list(team.replace_members)
+    members = team.members
+    turns: list[dict] = []
+    ops: list[str] = []
+
+    def tag(m: ShareMember) -> str:
+        name = names.short(m.svt_id)
+        twins = [o for o in members if o is not None and o.svt_id == m.svt_id]
+        if len(twins) > 1:  # 同一从者带两名（常见于自己的 + 助战）：注明是哪一名
+            name += "（助战）" if m.support in SUPPORT_TYPES else "（自己的）"
+        return name
+
+    def who(pos: int) -> str:
+        slot = field_slots[pos] if 0 <= pos < 3 else None
+        m = members[slot] if slot is not None else None
+        return tag(m) if m else f"前排第{pos + 1}位"
+
+    for act in team.actions:
+        if act.kind == "skill" and act.skill is not None:
+            if act.slot is None:  # 御主技能
+                sk = mc.skills[act.skill] if mc and 0 <= act.skill < len(mc.skills) else None
+                label = f"御主技能{act.skill + 1}" + (f"「{sk.name_cn or sk.name}」" if sk else "")
+                if sk is not None and sk.order_change and swaps:
+                    on_idx, back_idx = swaps.pop(0)
+                    if 0 <= on_idx < 3 and 0 <= back_idx < 3:
+                        out_name = who(on_idx)
+                        field_slots[on_idx], backup_slots[back_idx] = backup_slots[back_idx], field_slots[on_idx]
+                        label += f"：{out_name} 换下，{who(on_idx)} 上场"
+                elif act.player_target in (0, 1, 2):
+                    label += f"（目标：{who(act.player_target)}）"
+                ops.append(label)
+                continue
+            if not 0 <= act.slot < 3:
+                continue
+            slot = field_slots[act.slot]
+            m = members[slot]
+            if m is None:
+                continue
+            variant = names.skill(m, act.skill)
+            text = f"{tag(m)}：技能{act.skill + 1}"
+            if variant is not None and variant.name_cn:
+                text += f"「{variant.name_cn}」"
+            if _skill_selectable(store, variant) and act.player_target in (0, 1, 2):
+                text += f"（目标：{who(act.player_target)}）"
+            ops.append(text)
+        elif act.kind == "attack":
+            cards = []
+            for a in act.attacks:
+                actor = who(a.slot)
+                kind = "宝具" if a.is_td else CARD_NAMES.get(a.card_type, "指令卡")
+                cards.append(f"{actor} {kind}" + ("（暴击）" if a.critical else ""))
+            ops.append("出卡：" + ("、".join(cards) if cards else "（未记录）"))
+            turns.append({"回合": len(turns) + 1, "操作": ops})
+            ops = []
+    if ops:
+        turns.append({"回合": len(turns) + 1, "操作": ops + ["（之后未记录出卡）"]})
+    return turns
