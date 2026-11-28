@@ -22,6 +22,8 @@ from pathlib import Path
 from server.gamedata.model import FuncFact
 
 KNOWLEDGE_DIR = Path(__file__).resolve().parent.parent / "knowledge"
+CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
+PRESET_FIELDS = frozenset({"effect", "beneficiary", "aggregate", "sources", "kind"})
 
 
 class CatalogError(ValueError):
@@ -119,6 +121,7 @@ class EffectCatalog:
     effects: dict[str, EffectDef]
     units: ValueUnits
     diagnostics: dict[str, list[str]] = field(default_factory=dict)
+    presets: dict[str, dict] = field(default_factory=dict)
     _alias_index: dict[str, str] = field(default_factory=dict, repr=False)
     _by_func: dict[str, list[str]] = field(default_factory=dict, repr=False)
     _by_buff: dict[str, list[str]] = field(default_factory=dict, repr=False)
@@ -126,8 +129,10 @@ class EffectCatalog:
     # ── 构建 ──────────────────────────────────────────────
 
     @classmethod
-    def build(cls, schema: dict, effects: Iterable[dict], units: ValueUnits) -> EffectCatalog:
-        """schema 提供 triggerBuffTypes；effects 为已合并 overlay 的效果列表。"""
+    def build(
+        cls, schema: dict, effects: Iterable[dict], units: ValueUnits, presets: dict[str, dict] | None = None
+    ) -> EffectCatalog:
+        """schema 提供 triggerBuffTypes；effects 为已合并 overlay 的效果列表；presets 为查询预设。"""
         trigger_types = frozenset(schema.get("triggerBuffTypes", []))
         defs: dict[str, EffectDef] = {}
         unmatchable: list[str] = []
@@ -157,7 +162,19 @@ class EffectCatalog:
             )
         catalog = cls(effects=defs, units=units, diagnostics={"unmatchable": sorted(unmatchable)})
         catalog._index()
+        catalog.presets = catalog._validate_presets(presets or {})
         return catalog
+
+    def _validate_presets(self, presets: dict[str, dict]) -> dict[str, dict]:
+        checked: dict[str, dict] = {}
+        for name, preset in presets.items():
+            unknown = set(preset) - PRESET_FIELDS
+            if unknown:
+                raise CatalogError(f"查询预设「{name}」含不支持的字段: {sorted(unknown)}")
+            if preset.get("effect") not in self.effects:
+                raise CatalogError(f"查询预设「{name}」引用了不存在的效果: {preset.get('effect')}")
+            checked[name.strip().lower()] = dict(preset)
+        return checked
 
     @classmethod
     def load_default(cls, buff_action_list: dict) -> EffectCatalog:
@@ -166,7 +183,9 @@ class EffectCatalog:
 
         schema = load_effect_schema()
         value_units = json.loads((KNOWLEDGE_DIR / "value_units.json").read_text(encoding="utf-8"))
-        return cls.build(schema, schema["effects"], ValueUnits.load(value_units, buff_action_list))
+        preset_path = CONFIG_DIR / "effect_query_presets.json"
+        presets = json.loads(preset_path.read_text(encoding="utf-8")).get("presets", {}) if preset_path.exists() else {}
+        return cls.build(schema, schema["effects"], ValueUnits.load(value_units, buff_action_list), presets)
 
     def _index(self) -> None:
         by_func: dict[str, list[str]] = defaultdict(list)
@@ -194,6 +213,14 @@ class EffectCatalog:
         if key is None:
             raise KeyError(f"效果目录中没有「{name}」")
         return self.effects[key]
+
+    def resolve_query(self, name: str) -> tuple[EffectDef, dict]:
+        """解析玩家说法：命中预设返回 (效果, 预设条件)，否则按效果键 / 别名解析且条件为空。"""
+        preset = self.presets.get(name.strip().lower())
+        if preset is not None:
+            defaults = {k: v for k, v in preset.items() if k != "effect"}
+            return self.effects[preset["effect"]], defaults
+        return self.resolve(name), {}
 
     def expand(self, key: str, _stack: tuple[str, ...] = ()) -> frozenset[str]:
         """把 composite 展开为叶子效果键集合。"""

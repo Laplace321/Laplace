@@ -1,0 +1,10 @@
+{
+  "_comment": "查询预设：玩家常用说法里同时包含效果与条件（如「自充」= NP 充能 + 受益者含自身 + 多技能合计）。效果目录解析名称时预设优先于同义词；调用方显式传入的参数优先于预设。允许的字段：effect, beneficiary, aggregate, sources, kind。",
+  "presets": {
+    "自充": {"effect": "gainNp", "beneficiary": "self", "aggregate": "sum", "kind": "servant"},
+    "群充": {"effect": "gainNp", "beneficiary": "all_allies", "kind": "servant"},
+    "他充": {"effect": "gainNp", "beneficiary": "other_ally", "kind": "servant"},
+    "初始NP": {"effect": "gainNp", "kind": "ce"},
+    "初始np": {"effect": "gainNp", "kind": "ce"}
+  }
+}

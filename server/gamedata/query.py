@@ -12,7 +12,17 @@ from dataclasses import dataclass
 from typing import Literal
 
 from server.gamedata.catalog import EffectCatalog
-from server.gamedata.model import SOURCE_KINDS, Enemy, Entity, FuncFact, Quest, QuestRestriction, SourceKind
+from server.gamedata.model import (
+    DEFAULT_SOURCES,
+    SOURCE_KINDS,
+    Enemy,
+    Entity,
+    EntityKind,
+    FuncFact,
+    Quest,
+    QuestRestriction,
+    SourceKind,
+)
 from server.gamedata.store import FactStore
 
 Beneficiary = Literal["any", "self", "other_ally", "all_allies", "enemy"]
@@ -67,17 +77,26 @@ def _beneficiary_ok(fact: FuncFact, beneficiary: Beneficiary, include_unknown: b
     raise QueryError(f"未知的受益者参数: {beneficiary}")
 
 
-def _selected_variants(store: FactStore, mode: VariantMode) -> set[tuple[int, str, int]]:
-    """按版本策略选出技能版本。latest=每个槽位最高 priority；base=最低 priority。"""
+def _selected_variants(
+    store: FactStore, mode: VariantMode, limit_count: int | None = None
+) -> set[tuple[int, str, int]]:
+    """按版本策略选出技能版本。
+
+    limit_count：只保留解锁条件 cond_limit_count ≤ 该值的版本（从者为灵基 0–4，礼装 0=未满破、4=满破）；
+    None 表示不限制（满灵基 / 满破）。随后 latest 取每个槽位最高 priority，base 取最低。
+    """
+    candidates = {
+        key: v for key, v in store.variants.items() if limit_count is None or v.cond_limit_count <= limit_count
+    }
     if mode == "all":
-        return set(store.variants)
+        return set(candidates)
     best: dict[tuple[int, str, int], int] = {}
-    for v in store.variants.values():
+    for v in candidates.values():
         slot = (v.entity_id, v.source, v.num)
         cur = best.get(slot)
         if cur is None or (v.priority > cur if mode == "latest" else v.priority < cur):
             best[slot] = v.priority
-    return {key for key, v in store.variants.items() if best[(v.entity_id, v.source, v.num)] == v.priority}
+    return {key for key, v in candidates.items() if best[(v.entity_id, v.source, v.num)] == v.priority}
 
 
 def find_entities(
@@ -85,43 +104,57 @@ def find_entities(
     catalog: EffectCatalog,
     effect: str,
     *,
-    sources: tuple[SourceKind, ...] = ("active", "np", "passive"),
-    beneficiary: Beneficiary = "any",
+    kind: EntityKind | None = None,
+    sources: tuple[SourceKind, ...] | None = None,
+    beneficiary: Beneficiary | None = None,
     min_value: float | None = None,
     max_value: float | None = None,
     level: int = 10,
     np_level: int = 1,
     overcharge: int = 1,
     variant: VariantMode = "latest",
-    aggregate: Aggregate = "max",
+    limit_count: int | None = None,
+    aggregate: Aggregate | None = None,
     include_unknown_target: bool = False,
     include_triggered: bool = True,
 ) -> list[Match]:
     """按效果筛选实体。
 
+    参数优先级：调用方显式传入 > 查询预设（如「自充」）> 默认值。
+
     Args:
-        effect: 效果键或中文别名（composite 自动展开）
-        sources: 技能 active / 宝具 np / 职阶技能 passive / 附加技能 append
+        effect: 效果键、中文别名或查询预设名（composite 自动展开）
+        kind: servant 从者（默认）/ ce 概念礼装
+        sources: 技能 active / 宝具 np / 职阶技能 passive / 附加技能 append / 礼装 equip；默认按 kind 取
         beneficiary: 受益者——self 持有者本人可受益；other_ally 其他队友可受益；
             all_allies 作用于全体队友；enemy 作用于敌方
         min_value / max_value: 阈值（百分数；非百分比效果为原始值）。缺值的证据不满足阈值。
         level: 技能等级（1–10）；np_level / overcharge: 宝具等级与 OC（1–5）
         variant: latest 强化后版本；base 强化前版本；all 全部版本
+        limit_count: 灵基（从者 0–4）或满破（礼装 0 未满破 / 4 满破）上限；None 不限制
         aggregate: max 取单条最大值比较阈值；sum 将多条直接效果相加（如多个技能合计充能，不含条件触发）
         include_unknown_target: 是否纳入作用对象未知的函数（默认排除并由构建诊断上报）
         include_triggered: 是否纳入条件触发子技能的效果（如「攻击后获得 NP」）
     """
+    try:
+        definition, preset = catalog.resolve_query(effect)
+    except KeyError as exc:
+        raise QueryError(str(exc)) from exc
+    kind = kind or preset.get("kind", "servant")
+    if kind not in DEFAULT_SOURCES:
+        raise QueryError(f"未知的实体类型: {kind}")
+    sources = tuple(sources or preset.get("sources") or DEFAULT_SOURCES[kind])
+    beneficiary = beneficiary or preset.get("beneficiary", "any")
+    aggregate = aggregate or preset.get("aggregate", "max")
     unknown_sources = set(sources) - set(SOURCE_KINDS)
     if unknown_sources:
         raise QueryError(f"未知的来源: {sorted(unknown_sources)}")
     if not (1 <= level <= 10 and 1 <= np_level <= 5 and 1 <= overcharge <= 5):
         raise QueryError("等级参数越界：技能 1–10，宝具等级与 OC 1–5")
-    try:
-        definition = catalog.resolve(effect)
-    except KeyError as exc:
-        raise QueryError(str(exc)) from exc
+    if limit_count is not None and not 0 <= limit_count <= 4:
+        raise QueryError("灵基 / 满破参数越界：0–4")
     leaves = catalog.expand(definition.key)
-    allowed_variants = _selected_variants(store, variant)
+    allowed_variants = _selected_variants(store, variant, limit_count)
 
     by_entity: dict[int, list[Evidence]] = defaultdict(list)
     for fact, tags in store.facts_for_effects(leaves):
@@ -174,7 +207,7 @@ def find_entities(
             if max_value is not None and score > max_value:
                 continue
         entity = store.entities.get(entity_id)
-        if entity is None:
+        if entity is None or entity.kind != kind:
             continue
         ordered = tuple(sorted(evidence, key=lambda e: (e.source, e.skill_num, e.position)))
         matches.append(Match(entity=entity, score=score, evidence=ordered))
@@ -241,6 +274,9 @@ def get_quest_phase(store: FactStore, quest_id: int, phase: int) -> QuestPhaseVi
     if detail is None:
         raise QueryError(f"关卡 {quest.name} 第 {phase} 阶段尚未同步敌人明细")
     enemies = store.enemies(quest_id, phase)
+    if detail.stage_count > 0 and not enemies:
+        # 国服 Atlas 导出只有关卡结构没有敌人；不能以空列表冒充「没有敌人」
+        raise QueryError(f"关卡 {quest.name} 第 {phase} 阶段：该区服数据未提供敌人明细")
     by_wave: dict[int, list[Enemy]] = defaultdict(list)
     for e in enemies:
         by_wave[e.wave].append(e)

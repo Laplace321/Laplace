@@ -12,15 +12,14 @@ import sys
 from pathlib import Path
 
 from server.gamedata.catalog import EffectCatalog
-from server.gamedata.ingest import cn_name_map, ingest_servants
+from server.gamedata.ingest import cn_name_map, ingest_equips, ingest_servants
 from server.gamedata.quests import ingest_quests, select_detail_phases
 from server.gamedata.snapshot import (
     RAW_DIR,
     TRIGGER_FILE,
-    collect_trigger_skill_ids,
     fetch_quest_phases,
     fetch_snapshot,
-    fetch_trigger_skills,
+    fetch_trigger_skills_recursive,
     load_quest_phases,
     load_snapshot,
     load_wars,
@@ -59,7 +58,7 @@ def _build_quests(region: str, fetch: bool, force: bool):
     return ingest_quests(wars, load_quest_phases(pairs, region, RAW_DIR), pairs), fetched
 
 
-def build(region: str, fetch: bool, force: bool) -> int:
+def build(region: str, fetch: bool, force: bool, refresh_triggers: bool = False) -> int:
     trigger_types = _trigger_types()
     if fetch:
         meta, changed = fetch_snapshot(region, RAW_DIR, force=force, trigger_types=trigger_types)
@@ -69,11 +68,10 @@ def build(region: str, fetch: bool, force: bool) -> int:
         print("数据未变化，跳过构建")
         return 0
     snap = load_snapshot(region, RAW_DIR)
-    if not (RAW_DIR / region / TRIGGER_FILE).exists():
-        # 手工放置的快照缺少子技能文件时补拉一次
-        ids = collect_trigger_skill_ids(snap.servants, trigger_types)
-        print(f"补拉条件触发子技能 {len(ids)} 个...")
-        found, missing = fetch_trigger_skills(ids, region)
+    if refresh_triggers or not (RAW_DIR / region / TRIGGER_FILE).exists():
+        # 手工放置的快照缺少子技能文件时补拉（含礼装与多层触发）
+        print("补拉条件触发子技能...")
+        found, missing = fetch_trigger_skills_recursive([*snap.servants, *snap.equips], trigger_types, region)
         write_trigger_file(RAW_DIR / region, found, missing)
         snap = load_snapshot(region, RAW_DIR)
     mappings = json.loads((KNOWLEDGE_DIR / "mappings.json").read_text(encoding="utf-8"))
@@ -83,6 +81,14 @@ def build(region: str, fetch: bool, force: bool) -> int:
         cn_name_map(mappings),
         trigger_skills=snap.trigger_skills,
         trigger_types=trigger_types,
+        cn_names_by_id=snap.cn_names_by_id,
+    )
+    ingest_equips(
+        snap.equips,
+        cn_names_by_id=snap.cn_names_by_id,
+        trigger_skills=snap.trigger_skills,
+        trigger_types=trigger_types,
+        result=data,
     )
     stats = build_store(default_db_path(region), data, catalog, snap.meta, quests)
     if len(stats.get("missing_quest_phases", [])) > 20:
@@ -98,9 +104,10 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--region", default="JP", choices=["JP", "CN"])
     b.add_argument("--fetch", action="store_true", help="先检测并下载 Atlas 新快照")
     b.add_argument("--force", action="store_true", help="忽略变更检测强制下载与构建")
+    b.add_argument("--refresh-triggers", action="store_true", help="重新拉取条件触发子技能（不重下快照）")
     args = parser.parse_args(argv)
     if args.cmd == "build":
-        return build(args.region, args.fetch, args.force)
+        return build(args.region, args.fetch, args.force, args.refresh_triggers)
     return 1
 
 

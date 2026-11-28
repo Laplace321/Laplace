@@ -275,7 +275,7 @@
       "name": "avoidFunctionExecuteSelf",
       "category": "others",
       "funcTypes": [],
-      "buffTypes": [],
+      "buffTypes": ["avoidFunctionExecuteSelf"],
       "aliases_zh": ["回避成功时", "闪避成功时"],
       "description": "从者闪避/回避成功时触发的追加效果"
     },
