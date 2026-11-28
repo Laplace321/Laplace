@@ -135,7 +135,10 @@
 
 ### R6 · 计算器与智能推荐
 
-- 讨论中：[ADR-038](architecture-discussions/ADR-038-bond-calculator.md) 羁绊计算与「最大羁绊」配队——调研 Chaldea 2.6.2 最大羁绊求解器，建议作为 R6.1（先于 NP / 伤害），R6.0 先补齐计算输入（关卡羁绊 / 经验、羁绊曲线、活动被动、常量表、职阶补正与克制表）。
+- 已决策：[ADR-038](adr/ADR-038-bond-calculator.md) 羁绊计算与最大羁绊配队（[讨论稿](architecture-discussions/ADR-038-bond-calculator.md)）。顺序：
+  - ⏳ R6.0 计算输入：关卡阶段羁绊 / 经验、从者羁绊曲线、常量表（羁绊倍率上限、账号 COST 上限）、职阶补正、职阶 / 属性克制
+  - ⏳ R6.1 羁绊：单场羁绊（分步依据）、所需场次、分享队伍羁绊、最大羁绊求解（礼装优先 + 位置 × COST 动态规划）、导入 Chaldea 用户数据备份（会话级）、查询中间语言接入；v1 不含冠位从者与第三礼装
+  - R6.2 首回合 NP → R6.3 伤害与击破 → R6.4 配队推荐
 
 - [ADR-036](architecture-discussions/ADR-036-team-search-from-chaldea.md) 检索式配队推荐：Chaldea 队伍接口仅服务官方客户端，暂不申请授权，按关卡搜索暂缓；分享链接解析已在 R5.7 完成。
 

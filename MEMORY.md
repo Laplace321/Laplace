@@ -7,7 +7,7 @@
 
 ## 当前迭代计划 (Next Steps)
 
-0. **[进行中] v0.6 整体重构（ADR-033）**: 进度看板 `docs/REFACTOR_PLAN.md`（R0–R8）。R0–R4 已完成并合并 develop；R4 同步已在服务器运行（cron 每 6 小时，状态 `server/data/gamedata_sync_status.json`）；R4.5 首轮审计完成（`python -m server.gamedata audit`，棘轮基线）；R5.1 链路 B 内容域已迁入（`content.py` / `content_query.py`）；R5.2 L2 详情字段、R5.3 L3 语义层完成（`config/effect_semantics.json` 仅新数据层读取，R8 合并进 overlay）；R5.4 L4 实体工具完成（`entity_view.py`）；R5.5 查询中间语言完成（ADR-037：`ir.py` / `ir_exec.py`，评测 `python -m server.gamedata eval-ir`）；R5.6 编排层接入完成（`nodes/query_ir.py`，开关 `LAPLACE_QUERY_PATH=ir` 默认关闭，R8 切换并删除旧链路；模型顺序见 `docs/audits/2026-11-28-llm-model-selection.md`）；R5.7 Chaldea 分享链接讲解完成（`gamedata/share_link.py`、`nodes/share_link.py`，L2 新增魔术礼装，解析器 r5g）；下一步 R6 计算器；本机 MCP 在 R7 实现。每阶段须同步架构图/需求描述/更新日志（AGENTS.md §16）。
+0. **[进行中] v0.6 整体重构（ADR-033）**: 进度看板 `docs/REFACTOR_PLAN.md`（R0–R8）。R0–R4 已完成并合并 develop；R4 同步已在服务器运行（cron 每 6 小时，状态 `server/data/gamedata_sync_status.json`）；R4.5 首轮审计完成（`python -m server.gamedata audit`，棘轮基线）；R5.1 链路 B 内容域已迁入（`content.py` / `content_query.py`）；R5.2 L2 详情字段、R5.3 L3 语义层完成（`config/effect_semantics.json` 仅新数据层读取，R8 合并进 overlay）；R5.4 L4 实体工具完成（`entity_view.py`）；R5.5 查询中间语言完成（ADR-037：`ir.py` / `ir_exec.py`，评测 `python -m server.gamedata eval-ir`）；R5.6 编排层接入完成（`nodes/query_ir.py`，开关 `LAPLACE_QUERY_PATH=ir` 默认关闭，R8 切换并删除旧链路；模型顺序见 `docs/audits/2026-11-28-llm-model-selection.md`）；R5.7 Chaldea 分享链接讲解完成（`gamedata/share_link.py`、`nodes/share_link.py`，L2 新增魔术礼装，解析器 r5g）；下一步 R6：R6.0 计算输入 → R6.1 羁绊计算与最大羁绊求解（ADR-038）→ NP → 伤害 → 配队；本机 MCP 在 R7 实现。每阶段须同步架构图/需求描述/更新日志（AGENTS.md §16）。
 1. **Phase 5 全部完成**：P1（5/5）+ P2（4/4：LLM Retry、前端体验补齐、异步日志、工程自动化）。下一步进入 Phase 6。详见 `需求描述.md`。
 2. **多语言 UI 本地化支持 (I18n)**: 按照系统本地的语言（Locale）做显示。
 3. **更多查询维度的支持**: 增加指令卡性能、宝具 NP 回收等进阶硬核数值查询。
@@ -52,6 +52,7 @@
 | 034 | [R6 计算器独立实现，chaldea-laplace 作对照基准](docs/adr/ADR-034-calculator-independent-with-chaldea-laplace-oracle.md) | 2026-11-28 | 已决策 |
 | 035 | [v0.6 正式分层架构与分层修复纪律](docs/adr/ADR-035-v06-layered-architecture.md) | 2026-11-28 | 已采纳 |
 | 037 | [问题 → 查询：受约束 Query IR + 确定性编译（中文字段）](docs/adr/ADR-037-query-ir.md) | 2026-11-28 | 已实施（R5.5；MCP 本机方案待 R7） |
+| 038 | [羁绊计算与最大羁绊配队（R6.1，导入 Chaldea 备份，v1 不含冠位）](docs/adr/ADR-038-bond-calculator.md) | 2026-11-29 | 已决策 |
 
 ## 技术备忘
 
