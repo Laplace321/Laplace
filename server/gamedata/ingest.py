@@ -353,6 +353,7 @@ def _detail(entity_id: int, raw: dict) -> EntityDetail:
         star_gen=int(raw.get("starGen", 0) or 0),
         star_absorb=int(raw.get("starAbsorb", 0) or 0),
         instant_death_chance=int(raw.get("instantDeathChance", 0) or 0),
+        bond_growth=tuple(int(x) for x in raw.get("bondGrowth", []) or []),
         hits_distribution=tuple(
             (str(card), tuple(int(h) for h in hits))
             for card, hits in sorted((raw.get("hitsDistribution") or {}).items())

@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 from server.gamedata.catalog import EffectCatalog
+from server.gamedata.constants import CONSTANT_FILES, ingest_constants
 from server.gamedata.content import ingest_content
 from server.gamedata.ingest import cn_name_map, ingest_equips, ingest_servants
 from server.gamedata.mooncell import fetch_mooncell_names, load_mooncell_names
@@ -245,6 +246,7 @@ def build_region(region: str, fetch: bool, force: bool, refresh_triggers: bool =
     ):
         ingest_content(**{key: load_content_file(region, name)}, result=content)
         gc.collect()
+    content.constants = ingest_constants({name: load_content_file(region, name) for name in CONSTANT_FILES})
     drop_details, drop_region = _drop_details(region, pairs)
     ingest_content(phase_details=drop_details, result=content)
     del drop_details
