@@ -447,6 +447,51 @@ PLAYER_SLANG_ZH: dict[str, list[str]] = {
 }
 
 
+# v0.6 语义层需要的枚举中文名（gamedata 命名规则使用）
+ENUM_NAME_KEYS = (
+    "buff_type",
+    "func_type",
+    "func_target_type",
+    "effect_type",
+    "restriction_type",
+    "td_effect_flag",
+    "event_type",
+    "attribute",
+    "gender",
+    "svt_class",
+    "item_category",
+    "purchase_type",
+    "shop_type",
+    "svt_obtain",
+    "ce_obtain",
+    "summon_type",
+)
+
+
+def extract_enum_names(enums: dict) -> dict[str, dict[str, str]]:
+    """从 chaldea-data mappings/enums.json 提取各枚举的中文名（缺国服译名时回退英文）。"""
+    result: dict[str, dict[str, str]] = {}
+    for key in ENUM_NAME_KEYS:
+        names = {}
+        for name, langs in (enums.get(key) or {}).items():
+            if not isinstance(langs, dict):
+                continue
+            text = langs.get("CN") or langs.get("NA")
+            if text:
+                names[name] = text
+        result[key] = names
+    if not any(result.values()):
+        raise ValueError("enums.json 中没有可用的枚举译名")
+    return result
+
+
+def download_enums_json() -> dict:
+    url = "https://raw.githubusercontent.com/chaldea-center/chaldea-data/main/mappings/enums.json"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=30) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
 def download_enum_translations() -> dict[str, dict[str, str]]:
     """从 Chaldea Data 下载 enums.json 中的翻译映射。
 
@@ -729,6 +774,12 @@ def main():
     for cat in ["attack", "defence", "debuff", "others"]:
         cat_count = sum(1 for e in effects if e["category"] == cat)
         print(f"      {cat}: {cat_count} 个")
+
+    # 枚举中文名（语义层命名：Buff / 函数 / 编队限制 / 宝具范围 / 活动类型等）
+    print("\n📋 Step 3f: 提取枚举中文名...")
+    enum_names = extract_enum_names(download_enums_json())
+    _write_json(OUTPUT_DIR / "enum_names.json", {"source": "chaldea-data mappings/enums.json", **enum_names})
+    print("   ✅ " + ", ".join(f"{k}={len(v)}" for k, v in enum_names.items() if v))
 
     # 数值单位表（效果目录用来把 Atlas 原始整数换算成百分数）
     print("\n📋 Step 3e: 提取数值单位表...")

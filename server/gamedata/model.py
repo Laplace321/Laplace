@@ -158,6 +158,13 @@ class FuncFact:
     def count_at(self, *, level: int = 10, np_level: int = 1, overcharge: int = 1) -> int | None:
         return self._at(self.counts, level, np_level, overcharge)
 
+    def field_at(self, name: str = "Value", *, level: int = 10, np_level: int = 1, overcharge: int = 1) -> int | None:
+        """按等级取原始数值中的任意字段（Value、Correction、Value2 …）。"""
+        if name == "Value":
+            return self.value_at(level=level, np_level=np_level, overcharge=overcharge)
+        matrix = tuple(tuple(sv.get(name) if isinstance(sv, dict) else None for sv in row) for row in self.svals_raw)
+        return self._at(matrix, level, np_level, overcharge)
+
     def trigger_window_at(self, *, level: int = 10, np_level: int = 1, overcharge: int = 1) -> int | None:
         """条件触发效果的生效窗口（父 Buff 持续回合）；非触发效果返回 None。"""
         return self._at(self.trigger.window_turns, level, np_level, overcharge) if self.trigger else None

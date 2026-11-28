@@ -35,7 +35,7 @@ from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
 # 解析/建模逻辑变化时递增：同步发现现有库版本不同会强制重建（代码与数据一致）
-PARSER_VERSION = "2026.11.28-r5d"
+PARSER_VERSION = "2026.11.28-r5e"
 
 _SCHEMA = """
 CREATE TABLE snapshot (
@@ -258,6 +258,7 @@ def build_store(
     quests: QuestIngestResult | None = None,
     content: ContentIngestResult | None = None,
     drop_region: str | None = None,
+    extra_stats: dict | None = None,
 ) -> dict:
     """构建事实库并原子替换到 path。返回构建统计（含未知目标、缺失子技能、缺失关卡阶段等诊断）。"""
     tmp = path.with_suffix(path.suffix + ".building")
@@ -352,6 +353,7 @@ def build_store(
             "drops": len(content.drops) if content else 0,
             "drop_source_region": (drop_region or meta.region) if content else None,
         }
+        stats.update(extra_stats or {})  # 构建流程附加的统计（Mooncell 修订号、配置指纹等）一并持久化
         conn.execute(
             "INSERT INTO snapshot VALUES (?,?,?,?,?,?,?,?)",
             (
@@ -658,6 +660,7 @@ def _row_to_fact(r: sqlite3.Row) -> FuncFact:
         trait_vals=tuple(json.loads(r["trait_vals"])),
         values=tuple(tuple(row) for row in json.loads(r["value_matrix"])),
         turns=tuple(tuple(row) for row in json.loads(r["turn_matrix"] or "[]")),
+        svals_raw=tuple(tuple(row) for row in json.loads(r["svals_raw"] or "[]")),
         counts=tuple(tuple(row) for row in json.loads(r["count_matrix"] or "[]")),
         trigger=(
             TriggerRef(

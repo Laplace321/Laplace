@@ -11,7 +11,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Literal
 
-from server.gamedata.catalog import EffectCatalog
+from server.gamedata.catalog import AmbiguousEffectName, EffectCatalog
 from server.gamedata.model import (
     DEFAULT_SOURCES,
     SOURCE_KINDS,
@@ -32,6 +32,14 @@ Aggregate = Literal["max", "sum"]
 
 class QueryError(ValueError):
     """查询参数不合法（由上层转换成澄清）。"""
+
+
+class AmbiguousQuery(QueryError):
+    """说法对应多个效果，需要澄清；candidates 为 (效果键, 中文名)。"""
+
+    def __init__(self, message: str, candidates: list[tuple[str, str]]):
+        super().__init__(message)
+        self.candidates = candidates
 
 
 @dataclass(frozen=True)
@@ -141,6 +149,8 @@ def find_entities(
     """
     try:
         definition, preset = catalog.resolve_query(effect)
+    except AmbiguousEffectName as exc:
+        raise AmbiguousQuery(str(exc), [(c.key, c.name_zh) for c in exc.candidates]) from exc
     except KeyError as exc:
         raise QueryError(str(exc)) from exc
     kind = kind or preset.get("kind", "servant")
@@ -170,8 +180,9 @@ def find_entities(
             continue
         if not _beneficiary_ok(fact, beneficiary, include_unknown_target):
             continue
-        raw = fact.value_at(level=level, np_level=np_level, overcharge=overcharge)
+        lv = {"level": level, "np_level": np_level, "overcharge": overcharge}
         for key in sorted(tags & leaves):
+            raw = fact.field_at(catalog.effects[key].value_field, **lv)
             by_entity[fact.entity_id].append(
                 Evidence(
                     effect_key=key,
@@ -186,8 +197,8 @@ def find_entities(
                     target_type=fact.target.raw,
                     includes_self=fact.target.includes_self,
                     raw_value=raw,
-                    value=catalog.to_percent(fact, raw),
-                    is_percent=catalog.is_percent(fact),
+                    value=catalog.value_of(key, fact, **lv),
+                    is_percent=catalog.value_unit(key, fact) == "percent",
                     trigger_type=fact.trigger.buff_type if fact.trigger else None,
                     turns=fact.turn_at(level=level, np_level=np_level, overcharge=overcharge),
                     count=fact.count_at(level=level, np_level=np_level, overcharge=overcharge),

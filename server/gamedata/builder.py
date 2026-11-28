@@ -67,6 +67,44 @@ def _apply_cn_names(region: str, data, content) -> None:
     content.items[:] = [replace(i, name_cn=items.get(i.id)) for i in content.items]
 
 
+CATALOG_INPUTS = (
+    KNOWLEDGE_DIR / "effect_schema.json",
+    KNOWLEDGE_DIR / "value_units.json",
+    KNOWLEDGE_DIR / "enum_names.json",
+    CONFIG_DIR / "effect_overrides.json",
+    CONFIG_DIR / "effect_semantics.json",
+    CONFIG_DIR / "effect_query_presets.json",
+    CONFIG_DIR / "quest_sync.json",
+)
+
+
+def catalog_fingerprint() -> str:
+    """效果目录与同步范围配置的指纹：配置变化时即使上游数据未变也要重建（效果标签在构建时物化）。"""
+    import hashlib
+
+    digest = hashlib.sha256()
+    for path in CATALOG_INPUTS:
+        digest.update(path.name.encode())
+        digest.update(path.read_bytes() if path.exists() else b"-")
+    return digest.hexdigest()[:16]
+
+
+def built_fingerprint(region: str) -> str | None:
+    path = default_db_path(region)
+    if not path.exists():
+        return None
+    try:
+        store = FactStore(path)
+    except Exception:
+        return None
+    try:
+        return (store.snapshot().get("built_stats") or {}).get("catalog_fingerprint")
+    except Exception:
+        return None
+    finally:
+        store.close()
+
+
 def built_parser_version(region: str) -> str | None:
     """现有事实库的解析器版本；没有库或无法读取时返回 None。"""
     path = default_db_path(region)
@@ -130,7 +168,9 @@ def build_region(region: str, fetch: bool, force: bool, refresh_triggers: bool =
             print(f"Mooncell 同步失败，沿用缓存: {mooncell_error}")
     quests, new_phases, pairs = _build_quests(region, fetch, force)
     unchanged = fetch and not changed and not new_phases and not mooncell_changed
-    if unchanged and built_parser_version(region) == PARSER_VERSION and not force:
+    fingerprint = catalog_fingerprint()
+    same_code = built_parser_version(region) == PARSER_VERSION and built_fingerprint(region) == fingerprint
+    if unchanged and same_code and not force:
         print("数据未变化，跳过构建")
         return None
     snap = load_snapshot(region, RAW_DIR)
@@ -173,8 +213,7 @@ def build_region(region: str, fetch: bool, force: bool, refresh_triggers: bool =
     del drop_details
     gc.collect()
     _apply_cn_names(region, data, content)
-    stats = build_store(default_db_path(region), data, catalog, meta, quests, content, drop_region)
-    stats["mooncell_revisions"] = mooncell.revisions
+    extra = {"mooncell_revisions": mooncell.revisions, "catalog_fingerprint": fingerprint}
     if mooncell_error:
-        stats["mooncell_error"] = mooncell_error
-    return stats
+        extra["mooncell_error"] = mooncell_error
+    return build_store(default_db_path(region), data, catalog, meta, quests, content, drop_region, extra)
