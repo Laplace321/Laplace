@@ -7,7 +7,7 @@
 
 ## 当前迭代计划 (Next Steps)
 
-0. **[进行中] v0.6 整体重构（ADR-033）**: 进度看板 `docs/REFACTOR_PLAN.md`（R0–R8）。R0–R3 已完成并合并 develop；下一步 R4 自动同步与运维，随后 R5 Agent 工具层。每阶段须同步架构图/需求描述/更新日志（AGENTS.md §16）。
+0. **[进行中] v0.6 整体重构（ADR-033）**: 进度看板 `docs/REFACTOR_PLAN.md`（R0–R8）。R0–R4 已完成并合并 develop（R4 服务器 cron 安装待授权，见 `deploy/gamedata-sync/README.md`）；下一步 R5 Agent 工具层。每阶段须同步架构图/需求描述/更新日志（AGENTS.md §16）。
 1. **Phase 5 全部完成**：P1（5/5）+ P2（4/4：LLM Retry、前端体验补齐、异步日志、工程自动化）。下一步进入 Phase 6。详见 `需求描述.md`。
 2. **多语言 UI 本地化支持 (I18n)**: 按照系统本地的语言（Locale）做显示。
 3. **更多查询维度的支持**: 增加指令卡性能、宝具 NP 回收等进阶硬核数值查询。
@@ -17,6 +17,7 @@
 - **macOS pip 外部管理**: 需使用 `python3 -m venv .venv` 创建虚拟环境
 - **昵称被 LLM 改写导致搜不到从者**: 双层防护已实施（Prompt 约束 + 归一化匹配）
 - **[已修复] 技能强化导致自充重复计算**: `data_loader.py` 的 `extract_np_charges()` 已用 `skillNum` 去重，同一技能槽仅保留最新版本。待办：不同服务器多版本技能的选择逻辑需要产品设计
+- **线上旧数据陈旧**: 2026-11-28 检查，线上 `servants_db.json` 最后构建于 2026-07-04，服务器无定时任务；新数据层 R4 同步安装后解决（旧链路需手动 `data_loader` 刷新）
 - **旧数据层已知误标（重构中不再修补）**: 两个 NP 查询入口单位不一致（2 vs 43）；对敌方充能、解除自身防御强化被标成玩家效果。新链路见 ADR-033
 
 ## ADR 索引
@@ -59,3 +60,4 @@
 - **BI 索引（v0.5.1）**: JSONL 是事实源，SQLite (`server/logs/bi_index.sqlite`) 是 final 事件派生索引；admin 聚合走 SQL；`python -m server.bi_index reindex` 全量重建；详见 ADR-030
 - **日志轮转**: 文件名 `query_trace.YYYY-MM-DD.jsonl`，legacy 单文件作为 fallback；清理 `python -m server.logger cleanup --keep-days 30`
 - **新数据层（ADR-033）**: `python -m server.gamedata build [--fetch]` 生成 `server/data/gamedata_JP.sqlite`；单位表 `knowledge/value_units.json` 由 `sync_chaldea.py` 生成；查询入口 `server.gamedata.query.find_entities` / `find_quests` / `get_quest_phase`；关卡明细同步范围 `config/quest_sync.json`，缓存 `server/data/raw/JP_quests/`；查询预设 `config/effect_query_presets.json`；国服 `--region CN`（Atlas 国服关卡无敌人明细）
+- **线上服务器**: Cindy SSH 主机 `laplace-prod`（root@47.239.178.73，密钥 `~/.ssh/id_ed25519`）；线上检出 `/opt/laplace`（main），同步检出规划为 `/opt/laplace-sync`（develop）；任何线上变更须先获授权

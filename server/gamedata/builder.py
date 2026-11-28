@@ -1,0 +1,125 @@
+"""事实库构建流程：变更检测 → 拉取 → 导入 → 原子发布。"""
+
+from __future__ import annotations
+
+import gc
+import json
+from pathlib import Path
+
+from server.gamedata.catalog import EffectCatalog
+from server.gamedata.ingest import cn_name_map, ingest_equips, ingest_servants
+from server.gamedata.mooncell import fetch_mooncell_names, load_mooncell_names
+from server.gamedata.quests import ingest_quests, select_detail_phases
+from server.gamedata.snapshot import (
+    RAW_DIR,
+    TRIGGER_FILE,
+    fetch_quest_phases,
+    fetch_snapshot,
+    fetch_trigger_skills_recursive,
+    load_quest_phases,
+    load_snapshot,
+    load_wars,
+    write_trigger_file,
+)
+from server.gamedata.store import PARSER_VERSION, FactStore, build_store
+
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+KNOWLEDGE_DIR = Path(__file__).resolve().parent.parent / "knowledge"
+CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
+
+
+def default_db_path(region: str) -> Path:
+    return DATA_DIR / f"gamedata_{region}.sqlite"
+
+
+def built_parser_version(region: str) -> str | None:
+    """现有事实库的解析器版本；没有库或无法读取时返回 None。"""
+    path = default_db_path(region)
+    if not path.exists():
+        return None
+    try:
+        store = FactStore(path)
+    except Exception:
+        return None
+    try:
+        return store.snapshot().get("parser_version")
+    except Exception:
+        return None
+    finally:
+        store.close()
+
+
+def _trigger_types() -> list[str]:
+    schema = json.loads((KNOWLEDGE_DIR / "effect_schema.json").read_text(encoding="utf-8"))
+    return schema.get("triggerBuffTypes", [])
+
+
+def _build_quests(region: str, fetch: bool, force: bool):
+    """返回 (关卡导入结果或 None, 本次新拉取的阶段数)。"""
+    wars = load_wars(region, RAW_DIR)
+    if not wars:
+        print("快照中没有 nice_war.json，跳过关卡数据（使用 --fetch 下载）")
+        return None, 0
+    config = json.loads((CONFIG_DIR / "quest_sync.json").read_text(encoding="utf-8"))
+    pairs = select_detail_phases(wars, config)
+    fetched = 0
+    if fetch:
+        fetched, failed = fetch_quest_phases(
+            pairs, region, RAW_DIR, force=force, workers=int(config.get("requestWorkers", 4))
+        )
+        print(f"关卡阶段明细：范围 {len(pairs)}，本次拉取 {fetched}，失败 {len(failed)}")
+    return ingest_quests(wars, load_quest_phases(pairs, region, RAW_DIR), pairs), fetched
+
+
+def build_region(region: str, fetch: bool, force: bool, refresh_triggers: bool = False) -> dict | None:
+    """检测变化、拉取并构建一个区服的事实库。返回构建统计；数据无变化而跳过构建时返回 None。"""
+    trigger_types = _trigger_types()
+    if fetch:
+        meta, changed = fetch_snapshot(region, RAW_DIR, force=force, trigger_types=trigger_types)
+        print(f"快照 {region} hash={meta.info_hash} dataVer={meta.data_ver} {'已更新' if changed else '无变化'}")
+    mooncell_changed, mooncell_error = False, None
+    if fetch:
+        try:
+            mooncell_changed = any(fetch_mooncell_names(RAW_DIR, force=force).values())
+        except Exception as exc:  # Mooncell 不可用不阻塞构建，沿用缓存并在统计中上报
+            mooncell_error = f"{type(exc).__name__}: {exc}"
+            print(f"Mooncell 同步失败，沿用缓存: {mooncell_error}")
+    quests, new_phases = _build_quests(region, fetch, force)
+    unchanged = fetch and not changed and not new_phases and not mooncell_changed
+    if unchanged and built_parser_version(region) == PARSER_VERSION and not force:
+        print("数据未变化，跳过构建")
+        return None
+    snap = load_snapshot(region, RAW_DIR)
+    if refresh_triggers or not (RAW_DIR / region / TRIGGER_FILE).exists():
+        # 手工放置的快照缺少子技能文件时补拉（含礼装与多层触发）
+        print("补拉条件触发子技能...")
+        found, missing = fetch_trigger_skills_recursive([*snap.servants, *snap.equips], trigger_types, region)
+        write_trigger_file(RAW_DIR / region, found, missing)
+        snap = load_snapshot(region, RAW_DIR)
+    mappings = json.loads((KNOWLEDGE_DIR / "mappings.json").read_text(encoding="utf-8"))
+    catalog = EffectCatalog.load_default(snap.buff_actions)
+    mooncell = load_mooncell_names(RAW_DIR)
+    data = ingest_servants(
+        snap.servants,
+        cn_name_map(mappings),
+        trigger_skills=snap.trigger_skills,
+        trigger_types=trigger_types,
+        cn_names_by_id=snap.cn_names_by_id,
+        mooncell=mooncell,
+    )
+    ingest_equips(
+        snap.equips,
+        cn_names_by_id=snap.cn_names_by_id,
+        trigger_skills=snap.trigger_skills,
+        trigger_types=trigger_types,
+        result=data,
+        mooncell=mooncell,
+    )
+    meta = snap.meta
+    del snap  # 原始 JSON 占用大部分内存，导入完成后尽早释放（线上机器内存有限）
+    gc.collect()
+    stats = build_store(default_db_path(region), data, catalog, meta, quests)
+    stats["mooncell_revisions"] = mooncell.revisions
+    if mooncell_error:
+        stats["mooncell_error"] = mooncell_error
+    return stats

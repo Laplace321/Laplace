@@ -96,6 +96,16 @@ python3 server/sync_chaldea.py
 python3 -m server.data_loader
 ```
 
+**v0.6 新数据层（重构中，尚未接入对话链路）**：
+
+```bash
+python -m server.gamedata build --fetch          # 检测 Atlas / Mooncell 变化并构建日服事实库
+python -m server.gamedata build --region CN --fetch
+python -m server.gamedata sync --no-alert        # 定时同步入口（锁 + 诊断 + 状态文件 + 告警）
+```
+
+服务器定时同步部署见 [`deploy/gamedata-sync/README.md`](deploy/gamedata-sync/README.md)；中文名与社区昵称部分来自 [Mooncell](https://fgo.wiki/)（CC BY-NC-SA 4.0）。
+
 **Chaldea 依赖说明**：
 - `chaldea-center/chaldea` **不是 runtime 强依赖**，仅在运行 `sync_chaldea.py` 更新领域知识时需要。
 - 普通运行只依赖已生成的 `server/knowledge/*.json` 与 `server/data/servants_db.json`。
