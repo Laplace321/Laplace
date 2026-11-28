@@ -96,6 +96,8 @@
 
 ### R5 · Agent 工具层
 
+- 分层与问题归属讨论：[ADR-035 讨论稿](architecture-discussions/ADR-035-v06-layered-architecture.html)（L0–L7 分层、千子村正问题逐条归层、`get_entity` 范围与 R5 顺序）。
+
 - 通用工具：`find_entities`、`get_entity`、`get_quest`、`compare_entities` 等，带 Pydantic 参数契约，替代 19 个按维度拆分的查询 Skill。
 - 路由与契约：分类器保留，参数提取改为工具调用；澄清机制复用。
 - 回答证据化：结论附技能版本、等级、原始值与来源；中文化在工具结果层完成（前端零技术术语）。
