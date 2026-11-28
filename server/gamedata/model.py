@@ -11,13 +11,16 @@ from typing import Literal
 
 from server.gamedata.targets import TargetSpec
 
-SourceKind = Literal["active", "np", "passive", "append"]
-SOURCE_KINDS: tuple[SourceKind, ...] = ("active", "np", "passive", "append")
+SourceKind = Literal["active", "np", "passive", "append", "equip"]
+SOURCE_KINDS: tuple[SourceKind, ...] = ("active", "np", "passive", "append", "equip")
+EntityKind = Literal["servant", "ce"]
+# 各实体类型的默认查询来源
+DEFAULT_SOURCES: dict[str, tuple[SourceKind, ...]] = {"servant": ("active", "np", "passive"), "ce": ("equip",)}
 
 
 @dataclass(frozen=True)
 class Entity:
-    """从者（后续扩展礼装、敌人）。"""
+    """从者或概念礼装。subtype：从者为 Atlas type（normal/heroine），礼装为 flag（normal/svtEquipFriendShip 等）。"""
 
     id: int
     collection_no: int
@@ -26,6 +29,7 @@ class Entity:
     class_name: str
     rarity: int
     kind: str = "servant"
+    subtype: str = ""
 
 
 @dataclass(frozen=True)
@@ -33,6 +37,7 @@ class SkillVariant:
     """技能 / 宝具的一个版本（强化前后各一条，独立 ID）。
 
     priority 越大越新；cond_* 描述解锁条件（强化关卡、等级、灵基）。
+    礼装的 cond_limit_count=4 表示满破版本，0 表示未满破。
     """
 
     entity_id: int
@@ -68,6 +73,7 @@ class TriggerRef:
     buff_type: str
     skill_id: int
     sub_position: int
+    depth: int = 1
 
 
 @dataclass(frozen=True)

@@ -51,8 +51,17 @@ def select_detail_phases(wars: Iterable[dict], config: dict) -> list[tuple[int, 
             or any(part in war_name for part in name_parts)
         )
         if hit:
-            selected.extend((quest["id"], phase) for phase in quest.get("phasesWithEnemies", []))
+            selected.extend((quest["id"], phase) for phase in battle_phases(quest))
     return sorted(set(selected))
+
+
+def battle_phases(quest: dict) -> list[int]:
+    """有战斗的阶段。国服导出缺 phasesWithEnemies 时，用 phases 减去 phasesNoBattle 推算。"""
+    with_enemies = quest.get("phasesWithEnemies") or []
+    if with_enemies:
+        return list(with_enemies)
+    no_battle = set(quest.get("phasesNoBattle") or [])
+    return [p for p in quest.get("phases") or [] if p not in no_battle]
 
 
 def _quest(war: dict, quest: dict) -> Quest:
@@ -66,7 +75,7 @@ def _quest(war: dict, quest: dict) -> Quest:
         spot_name=quest.get("spotName", ""),
         recommend_lv=str(quest.get("recommendLv", "")),
         phases=tuple(quest.get("phases", [])),
-        phases_with_enemies=tuple(quest.get("phasesWithEnemies", [])),
+        phases_with_enemies=tuple(battle_phases(quest)),
         opened_at=int(quest.get("openedAt", 0)),
         closed_at=int(quest.get("closedAt", 0)),
     )

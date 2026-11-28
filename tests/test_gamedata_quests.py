@@ -191,6 +191,14 @@ def test_select_detail_phases_by_war_name_and_type():
     assert select_detail_phases(WARS, {"questIds": [1000001]}) == [(1000001, 1)]
 
 
+def test_battle_phases_fallback_for_cn_export():
+    cn_quest = {"id": 1, "phases": [1, 2, 3], "phasesNoBattle": [2], "phasesWithEnemies": []}
+    wars = [
+        {"id": 1, "name": "冠位戴冠战\n剑士", "originalName": "冠位戴冠战\n剑士", "spots": [{"quests": [cn_quest]}]}
+    ]
+    assert select_detail_phases(wars, {"warNameContains": ["冠位戴冠战"]}) == [(1, 1), (1, 3)]
+
+
 def test_quest_metadata_imported_once_and_searchable(store):
     assert store.stats["quests"] == 4
     assert [q.id for q in find_quests(store, name_contains="冠位")] == [94145400, 94145410]
@@ -230,6 +238,22 @@ def test_missing_phase_reported_and_query_refuses(store):
         get_quest_phase(store, 93000001, 2)
     with pytest.raises(QueryError, match="没有关卡"):
         get_quest_phase(store, 1, 1)
+
+
+def test_stage_without_enemies_is_reported_as_missing_data(tmp_path):
+    # 国服 Atlas 导出：有关卡结构与编队限制，但敌人列表为空
+    wars = [{"id": 1, "name": "冠位戴冠战", "spots": [{"quests": [{"id": 5, "name": "国服", "phases": [1]}]}]}]
+    details = {(5, 1): {"individuality": [], "restrictions": [], "stages": [{"wave": 1, "enemies": []}]}}
+    catalog = EffectCatalog.build({"effects": []}, [], ValueUnits({}, {}, {}, {}))
+    path = tmp_path / "cn.sqlite"
+    meta = SnapshotMeta("CN", "test", "h", 1, "now", {})
+    build_store(path, IngestResult(), catalog, meta, ingest_quests(wars, details, [(5, 1)]))
+    st = FactStore(path)
+    try:
+        with pytest.raises(QueryError, match="未提供敌人明细"):
+            get_quest_phase(st, 5, 1)
+    finally:
+        st.close()
 
 
 class _Resp:

@@ -95,6 +95,48 @@ def _child_rows(parent_rows: list[list[dict]], child_id: int, child_func: dict) 
     return rows
 
 
+MAX_TRIGGER_DEPTH = 3
+
+
+def _expand_triggers(
+    parent: FuncFact,
+    raw_rows: list[list[dict]],
+    trigger_skills: dict[int, dict],
+    trigger_types: frozenset[str],
+    missing_triggers: set[int],
+    depth: int,
+    path: int,
+) -> Iterator[FuncFact]:
+    """条件触发：Buff 的 Value 指向子技能，逐层展开子技能函数为独立事实（最多 MAX_TRIGGER_DEPTH 层）。
+
+    sub_position 用十进制路径编码各层位置（第 1 层 p1；第 2 层 (p1+1)*1000+p2 ...），保证唯一。
+    """
+    if depth > MAX_TRIGGER_DEPTH or parent.buff is None or parent.buff.type not in trigger_types or not raw_rows:
+        return
+    child_ids = {sv.get("Value") for row in raw_rows for sv in row if isinstance(sv, dict) and sv.get("Value")}
+    for child_id in sorted(child_ids):
+        child = trigger_skills.get(int(child_id))
+        if child is None:
+            missing_triggers.add(int(child_id))
+            continue
+        for sub_pos, child_func in enumerate(child.get("functions", [])):
+            child_rows = _child_rows(raw_rows, child_id, child_func)
+            code = sub_pos if depth == 1 else (path + 1) * 1000 + sub_pos
+            fact = _make_fact(
+                parent.entity_id,
+                parent.source,
+                parent.owner_id,
+                parent.position,
+                child_func,
+                child_rows,
+                TriggerRef(buff_type=parent.buff.type, skill_id=int(child_id), sub_position=code, depth=depth),
+            )
+            yield fact
+            yield from _expand_triggers(
+                fact, child_rows, trigger_skills, trigger_types, missing_triggers, depth + 1, code
+            )
+
+
 def _func_facts(
     entity_id: int,
     source: SourceKind,
@@ -111,25 +153,7 @@ def _func_facts(
             raw_rows = [func.get("svals")] if func.get("svals") else []
         fact = _make_fact(entity_id, source, owner_id, position, func, raw_rows)
         yield fact
-        # 条件触发：Buff 的 Value 指向子技能，展开子技能的函数为独立事实（只展开一层）
-        if fact.buff is None or fact.buff.type not in trigger_types or not raw_rows:
-            continue
-        child_ids = {sv.get("Value") for row in raw_rows for sv in row if isinstance(sv, dict) and sv.get("Value")}
-        for child_id in sorted(child_ids):
-            child = trigger_skills.get(int(child_id))
-            if child is None:
-                missing_triggers.add(int(child_id))
-                continue
-            for sub_pos, child_func in enumerate(child.get("functions", [])):
-                yield _make_fact(
-                    entity_id,
-                    source,
-                    owner_id,
-                    position,
-                    child_func,
-                    _child_rows(raw_rows, child_id, child_func),
-                    TriggerRef(buff_type=fact.buff.type, skill_id=int(child_id), sub_position=sub_pos),
-                )
+        yield from _expand_triggers(fact, raw_rows, trigger_skills, trigger_types, missing_triggers, 1, 0)
 
 
 def _variant(entity_id: int, source: SourceKind, skill: dict, num: int | None = None) -> SkillVariant:
@@ -148,22 +172,54 @@ def _variant(entity_id: int, source: SourceKind, skill: dict, num: int | None = 
     )
 
 
+def _ingest_skills(
+    result: IngestResult,
+    entity_id: int,
+    groups: list[tuple[SourceKind, list[tuple[dict, int | None]]]],
+    trigger_skills: dict[int, dict],
+    trigger_set: frozenset[str],
+) -> None:
+    seen: set[tuple[str, int]] = set()
+    for source, skills in groups:
+        for skill, num in skills:
+            # 同一技能 ID 在一个来源里重复出现时只保留一次（主键唯一）
+            if (source, int(skill["id"])) in seen:
+                continue
+            seen.add((source, int(skill["id"])))
+            result.variants.append(_variant(entity_id, source, skill, num))
+            result.facts.extend(
+                _func_facts(
+                    entity_id,
+                    source,
+                    int(skill["id"]),
+                    skill.get("functions", []),
+                    trigger_skills,
+                    trigger_set,
+                    result.missing_trigger_skills,
+                )
+            )
+
+
 def ingest_servants(
     raw_servants: Iterable[dict],
     cn_names: dict[str, str] | None = None,
     *,
     trigger_skills: dict[int, dict] | None = None,
     trigger_types: Iterable[str] = (),
+    cn_names_by_id: dict[int, str] | None = None,
+    result: IngestResult | None = None,
 ) -> IngestResult:
     """把 Atlas nice_servant 导出转换为实体、技能版本与函数事实。
 
     trigger_skills: 条件触发子技能原始数据（id → nice skill）；trigger_types: 触发类 BuffType 集合。
     引用了但快照中缺失的子技能记入 missing_trigger_skills，不静默丢弃。
+    中文名优先取国服官方名（cn_names_by_id，按游戏 ID），其次按日文原名查 mappings。
     """
     cn_names = cn_names or {}
+    cn_by_id = cn_names_by_id or {}
     trigger_skills = trigger_skills or {}
     trigger_set = frozenset(trigger_types)
-    result = IngestResult()
+    result = result if result is not None else IngestResult()
     for svt in raw_servants:
         if svt.get("type") not in PLAYABLE_SERVANT_TYPES or not svt.get("collectionNo"):
             continue
@@ -173,9 +229,11 @@ def ingest_servants(
                 id=entity_id,
                 collection_no=int(svt["collectionNo"]),
                 name=svt.get("name", ""),
-                name_cn=cn_names.get(svt.get("originalName", "")),
+                name_cn=cn_by_id.get(entity_id) or cn_names.get(svt.get("originalName", "")),
                 class_name=svt.get("className", ""),
                 rarity=int(svt.get("rarity", 0)),
+                kind="servant",
+                subtype=svt.get("type", ""),
             )
         )
         groups: list[tuple[SourceKind, list[tuple[dict, int | None]]]] = [
@@ -184,25 +242,42 @@ def ingest_servants(
             ("passive", [(s, None) for s in svt.get("classPassive", [])]),
             ("append", [(a["skill"], a.get("num")) for a in svt.get("appendPassive", []) if a.get("skill")]),
         ]
-        seen: set[tuple[str, int]] = set()
-        for source, skills in groups:
-            for skill, num in skills:
-                # 同一技能 ID 在一个来源里重复出现时只保留一次（主键唯一）
-                if (source, int(skill["id"])) in seen:
-                    continue
-                seen.add((source, int(skill["id"])))
-                result.variants.append(_variant(entity_id, source, skill, num))
-                result.facts.extend(
-                    _func_facts(
-                        entity_id,
-                        source,
-                        int(skill["id"]),
-                        skill.get("functions", []),
-                        trigger_skills,
-                        trigger_set,
-                        result.missing_trigger_skills,
-                    )
-                )
+        _ingest_skills(result, entity_id, groups, trigger_skills, trigger_set)
+    return result
+
+
+def ingest_equips(
+    raw_equips: Iterable[dict],
+    *,
+    cn_names_by_id: dict[int, str] | None = None,
+    trigger_skills: dict[int, dict] | None = None,
+    trigger_types: Iterable[str] = (),
+    result: IngestResult | None = None,
+) -> IngestResult:
+    """把 Atlas nice_equip 导出转换为礼装实体与技能版本（满破 / 未满破为独立版本，来源 equip）。"""
+    cn_by_id = cn_names_by_id or {}
+    result = result if result is not None else IngestResult()
+    trigger_set = frozenset(trigger_types)
+    for ce in raw_equips:
+        if ce.get("type") != "servantEquip" or not ce.get("collectionNo"):
+            continue
+        entity_id = int(ce["id"])
+        result.entities.append(
+            Entity(
+                id=entity_id,
+                collection_no=int(ce["collectionNo"]),
+                name=ce.get("name", ""),
+                name_cn=cn_by_id.get(entity_id),
+                class_name="",
+                rarity=int(ce.get("rarity", 0)),
+                kind="ce",
+                subtype=ce.get("flag", ""),
+            )
+        )
+        groups: list[tuple[SourceKind, list[tuple[dict, int | None]]]] = [
+            ("equip", [(s, None) for s in ce.get("skills", [])])
+        ]
+        _ingest_skills(result, entity_id, groups, trigger_skills or {}, trigger_set)
     return result
 
 

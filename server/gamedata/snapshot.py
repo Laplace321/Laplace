@@ -11,7 +11,7 @@ import json
 import shutil
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -25,6 +25,9 @@ SERVANT_FILE = {"JP": "nice_servant_lang_en.json", "CN": "nice_servant.json"}
 BUFF_ACTION_FILE = "NiceBuffList.ActionList.json"
 TRIGGER_FILE = "trigger_skills.json"
 WAR_FILE = "nice_war.json"
+EQUIP_FILE = {"JP": "nice_equip_lang_en.json", "CN": "nice_equip.json"}
+# 国服官方中文名（小文件），供日服快照补 name_cn；保存为 cn_<原文件名>
+CN_NAME_FILES = ("basic_servant.json", "basic_equip.json")
 MANIFEST = "manifest.json"
 
 
@@ -53,24 +56,57 @@ class Snapshot:
     buff_actions: dict
     trigger_skills: dict[int, dict]
     missing_trigger_skills: list[int]
+    equips: list[dict] = field(default_factory=list)
+    cn_names_by_id: dict[int, str] = field(default_factory=dict)
 
 
-def collect_trigger_skill_ids(servants: Iterable[dict], trigger_types: Iterable[str]) -> set[int]:
-    """收集条件触发 Buff（Value 指向子技能）引用的全部子技能 ID。"""
+def _trigger_ids_in_functions(functions: Iterable[dict], trigger_set: frozenset[str]) -> set[int]:
+    ids: set[int] = set()
+    for func in functions:
+        buffs = func.get("buffs") or []
+        if not buffs or buffs[0].get("type") not in trigger_set:
+            continue
+        for key in ("svals", "svals2", "svals3", "svals4", "svals5"):
+            for sval in func.get(key) or []:
+                if isinstance(sval, dict) and sval.get("Value"):
+                    ids.add(int(sval["Value"]))
+    return ids
+
+
+def collect_trigger_skill_ids(entities: Iterable[dict], trigger_types: Iterable[str]) -> set[int]:
+    """收集从者 / 礼装中条件触发 Buff（Value 指向子技能）引用的第一层子技能 ID。"""
     trigger_set = frozenset(trigger_types)
     ids: set[int] = set()
-    for svt in servants:
+    for entity in entities:
         for group in ("skills", "noblePhantasms", "classPassive"):
-            for skill in svt.get(group, []):
-                for func in skill.get("functions", []):
-                    buffs = func.get("buffs") or []
-                    if not buffs or buffs[0].get("type") not in trigger_set:
-                        continue
-                    for key in ("svals", "svals2", "svals3", "svals4", "svals5"):
-                        for sval in func.get(key) or []:
-                            if isinstance(sval, dict) and sval.get("Value"):
-                                ids.add(int(sval["Value"]))
+            for skill in entity.get(group, []):
+                ids |= _trigger_ids_in_functions(skill.get("functions", []), trigger_set)
     return ids
+
+
+def fetch_trigger_skills_recursive(
+    entities: Iterable[dict],
+    trigger_types: Iterable[str],
+    region: str,
+    session: requests.Session | None = None,
+    max_depth: int = 3,
+) -> tuple[dict[int, dict], list[int]]:
+    """逐层拉取条件触发子技能：子技能里的触发 Buff 继续展开，最多 max_depth 层。"""
+    trigger_set = frozenset(trigger_types)
+    found: dict[int, dict] = {}
+    missing: set[int] = set()
+    frontier = collect_trigger_skill_ids(entities, trigger_set)
+    for _ in range(max_depth):
+        todo = frontier - set(found) - missing
+        if not todo:
+            break
+        got, lost = fetch_trigger_skills(todo, region, session)
+        found.update(got)
+        missing.update(lost)
+        frontier = set()
+        for skill in got.values():
+            frontier |= _trigger_ids_in_functions(skill.get("functions", []), trigger_set)
+    return found, sorted(missing)
 
 
 def fetch_trigger_skills(
@@ -132,7 +168,11 @@ def fetch_snapshot(
     info = info_resp.json()
     current = read_manifest(region, root)
     if current and current.info_hash == info.get("hash") and not force:
-        if all((root / region / name).exists() for name in current.files):
+        required = [SERVANT_FILE[region], EQUIP_FILE[region], BUFF_ACTION_FILE, WAR_FILE, TRIGGER_FILE]
+        if region != "CN":
+            required += [f"cn_{name}" for name in CN_NAME_FILES]
+        # 代码新增了快照文件类型时，即使哈希未变也重新下载
+        if all((root / region / name).exists() for name in [*current.files, *required]):
             return current, False
 
     staging = root / f".{region}.staging"
@@ -141,9 +181,14 @@ def fetch_snapshot(
     try:
         (staging / "info.json").write_text(json.dumps(info), encoding="utf-8")
         files = {"info.json": _sha256(staging / "info.json")}
-        for name in (SERVANT_FILE[region], BUFF_ACTION_FILE, WAR_FILE):
-            target = staging / name
-            with http.get(f"{ATLAS_EXPORT}/{region}/{name}", timeout=timeout, stream=True) as resp:
+        downloads = [
+            (region, name, name) for name in (SERVANT_FILE[region], EQUIP_FILE[region], BUFF_ACTION_FILE, WAR_FILE)
+        ]
+        if region != "CN":
+            downloads += [("CN", name, f"cn_{name}") for name in CN_NAME_FILES]
+        for src_region, name, local in downloads:
+            target = staging / local
+            with http.get(f"{ATLAS_EXPORT}/{src_region}/{name}", timeout=timeout, stream=True) as resp:
                 resp.raise_for_status()
                 with open(target, "wb") as f:
                     for chunk in resp.iter_content(1 << 20):
@@ -151,9 +196,10 @@ def fetch_snapshot(
             parsed = json.loads(target.read_text(encoding="utf-8"))
             if not parsed:
                 raise ValueError(f"{name} 为空，放弃本次快照")
-            files[name] = _sha256(target)
+            files[local] = _sha256(target)
         servants = json.loads((staging / SERVANT_FILE[region]).read_text(encoding="utf-8"))
-        found, missing = fetch_trigger_skills(collect_trigger_skill_ids(servants, trigger_types), region, http)
+        equips = json.loads((staging / EQUIP_FILE[region]).read_text(encoding="utf-8"))
+        found, missing = fetch_trigger_skills_recursive([*servants, *equips], trigger_types, region, http)
         files[TRIGGER_FILE] = _sha256(write_trigger_file(staging, found, missing))
         meta = SnapshotMeta(
             region=region,
@@ -262,10 +308,23 @@ def load_snapshot(region: str = "JP", root: Path = RAW_DIR) -> Snapshot:
     buff_actions = json.loads((folder / BUFF_ACTION_FILE).read_text(encoding="utf-8"))
     trigger_path = folder / TRIGGER_FILE
     trigger = json.loads(trigger_path.read_text(encoding="utf-8")) if trigger_path.exists() else {}
+    equip_path = folder / EQUIP_FILE[region]
+    equips = json.loads(equip_path.read_text(encoding="utf-8")) if equip_path.exists() else []
+    cn_names: dict[int, str] = {}
+    for name in CN_NAME_FILES:
+        path = folder / f"cn_{name}"
+        if path.exists():
+            cn_names.update(
+                {int(x["id"]): x["name"] for x in json.loads(path.read_text(encoding="utf-8")) if x.get("name")}
+            )
+    if region == "CN":
+        cn_names.update({int(x["id"]): x["name"] for x in [*servants, *equips] if x.get("name")})
     return Snapshot(
         meta=meta,
         servants=servants,
         buff_actions=buff_actions,
         trigger_skills={int(k): v for k, v in trigger.get("skills", {}).items()},
         missing_trigger_skills=list(trigger.get("missing", [])),
+        equips=equips,
+        cn_names_by_id=cn_names,
     )

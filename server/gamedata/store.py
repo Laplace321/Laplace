@@ -40,7 +40,7 @@ CREATE TABLE snapshot (
 );
 CREATE TABLE entity (
     id INTEGER PRIMARY KEY, collection_no INTEGER, name TEXT, name_cn TEXT,
-    class_name TEXT, rarity INTEGER, kind TEXT
+    class_name TEXT, rarity INTEGER, kind TEXT, subtype TEXT
 );
 CREATE TABLE skill_variant (
     entity_id INTEGER, source TEXT, id INTEGER, num INTEGER, priority INTEGER,
@@ -51,6 +51,7 @@ CREATE TABLE skill_variant (
 CREATE TABLE func_fact (
     fact_id INTEGER PRIMARY KEY, entity_id INTEGER, source TEXT, owner_id INTEGER,
     position INTEGER, trigger_buff_type TEXT, trigger_skill_id INTEGER, sub_position INTEGER,
+    trigger_depth INTEGER,
     func_id INTEGER, func_type TEXT, target_type TEXT, team TEXT,
     player_visible INTEGER, buff_id INTEGER, buff_type TEXT, buff_ck_self TEXT,
     buff_ck_op TEXT, buff_vals TEXT, functvals TEXT, trait_vals TEXT, value_matrix TEXT, svals_raw TEXT,
@@ -173,8 +174,11 @@ def build_store(
     try:
         conn.executescript(_SCHEMA)
         conn.executemany(
-            "INSERT INTO entity VALUES (?,?,?,?,?,?,?)",
-            [(e.id, e.collection_no, e.name, e.name_cn, e.class_name, e.rarity, e.kind) for e in data.entities],
+            "INSERT INTO entity VALUES (?,?,?,?,?,?,?,?)",
+            [
+                (e.id, e.collection_no, e.name, e.name_cn, e.class_name, e.rarity, e.kind, e.subtype)
+                for e in data.entities
+            ],
         )
         conn.executemany(
             "INSERT INTO skill_variant VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -186,7 +190,7 @@ def build_store(
                 unknown_targets[f.target.raw] += 1
             b = f.buff
             conn.execute(
-                "INSERT INTO func_fact VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO func_fact VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     fact_id,
                     f.entity_id,
@@ -196,6 +200,7 @@ def build_store(
                     f.trigger.buff_type if f.trigger else None,
                     f.trigger.skill_id if f.trigger else None,
                     f.trigger.sub_position if f.trigger else -1,
+                    f.trigger.depth if f.trigger else 0,
                     f.func_id,
                     f.func_type,
                     f.target.raw,
@@ -220,6 +225,10 @@ def build_store(
         tagged = len(tag_rows)
         stats = {
             "entities": len(data.entities),
+            "servants": sum(1 for e in data.entities if e.kind == "servant"),
+            "craft_essences": sum(1 for e in data.entities if e.kind == "ce"),
+            "nested_triggered_facts": sum(1 for f in data.facts if f.trigger and f.trigger.depth > 1),
+            "missing_cn_names": sum(1 for e in data.entities if not e.name_cn),
             "variants": len(data.variants),
             "facts": len(data.facts),
             "effect_tags": tagged,
@@ -264,7 +273,14 @@ class FactStore:
         self._conn.row_factory = sqlite3.Row
         self.entities: dict[int, Entity] = {
             r["id"]: Entity(
-                r["id"], r["collection_no"], r["name"], r["name_cn"], r["class_name"], r["rarity"], r["kind"]
+                r["id"],
+                r["collection_no"],
+                r["name"],
+                r["name_cn"],
+                r["class_name"],
+                r["rarity"],
+                r["kind"],
+                r["subtype"],
             )
             for r in self._conn.execute("SELECT * FROM entity")
         }
@@ -426,7 +442,7 @@ def _row_to_fact(r: sqlite3.Row) -> FuncFact:
         trait_vals=tuple(json.loads(r["trait_vals"])),
         values=tuple(tuple(row) for row in json.loads(r["value_matrix"])),
         trigger=(
-            TriggerRef(r["trigger_buff_type"], r["trigger_skill_id"], r["sub_position"])
+            TriggerRef(r["trigger_buff_type"], r["trigger_skill_id"], r["sub_position"], r["trigger_depth"])
             if r["trigger_buff_type"]
             else None
         ),

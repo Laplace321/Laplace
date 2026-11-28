@@ -703,6 +703,7 @@ query.find_quests(名称, 类型, 战争) · query.get_quest_phase(关卡, 阶�
   <li><strong>效果目录</strong>：未知 validate 规则加载即报错；单位由 FuncType / BuffAction 百分比基数推导，不再在查询入口分别换算。</li>
   <li><strong>作用对象</strong>：逐个声明 FuncTargetType 语义（如 <code>ptOther</code> 不含自身），未知枚举进入构建诊断。</li>
   <li><strong>证据</strong>：每条命中附技能版本、函数位置、原始值、换算值、作用对象、触发时机。</li>
+  <li><strong>从者与礼装（R3）</strong>：礼装满破 / 未满破为独立版本；<code>limit_count</code> 过滤灵基 / 满破解锁条件；「自充 / 群充 / 他充 / 初始NP」查询预设（<code>config/effect_query_presets.json</code>）；中文名优先国服官方名；JP / CN 各一份事实库（Atlas 国服关卡无敌人明细，查询时明确提示）。</li>
   <li><strong>计算器（R6，ADR-034）</strong>：Python 独立实现，以 chaldea-laplace 测试数值作黄金样本对照，推荐结果附 chaldea-laplace 复核链接；不复制其 AGPL-3.0 源码。</li>
   <li><strong>关卡与敌人（R2）</strong>：多段血条按登场单位 <code>enemyScript.shift</code> 引用后续形态；未同步的阶段查询时明确返回「尚未同步」，不以空列表冒充无敌人。</li>
 </ul>
