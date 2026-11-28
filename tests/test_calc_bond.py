@@ -305,6 +305,9 @@ def test_import_endpoint_respects_flag_and_session(store, monkeypatch):
     assert client.post("/api/userdata/chaldea?session_id=s", content=_backup()).status_code == 404
 
     monkeypatch.setenv("LAPLACE_QUERY_PATH", "ir")
+    assert client.get("/api/userdata/chaldea/status").json()["enabled"] is False  # 支线默认关闭（ADR-038 修订）
+    assert client.post("/api/userdata/chaldea?session_id=s", content=_backup()).status_code == 404
+    monkeypatch.setenv("LAPLACE_USERDATA_IMPORT", "1")
     ctx = QueryContext({"CN": store}, _catalog())
     monkeypatch.setattr("server.gamedata.runtime.get_query_context", lambda: ctx)
     res = client.post("/api/userdata/chaldea?session_id=imp-1", content=_backup().encode("utf-8"))
@@ -335,6 +338,8 @@ async def test_query_node_uses_session_box(store, monkeypatch):
     async def planner(**_kwargs):
         return {"对象": "从者", "意图": "计数", "条件": {"属性": {"稀有度": 5}}, "_model": "m", "_usage": {}}
 
+    monkeypatch.setenv("LAPLACE_QUERY_PATH", "ir")
+    monkeypatch.setenv("LAPLACE_USERDATA_IMPORT", "1")
     box = Box(servants=frozenset({1}))
     session_box.put("sess-box", box)
     ctx = QueryContext({"CN": store}, _catalog())
@@ -346,3 +351,43 @@ async def test_query_node_uses_session_box(store, monkeypatch):
         await query_ir_node(PipelineState(user_message="x", trace_id="t", session_id="sess-box"))
     assert seen["box"] is box
     session_box.clear("sess-box")
+
+
+@pytest.mark.asyncio
+async def test_query_node_ignores_player_data_by_default(store, monkeypatch):
+    """v1 只给最优解，不使用玩家数据（ADR-038 修订）：即使会话里存在数据也不读取。"""
+    from unittest.mock import patch
+
+    from server.gamedata.ir_exec import Outcome, QueryContext
+    from server.graph.state import PipelineState
+    from server.nodes.query_ir import query_ir_node
+
+    monkeypatch.setenv("LAPLACE_QUERY_PATH", "ir")
+    monkeypatch.delenv("LAPLACE_USERDATA_IMPORT", raising=False)
+    seen = {}
+
+    def fake_run(ir, ctx, box=None):
+        seen["box"] = box
+        return Outcome("结果", {"总数": 0})
+
+    async def planner(**_kwargs):
+        return {"对象": "从者", "意图": "计数", "条件": {"属性": {"稀有度": 5}}, "_model": "m", "_usage": {}}
+
+    session_box.put("sess-off", Box(servants=frozenset({1})))
+    with (
+        patch("server.nodes.query_ir.get_query_context", return_value=QueryContext({"CN": store}, _catalog())),
+        patch("server.nodes.query_ir.chat_completion", side_effect=planner),
+        patch("server.nodes.query_ir.run", side_effect=fake_run),
+    ):
+        await query_ir_node(PipelineState(user_message="x", trace_id="t", session_id="sess-off"))
+    assert seen["box"] is None
+    session_box.clear("sess-off")
+
+
+def test_solver_reports_equivalent_substitutes(store):
+    result = solve_max_bond(store, 1000, budget=40, rules=RULES)
+    chosen = {m.entity_id for m in result.members if m.entity_id}
+    for svt, subs in result.substitutes.items():
+        assert svt in chosen and not set(subs) & chosen
+        cost = store.detail(svt).cost
+        assert all(store.detail(s).cost == cost for s in subs)  # 等价替换：同 COST

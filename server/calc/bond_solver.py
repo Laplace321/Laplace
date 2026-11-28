@@ -31,6 +31,7 @@ BACK_OWN = (3, 4, 5)
 SUPPORT_POSITION = 2
 NEG = -(10**12)
 PER_GROUP_KEEP = 5  # 同组最多可能选入的人数（自有位置数）
+SUBSTITUTE_SHOWN = 6  # 每个位置列出的等价替换从者数
 
 
 class SolverError(ValueError):
@@ -60,6 +61,7 @@ class SolveResult:
     budget: int
     notes: list[str] = field(default_factory=list)
     alternatives: list[tuple[int, list[BondMember]]] = field(default_factory=list)
+    substitutes: dict[int, list[int]] = field(default_factory=dict)  # 成员 → 可等价替换的从者（得分与 COST 相同）
 
 
 @dataclass(frozen=True)
@@ -220,9 +222,12 @@ def solve_max_bond(
 
     # 按「COST + 命中的特性条件」分组；必选从者各自成组
     groups: dict[tuple, list[int]] = defaultdict(list)
-    for svt, cost, traits in pool:
+    peers: dict[tuple, list[int]] = defaultdict(list)  # 同 COST、同加成命中的全部从者：互为等价替换（多个最优解）
+    for svt, cost, traits in sorted(pool, key=lambda p: store.entities[p[0]].collection_no):
         profile = tuple(_matches(t, traits) for t in targets_used)
         key = ("req", req_index[svt]) if svt in req_index else ("free", cost, profile)
+        if key[0] == "free":
+            peers[key].append(svt)
         if svt in req_index or len(groups[key]) < PER_GROUP_KEEP:
             groups[key].append(svt)
     group_info = []
@@ -365,6 +370,16 @@ def solve_max_bond(
         return sorted(members, key=lambda m: m.position), cost_used
 
     best_members, cost_used = materialize(best_plan)
+    chosen = {m.entity_id for m in best_members if m.entity_id}
+    substitutes: dict[int, list[int]] = {}
+    for gi, _a, _c in best_plan[3]:
+        key = group_info[gi][0]
+        if key[0] != "free":
+            continue
+        others = [svt for svt in peers[key] if svt not in chosen]
+        for svt in group_info[gi][1]:
+            if svt in chosen:
+                substitutes[svt] = others[:SUBSTITUTE_SHOWN]
     verified = team_bond(
         store, quest_bond, best_members, event_id=event_id, rules=rules, ce_label=lambda i: _ce_name(store, i)
     )
@@ -380,10 +395,9 @@ def solve_max_bond(
         alts.append((score, materialize(plan)[0]))
         if len(alts) >= alternatives:
             break
-    notes = [
-        "按全部从者与礼装可用计算" if box.servants is None else "按导入的持有数据计算",
-        "未计入冠位从者与第三礼装、从者活动被动、活动加成",
-    ]
+    notes = ["未计入冠位从者与第三礼装、从者活动被动、活动加成"]
+    if box.servants is not None:
+        notes.append("按导入的持有数据计算")
     return SolveResult(
         team=verified,
         members=best_members,
@@ -395,4 +409,5 @@ def solve_max_bond(
         budget=budget,
         notes=notes,
         alternatives=alts,
+        substitutes=substitutes,
     )

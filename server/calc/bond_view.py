@@ -44,7 +44,11 @@ def _member_rows(store: FactStore, naming: Naming, team: TeamBond, members: list
     rows = []
     for mb in sorted(team.members, key=lambda x: x.position):
         m = by_pos[mb.position]
-        row = {"位置": POSITION_NAMES[mb.position], "从者": entity_label(store.entities[mb.entity_id], naming)}
+        row = {
+            "位置": POSITION_NAMES[mb.position],
+            "从者": entity_label(store.entities[mb.entity_id], naming),
+            "_id": mb.entity_id,
+        }
         if m.ce_id:
             row["礼装"] = _ce_name(store, m.ce_id) + ("（满破）" if m.ce_limit_break else "（未满破）")
         steps = [f"基础 {mb.base}"]
@@ -81,8 +85,6 @@ def _base_notes(quest: Quest, box: Box | None) -> list[str]:
     if GRAND_HINT in (quest.war_name or "") or GRAND_HINT in quest.name:
         notes.append("冠位戴冠战关卡：暂未计入冠位从者与第三礼装的加成")
     notes.append("未计入从者活动被动与活动加成")
-    if box is None:
-        notes.append("未导入持有数据：按全部从者与礼装可用计算")
     return notes
 
 
@@ -121,7 +123,7 @@ def servant_bond_view(
     view: dict = {
         "关卡": _quest_block(quest, phase, base),
         "编队假设": "指定从者依次放在前排 1、2 与后排，前排 3 为助战（不带礼装）",
-        "成员": _member_rows(store, naming, team, members),
+        "成员": [{k: v for k, v in r.items() if k != "_id"} for r in _member_rows(store, naming, team, members)],
         "合计单场羁绊": sum(m.bond for m in team.members),
     }
     if teapot:
@@ -190,17 +192,19 @@ def max_bond_view(
             for total, members in result.alternatives
         ]
     view["说明"] = _base_notes(quest, box) + [
-        "每名成员的基础羁绊相同，合计最高的队伍往往是「低 COST 从者 + 多带羁绊礼装」；想练指定从者请说明「必须带谁」"
+        "每名成员的基础羁绊相同，合计最高的队伍往往是「低 COST 从者 + 多带羁绊礼装」；想练指定从者请说明「必须带谁」",
     ]
     if req:
         view["说明"].append("已按要求带上指定从者")
-    copies: dict[int, int] = {}
-    for m in result.members:
-        if m.ce_id and not m.support:
-            copies[m.ce_id] = copies.get(m.ce_id, 0) + 1
-    repeated = [f"「{_ce_name(store, ce)}」{n} 张" for ce, n in copies.items() if n > 1]
-    if repeated:
-        view["说明"].append("同一礼装需要持有多张：" + "、".join(repeated) + "（持有数据只记录是否持有，未记录张数）")
+    if result.substitutes:
+        for row in view["队伍"]:
+            svt = row.pop("_id", None)
+            subs = result.substitutes.get(svt) if svt else None
+            if subs:
+                row["可替换为"] = "、".join(_short(store, BondMember(0, s)) for s in subs)
+        view["说明"].append("「可替换为」中的从者 COST 与加成命中情况相同，换上后合计不变——同分的最优队伍不止一套")
+    for row in view["队伍"]:
+        row.pop("_id", None)
     return view
 
 

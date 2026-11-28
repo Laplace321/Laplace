@@ -17,7 +17,7 @@ import json
 
 from server.gamedata.ir import class_vocabulary, effect_vocabulary, field_guide, query_json_schema
 from server.gamedata.ir_exec import Outcome, QueryContext, run
-from server.gamedata.runtime import get_query_context
+from server.gamedata.runtime import get_query_context, userdata_import_enabled
 from server.graph.decorators import with_trace
 from server.graph.state import PipelineState
 from server.llm import chat_completion
@@ -112,7 +112,8 @@ async def _plan(
         state.trace_total_tokens += usage.get("total_tokens", 0)
         ir = response
         state.extras["ir_attempts"] = attempt + 1
-        outcome = await asyncio.to_thread(run, ir, ctx, session_box.get(state.session_id))
+        box = session_box.get(state.session_id) if userdata_import_enabled() else None  # 支线功能，默认不用玩家数据
+        outcome = await asyncio.to_thread(run, ir, ctx, box)
         await log_trace_event(
             state.trace_id,
             Phase.QUERY_IR_PLAN,
