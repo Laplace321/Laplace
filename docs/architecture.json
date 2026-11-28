@@ -8,7 +8,7 @@
       {"id": "R1", "name": "原生数据模型与效果目录（从者）", "status": "done"},
       {"id": "R2", "name": "关卡与敌人数据", "status": "done"},
       {"id": "R3", "name": "从者与礼装数据补全", "status": "done"},
-      {"id": "R4", "name": "自动同步与运维", "status": "done", "note": "服务器安装待授权"},
+      {"id": "R4", "name": "自动同步与运维", "status": "done", "note": "2026-11-28 已在服务器运行（cron 每 6 小时）"},
       {"id": "R5", "name": "Agent 工具层", "status": "next"},
       {"id": "R6", "name": "计算器与智能推荐", "status": "todo"},
       {"id": "R7", "name": "评测体系", "status": "todo"},
