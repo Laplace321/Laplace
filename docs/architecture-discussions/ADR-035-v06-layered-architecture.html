@@ -68,7 +68,7 @@
 <main>
 
 <h1>Laplace v0.6 分层架构与问题归属</h1>
-<p class="meta">ADR-035 讨论稿 · 2026-11-28 · 讨论中 · 关联：ADR-033（原生数据模型）、ADR-034（计算器路线）、REFACTOR_PLAN R5</p>
+<p class="meta">ADR-035 讨论稿 · 2026-11-28 · <b>已决策</b>（见 docs/adr/ADR-035-v06-layered-architecture.md）· 关联：ADR-033（原生数据模型）、ADR-034（计算器路线）、REFACTOR_PLAN R5</p>
 
 <div class="card lead">
   <p><b>要回答的三个问题</b></p>
@@ -269,11 +269,12 @@
   <li><b>L6 接入</b>：分类后由大模型调用 L4 工具，替换旧查询 Skill，保留澄清与多轮机制。</li>
 </ol>
 
-<h2>五、待讨论</h2>
+<h2>五、决策（2026-11-28）</h2>
 <ul>
-  <li>是否把「问题在哪层产生就在哪层修，上层不打补丁」写入 AGENTS.md 作为工程标准。</li>
-  <li>本文的分层是否作为 v0.6 正式架构写进 <code>docs/architecture.html</code>（达成结论后按 AGENTS.md §13 / §16 同步）。</li>
-  <li><code>get_entity</code> 默认返回强化后、满级版本并注明条件，还是在练度不明时先追问。建议：默认满级 + 注明，问题明确涉及练度时再追问。</li>
+  <li>「问题在哪层产生就在哪层修，上层不打补丁」写入 AGENTS.md §17。</li>
+  <li>本分层作为 v0.6 正式架构，已写入 <code>docs/architecture.html</code> / <code>architecture.json</code>。</li>
+  <li><code>get_entity</code> 默认满级并写明条件；问题涉及练度时再追问。</li>
+  <li>新增阶段门禁：每阶段自上而下审计 + 缺陷导向测试（AGENTS.md §16 第 6–7 条），首轮审计见 <code>docs/audits/2026-11-28-v06-architecture-audit.md</code>。</li>
 </ul>
 
 <footer>Laplace 项目文档 · 讨论稿，结论确定后转为 ADR 并同步正式架构文档。数据核实基于 Atlas 日服 dataVer 2729。</footer>
