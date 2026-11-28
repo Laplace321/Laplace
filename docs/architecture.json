@@ -1,6 +1,11 @@
 {
   "version": "0.6.0-dev",
   "lastUpdated": "2026-11-28",
+  "layersV06": {
+    "decision": "ADR-035（正式架构）；分层修复纪律见 AGENTS.md §17",
+    "getEntityDefaults": "练度未说明时按技能 Lv.10、NP1/OC1、强化后、满破返回并写明条件",
+    "layers": [{"id": "L0", "name": "数据源", "scope": "Atlas JP/CN、Mooncell、Chaldea 源码"}, {"id": "L1", "name": "同步层", "scope": "变更检测、下载、校验、原子发布、回退、告警", "modules": ["server/gamedata/snapshot.py", "server/gamedata/mooncell.py", "server/gamedata/builder.py", "server/gamedata/sync.py"]}, {"id": "L2", "name": "事实层", "scope": "原生事实，保留原始整数与全部等级/版本", "modules": ["server/gamedata/ingest.py", "server/gamedata/quests.py", "server/gamedata/store.py"]}, {"id": "L3", "name": "语义层", "scope": "效果含义、单位、数值归属、命名、作用对象、查询预设", "modules": ["server/gamedata/catalog.py", "server/gamedata/targets.py", "server/config/effect_overrides.json", "server/config/effect_query_presets.json"]}, {"id": "L4", "name": "工具层", "scope": "通用工具按参数投影为全中文带依据结果；大模型、卡片、计算器唯一入口", "modules": ["server/gamedata/query.py"], "tools": ["find_entities", "find_quests", "get_quest_phase", "get_entity (R5)", "compare_entities (R5)"]}, {"id": "L5", "name": "计算层", "scope": "NP/伤害验算、配队候选（ADR-034）", "status": "R6"}, {"id": "L6", "name": "编排层", "scope": "分类、选工具、追问、多轮、预算、生成"}, {"id": "L7", "name": "展示层", "scope": "对话、SSE、卡片、复核链接"}, {"id": "cross", "name": "横切", "scope": "Trace、BI、告警、同步状态、审计 audit.py、评测"}]
+  },
   "refactor": {
     "status": "v0.6 整体重构进行中（一次上线），进度看板见 docs/REFACTOR_PLAN.md，决策见 ADR-033",
     "phases": [
@@ -9,7 +14,8 @@
       {"id": "R2", "name": "关卡与敌人数据", "status": "done"},
       {"id": "R3", "name": "从者与礼装数据补全", "status": "done"},
       {"id": "R4", "name": "自动同步与运维", "status": "done", "note": "2026-11-28 已在服务器运行（cron 每 6 小时）"},
-      {"id": "R5", "name": "Agent 工具层", "status": "next"},
+      {"id": "R4.5", "name": "架构审计与缺陷导向测试", "status": "done"},
+      {"id": "R5", "name": "Agent 工具层（范围按审计扩大）", "status": "next"},
       {"id": "R6", "name": "计算器与智能推荐", "status": "todo"},
       {"id": "R7", "name": "评测体系", "status": "todo"},
       {"id": "R8", "name": "切换上线", "status": "todo"}
@@ -681,6 +687,7 @@
     {"id": "ADR-029", "title": "Trace ContextVar Propagation + Phase Constants + with_trace", "summary": "v0.5.1 trace_id 走 ContextVar 协程级自动传播；Phase 常量化 + 11 节点全量接入 @with_trace 装饰器统一 input/output/error schema"},
     {"id": "ADR-030", "title": "BI Index Layer (JSONL + SQLite)", "summary": "v0.5.1 JSONL 是事实源 + SQLite (bi_index.sqlite) 是 final 事件派生索引；admin 后台聚合走 SQL group by；维度扩充至 pipeline/turn_type/skill_names/clarification_type/error_reason"},
     {"id": "ADR-033", "title": "Native Game Data Model & Effect Catalog", "summary": "v0.6 整体重构：数据对齐游戏原生结构，效果目录一处定义匹配规则/单位/中文名，通用查询附证据；旧 servants_db.json 与按效果拆分的查询 Skill 在 R8 下线"},
-    {"id": "ADR-034", "title": "Independent Calculator with chaldea-laplace as Oracle", "summary": "R6 计算器 Python 独立实现所需子集，不复制 chaldea-laplace（AGPL-3.0）源码；其测试场景与数值作黄金样本，推荐结果附 chaldea-laplace 分享链接供玩家复核"}
+    {"id": "ADR-034", "title": "Independent Calculator with chaldea-laplace as Oracle", "summary": "R6 计算器 Python 独立实现所需子集，不复制 chaldea-laplace（AGPL-3.0）源码；其测试场景与数值作黄金样本，推荐结果附 chaldea-laplace 分享链接供玩家复核"},
+    {"id": "ADR-035", "title": "v0.6 Layered Architecture & Fix-at-Origin", "summary": "L0–L7 正式分层；问题在哪层产生就在哪层修；get_entity 默认满级并写明条件；每阶段自上而下审计 + 缺陷导向测试，审计 gap 棘轮只降不升"}
   ]
 }

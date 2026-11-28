@@ -1,0 +1,14 @@
+{
+  "_comment": "棘轮基线：gap 类审计计数只允许下降（AGENTS.md §17）。修复后用 python -m server.gamedata audit --json 更新并在提交说明写明原因。",
+  "region": "JP",
+  "dataVer": 2729,
+  "gap": {
+    "D1": 1896,
+    "D5": 23,
+    "D6a": 176,
+    "D6b": 5958,
+    "D7": 9,
+    "D8": 12615,
+    "D11": 3
+  }
+}

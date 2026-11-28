@@ -212,7 +212,8 @@ li { margin-bottom: 0.3rem; }
 <ul>
   <li><a href="#overview">1. 系统概览</a></li>
   <li><a href="#tech-stack">2. 技术栈</a></li>
-  <li><a href="#layered-arch">3. 分层架构</a></li>
+  <li><a href="#v06-layers">3.0 v0.6 正式分层架构（ADR-035）</a></li>
+  <li><a href="#layered-arch">3. 分层架构（v0.5 线上现状）</a></li>
   <li><a href="#graph-engine">3.5 自研 DAG 图引擎与多轮对话（v0.5.0）</a></li>
   <li><a href="#request-flow">4. 核心请求处理流程</a></li>
   <li><a href="#skill-arch">5. Skill-Based Architecture</a></li>
@@ -275,7 +276,25 @@ li { margin-bottom: 0.3rem; }
 </div>
 
 <!-- 3. 分层架构 -->
-<h2 id="layered-arch">3. 分层架构</h2>
+<h2 id="v06-layers">3.0 v0.6 正式分层架构（ADR-035）</h2>
+<div class="card">
+<p>自下而上，上层只消费下层，不反向修改。<strong>问题在哪层产生就在哪层修</strong>（AGENTS.md §17）。v0.5 线上链路（下方第 3 节）作为现状保留至 R8。完整讨论见 <a href="architecture-discussions/ADR-035-v06-layered-architecture.html">ADR-035 讨论稿</a>，审计见 <a href="audits/2026-11-28-v06-architecture-audit.md">v0.6 架构审计</a>。</p>
+<table>
+<tr><th>层</th><th>职责</th><th>模块</th><th>状态</th></tr>
+<tr><td>L7 展示层</td><td>对话、SSE、卡片、复核链接</td><td><code>demo/</code></td><td>现有，待改读 L4</td></tr>
+<tr><td>L6 编排层</td><td>分类、选工具、追问、多轮、预算、生成（只依据工具结果）</td><td>StateGraph、分类器、Prompt</td><td>现有，R5 改造</td></tr>
+<tr><td>L5 计算层</td><td>NP / 伤害验算、配队候选（ADR-034）</td><td>—</td><td>R6</td></tr>
+<tr><td>L4 工具层</td><td>通用工具按参数投影为全中文、带依据结果；大模型、卡片、计算器唯一入口</td><td><code>query.py</code></td><td>3 个已有，<code>get_entity</code> 等 R5</td></tr>
+<tr><td>L3 语义层</td><td>效果含义、单位、数值归属、命名、作用对象、查询预设</td><td><code>catalog.py</code> <code>targets.py</code> <code>config/</code></td><td>主体完成，覆盖缺口见审计 D1/D2</td></tr>
+<tr><td>L2 事实层</td><td>原生事实，保留原始整数与全部等级 / 版本</td><td><code>ingest.py</code> <code>quests.py</code> <code>store.py</code></td><td>完成，详情字段待补（D7/D8）</td></tr>
+<tr><td>L1 同步层</td><td>变更检测、下载、校验、原子发布、回退、告警</td><td><code>snapshot.py</code> <code>mooncell.py</code> <code>builder.py</code> <code>sync.py</code></td><td>服务器运行中</td></tr>
+<tr><td>L0 数据源</td><td>Atlas（JP / CN）、Mooncell、Chaldea 源码</td><td>—</td><td>—</td></tr>
+<tr><td>横切</td><td>Trace、BI、告警、同步状态、审计（<code>python -m server.gamedata audit</code>）与评测</td><td><code>audit.py</code> 等</td><td>审计已上线</td></tr>
+</table>
+<p><code>get_entity</code> 默认按满级（技能 Lv.10、NP1 / OC1、强化后、满破）返回并写明条件；问题涉及练度时由 L6 追问或按玩家条件重算。</p>
+</div>
+
+<h2 id="layered-arch">3. 分层架构（v0.5 线上现状）</h2>
 <div class="layer-diagram">
   <div class="layer l-api">
     <strong>API 层</strong> — FastAPI 端点（JSON API + SSE Stream）、CORS、Rate Limiter、Admin 路由

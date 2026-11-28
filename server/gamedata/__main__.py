@@ -22,6 +22,9 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--fetch", action="store_true", help="先检测并下载 Atlas 新快照")
     b.add_argument("--force", action="store_true", help="忽略变更检测强制下载与构建")
     b.add_argument("--refresh-triggers", action="store_true", help="重新拉取条件触发子技能（不重下快照）")
+    a = sub.add_parser("audit", help="全量审计事实库（缺陷类别、根因层、数量与示例）")
+    a.add_argument("--region", default="JP", choices=["JP", "CN"])
+    a.add_argument("--json", action="store_true", help="输出 JSON")
     s = sub.add_parser("sync", help="定时同步：逐区服检测变化并构建，诊断异常并告警")
     s.add_argument("--region", action="append", choices=["JP", "CN"], help="可重复；默认 JP 与 CN")
     s.add_argument("--force", action="store_true", help="忽略变更检测强制下载与构建")
@@ -35,6 +38,22 @@ def main(argv: list[str] | None = None) -> int:
                 shown["missing_quest_phases"] = shown["missing_quest_phases"][:20] + ["..."]
             print(json.dumps(shown, ensure_ascii=False, indent=2))
         return 0
+    if args.cmd == "audit":
+        from server.gamedata.audit import findings_to_dict, load_trait_names, run_audit
+        from server.gamedata.builder import default_db_path
+        from server.gamedata.catalog import EffectCatalog
+        from server.gamedata.snapshot import BUFF_ACTION_FILE, RAW_DIR
+        from server.gamedata.store import FactStore
+
+        store = FactStore(default_db_path(args.region))
+        actions = json.loads((RAW_DIR / args.region / BUFF_ACTION_FILE).read_text(encoding="utf-8"))
+        findings = run_audit(store, EffectCatalog.load_default(actions), trait_names=load_trait_names())
+        if args.json:
+            print(json.dumps(findings_to_dict(findings), ensure_ascii=False, indent=2))
+        else:
+            for f in findings:
+                print(f"[{f.check}] {f.layer} {f.kind:6} {f.count:>6}  {f.title}")
+        return 1 if any(f.kind == "hard" and f.count for f in findings) else 0
     if args.cmd == "sync":
         status = run_sync(args.region or ["JP", "CN"], force=args.force, alert=not args.no_alert)
         print(json.dumps(status, ensure_ascii=False, indent=2))
