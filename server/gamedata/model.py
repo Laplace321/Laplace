@@ -1,0 +1,114 @@
+"""游戏原生事实模型。
+
+一条 FuncFact 对应 Atlas 原始数据中「某实体 · 某技能/宝具版本 · 第 N 个函数」，
+保留原始整数和全部等级轴，不做单位换算、不选等级、不合并对象——这些交给效果目录和查询层。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Literal
+
+from server.gamedata.targets import TargetSpec
+
+SourceKind = Literal["active", "np", "passive", "append"]
+SOURCE_KINDS: tuple[SourceKind, ...] = ("active", "np", "passive", "append")
+
+
+@dataclass(frozen=True)
+class Entity:
+    """从者（后续扩展礼装、敌人）。"""
+
+    id: int
+    collection_no: int
+    name: str
+    name_cn: str | None
+    class_name: str
+    rarity: int
+    kind: str = "servant"
+
+
+@dataclass(frozen=True)
+class SkillVariant:
+    """技能 / 宝具的一个版本（强化前后各一条，独立 ID）。
+
+    priority 越大越新；cond_* 描述解锁条件（强化关卡、等级、灵基）。
+    """
+
+    entity_id: int
+    source: SourceKind
+    id: int
+    num: int
+    priority: int
+    strength_status: int
+    cond_quest_id: int
+    cond_quest_phase: int
+    cond_lv: int
+    cond_limit_count: int
+    name: str
+
+
+@dataclass(frozen=True)
+class BuffRef:
+    id: int
+    type: str
+    ck_self: tuple[int, ...] = ()
+    ck_op: tuple[int, ...] = ()
+    vals: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class TriggerRef:
+    """条件触发：父函数的 Buff（如 commandattackAfterFunction）在满足时机时发动子技能。
+
+    buff_type 为触发时机；skill_id 为子技能；sub_position 为子技能内的函数位置。
+    子技能等级由父函数各等级的 Value2 决定，已在 values 中逐级展开。
+    """
+
+    buff_type: str
+    skill_id: int
+    sub_position: int
+
+
+@dataclass(frozen=True)
+class FuncFact:
+    """一个函数的原生事实。
+
+    values 是二维数值矩阵 values[row][col]：
+    - 技能：只有一行，列为技能等级 1..N
+    - 宝具：行为 OC 1..5（svals..svals5），列为宝具等级 1..5
+    元素为原始 sval 中的 Value，缺失为 None（与「0」区分）。
+    """
+
+    entity_id: int
+    source: SourceKind
+    owner_id: int
+    position: int
+    func_id: int
+    func_type: str
+    target: TargetSpec
+    team: str
+    player_visible: bool
+    buff: BuffRef | None
+    functvals: tuple[int, ...]
+    trait_vals: tuple[int, ...]
+    values: tuple[tuple[int | None, ...], ...]
+    trigger: TriggerRef | None = None
+    svals_raw: tuple[tuple[dict, ...], ...] = field(default=(), compare=False, repr=False)
+
+    def value_at(self, *, level: int = 10, np_level: int = 1, overcharge: int = 1) -> int | None:
+        """按等级取原始值。技能用 level；宝具用 np_level × overcharge。越界返回 None。"""
+        if not self.values:
+            return None
+        if self.source == "np":
+            row_idx, col_idx = overcharge - 1, np_level - 1
+        else:
+            row_idx, col = 0, self.values[0]
+            # 被动/附加技能通常只有 1 级，取最后一级（满级）
+            col_idx = min(level, len(col)) - 1
+        if not (0 <= row_idx < len(self.values)):
+            return None
+        row = self.values[row_idx]
+        if not (0 <= col_idx < len(row)):
+            return None
+        return row[col_idx]

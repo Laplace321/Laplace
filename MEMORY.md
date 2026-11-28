@@ -7,6 +7,7 @@
 
 ## 当前迭代计划 (Next Steps)
 
+0. **[进行中] 整体重构（ADR-033）**: 原生数据模型 + 效果目录原型已在 `feat/effect-catalog` 完成（`server/gamedata/`）。下一步：多形态从者版本、礼装/敌人/关卡入库、Agent 通用工具替换查询 Skill、定时同步调度。整体验收后一次上线，旧数据层下线。
 1. **Phase 5 全部完成**：P1（5/5）+ P2（4/4：LLM Retry、前端体验补齐、异步日志、工程自动化）。下一步进入 Phase 6。详见 `需求描述.md`。
 2. **多语言 UI 本地化支持 (I18n)**: 按照系统本地的语言（Locale）做显示。
 3. **更多查询维度的支持**: 增加指令卡性能、宝具 NP 回收等进阶硬核数值查询。
@@ -16,6 +17,7 @@
 - **macOS pip 外部管理**: 需使用 `python3 -m venv .venv` 创建虚拟环境
 - **昵称被 LLM 改写导致搜不到从者**: 双层防护已实施（Prompt 约束 + 归一化匹配）
 - **[已修复] 技能强化导致自充重复计算**: `data_loader.py` 的 `extract_np_charges()` 已用 `skillNum` 去重，同一技能槽仅保留最新版本。待办：不同服务器多版本技能的选择逻辑需要产品设计
+- **旧数据层已知误标（重构中不再修补）**: 两个 NP 查询入口单位不一致（2 vs 43）；对敌方充能、解除自身防御强化被标成玩家效果。新链路见 ADR-033
 
 ## ADR 索引
 
@@ -41,6 +43,7 @@
 | 030 | [BI 索引层（JSONL + SQLite）](docs/adr/ADR-030-bi-sqlite-index.md) | 2026-06-15 | 已实施 |
 | 031 | [跨轮从者基础数据注入 Pipeline C](docs/adr/ADR-031-cross-turn-servant-brief-injection.md) | 2026-06-12 | 已实施 |
 | 032 | [分类器 FALLBACK 链路 + 评分 BI 同步双修复](docs/adr/ADR-032-classifier-fallback-and-rating-bi-sync.md) | 2026-06-12 | 已实施 |
+| 033 | [原生游戏数据模型与效果目录（整体重构）](docs/adr/ADR-033-native-game-data-model.md) | 2026-11-28 | 原型已实现 |
 
 ## 技术备忘
 
@@ -54,3 +57,4 @@
 - **Trace 体系（v0.5.1）**: trace_id 走 ContextVar 自动传播（`bind_trace_id` / `get_trace_id`）；phase 必须用 `server.logger.Phase` 常量；DAG 节点用 `@with_trace`；详见 ADR-029
 - **BI 索引（v0.5.1）**: JSONL 是事实源，SQLite (`server/logs/bi_index.sqlite`) 是 final 事件派生索引；admin 聚合走 SQL；`python -m server.bi_index reindex` 全量重建；详见 ADR-030
 - **日志轮转**: 文件名 `query_trace.YYYY-MM-DD.jsonl`，legacy 单文件作为 fallback；清理 `python -m server.logger cleanup --keep-days 30`
+- **新数据层（ADR-033）**: `python -m server.gamedata build [--fetch]` 生成 `server/data/gamedata_JP.sqlite`；单位表 `knowledge/value_units.json` 由 `sync_chaldea.py` 生成；查询入口 `server.gamedata.query.find_entities`
