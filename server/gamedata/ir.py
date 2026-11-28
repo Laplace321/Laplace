@@ -1,0 +1,291 @@
+"""查询中间语言（Query IR，ADR-037）。
+
+大模型只输出这份结构化查询；字段名与取值都是玩家用语（中文），不含任何内部枚举。
+程序负责校验（Pydantic）、词汇解析（L3）与确定性编译（ir_exec，调用 L4）。
+
+扩展位置（第一版只校验、不执行，执行时明确回复「暂不支持」）：
+- 受益者 / 对方为实体引用（「给千子村正增伤」「特攻某关卡敌人」）
+- 效果分组（「增伤」「生存」）
+- 意图「推荐」（组队，交给 L5 搜索与计算）
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from server.gamedata.catalog import EffectCatalog
+from server.gamedata.naming import Naming
+
+IR_VERSION = 1
+
+TargetKind = Literal["从者", "礼装", "关卡", "活动", "卡池", "道具"]
+Intent = Literal["列表", "计数", "详情", "对比", "推荐"]
+BeneficiaryWord = Literal["不限", "自身", "其他队友", "全体队友", "敌方"]
+SourceWord = Literal["技能", "宝具", "职阶技能", "附加技能", "礼装效果"]
+SectionWord = Literal["基础", "技能", "宝具", "职阶技能", "附加技能", "素材", "掉落", "用途", "敌人", "商店"]
+
+ENTITY_KINDS = ("从者", "礼装")
+MAX_LIMIT = 50
+
+
+class _M(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", frozen=True)
+
+
+class EntityRef(_M):
+    """指向一个具体对象（预留：关系型问题）。"""
+
+    servant: str | None = Field(None, alias="从者")
+    enemy: str | None = Field(None, alias="敌人")
+    quest: str | None = Field(None, alias="关卡")
+
+    @model_validator(mode="after")
+    def _one(self) -> EntityRef:
+        if sum(v is not None for v in (self.servant, self.enemy, self.quest)) != 1:
+            raise ValueError("实体引用必须且只能填写「从者」「敌人」「关卡」之一")
+        return self
+
+
+class EffectCond(_M):
+    name: str | None = Field(None, alias="名称", description="效果名或玩家说法，如「NP增加」「自充」「攻击力提升」")
+    group: str | None = Field(None, alias="效果分组", description="预留：如「增伤」「生存」")
+    beneficiary: BeneficiaryWord | EntityRef | None = Field(
+        None, alias="受益者", description="谁受益；不填按玩家说法默认（如「自充」为自身）"
+    )
+    opponent: EntityRef | None = Field(None, alias="对方", description="预留：效果针对的敌人或关卡")
+    min_value: float | None = Field(None, alias="最小值", description="百分比效果填百分数，如 50 表示 50%")
+    max_value: float | None = Field(None, alias="最大值")
+    sources: list[SourceWord] | None = Field(None, alias="来源")
+    aggregate: Literal["取最大", "多项相加"] | None = Field(None, alias="合计")
+    include_triggered: bool = Field(True, alias="含条件触发")
+
+    @model_validator(mode="after")
+    def _check(self) -> EffectCond:
+        if (self.name is None) == (self.group is None):
+            raise ValueError("效果条件必须且只能填写「名称」或「效果分组」之一")
+        if self.min_value is not None and self.max_value is not None and self.min_value > self.max_value:
+            raise ValueError("最小值不能大于最大值")
+        return self
+
+
+class AttrCond(_M):
+    class_name: str | None = Field(None, alias="职阶", description="如「剑阶」「裁定者(Ruler)」")
+    rarity: int | None = Field(None, alias="稀有度", ge=0, le=5)
+    np_card: Literal["蓝卡", "红卡", "绿卡"] | None = Field(None, alias="宝具卡色")
+    np_target: Literal["全体", "单体", "辅助"] | None = Field(None, alias="宝具范围")
+    attribute: Literal["天", "地", "人", "星", "兽"] | None = Field(None, alias="属性")
+    gender: Literal["男性", "女性", "其他"] | None = Field(None, alias="性别")
+    traits: list[str] = Field(default_factory=list, alias="特性", description="全部满足，如「龙」「王」")
+
+    @model_validator(mode="after")
+    def _non_empty(self) -> AttrCond:
+        if not any(v not in (None, []) for v in self.model_dump().values()):
+            raise ValueError("属性条件至少填写一项")
+        return self
+
+
+class Clause(_M):
+    """条件树节点：五个键必须且只能填写一个。"""
+
+    effect: EffectCond | None = Field(None, alias="效果")
+    attr: AttrCond | None = Field(None, alias="属性")
+    all_of: list[Clause] | None = Field(None, alias="全部满足", min_length=1)
+    any_of: list[Clause] | None = Field(None, alias="任一满足", min_length=1)
+    none_of: list[Clause] | None = Field(None, alias="排除", min_length=1)
+
+    @model_validator(mode="after")
+    def _one(self) -> Clause:
+        if sum(v is not None for v in (self.effect, self.attr, self.all_of, self.any_of, self.none_of)) != 1:
+            raise ValueError("每个条件必须且只能填写「效果」「属性」「全部满足」「任一满足」「排除」之一")
+        return self
+
+    def effects(self) -> list[EffectCond]:
+        """按出现顺序列出所有效果条件（排除分支中的不计入排序依据）。"""
+        if self.effect is not None:
+            return [self.effect]
+        return [e for c in (self.all_of or self.any_of or []) for e in c.effects()]
+
+
+class Params(_M):
+    level: int = Field(10, alias="技能等级", ge=1, le=10)
+    np_level: int = Field(1, alias="宝具等级", ge=1, le=5)
+    overcharge: Literal[100, 200, 300, 400, 500] = Field(100, alias="充能")
+    version: Literal["强化后", "强化前"] = Field("强化后", alias="版本")
+    ascension: int | None = Field(None, alias="灵基", ge=0, le=4, description="从者灵基阶段上限；不填为满灵基")
+    mlb: bool | None = Field(None, alias="满破", description="礼装是否满破；不填为满破")
+    region: Literal["国服", "日服"] = Field("国服", alias="区服")
+
+
+class Sort(_M):
+    by: Literal["效果数值", "图鉴编号", "稀有度"] = Field(alias="按")
+    order: Literal["降序", "升序"] | None = Field(None, alias="方向", description="不填时图鉴编号升序，其余降序")
+
+
+class TimeFilter(_M):
+    ongoing: bool | None = Field(None, alias="进行中")
+    month: str | None = Field(None, alias="月份", pattern=r"^\d{4}-(0[1-9]|1[0-2])$", description="YYYY-MM")
+
+    @model_validator(mode="after")
+    def _one(self) -> TimeFilter:
+        if (self.ongoing is not None) == (self.month is not None):
+            raise ValueError("时间条件必须且只能填写「进行中」或「月份」之一")
+        return self
+
+
+class Recommend(_M):
+    """预留：组队推荐只声明目标与约束，由 L5 搜索器执行。"""
+
+    quest: str | None = Field(None, alias="关卡")
+    turns: int | None = Field(None, alias="回合数", ge=1, le=10)
+    must_use: list[str] = Field(default_factory=list, alias="必须使用")
+    owned_only: bool = Field(False, alias="仅持有")
+
+
+class Query(_M):
+    version: int = Field(IR_VERSION, alias="版本号")
+    target_kind: TargetKind = Field(alias="对象")
+    intent: Intent = Field(alias="意图")
+    names: list[str] = Field(
+        default_factory=list, alias="名称", description="详情 / 对比的对象名，或按名称检索的关键词"
+    )
+    conditions: Clause | None = Field(None, alias="条件")
+    params: Params = Field(default_factory=Params, alias="参数")
+    sort: Sort | None = Field(None, alias="排序")
+    limit: int = Field(10, alias="数量", ge=1, le=MAX_LIMIT)
+    sections: list[SectionWord] | None = Field(None, alias="输出范围")
+    time: TimeFilter | None = Field(None, alias="时间")
+    featured: str | None = Field(None, alias="UP从者", description="卡池：按 UP 从者检索")
+    event_kind: Literal["活动", "宣传", "全部"] | None = Field(
+        None, alias="活动类型", description="活动：默认只列可参与的活动关卡；「宣传」为登录奖励、体力减半等"
+    )
+    phase: int | None = Field(None, alias="阶段", ge=1, description="关卡阶段；不填取最后一个有敌人明细的阶段")
+    recommend: Recommend | None = Field(None, alias="推荐")
+
+    @model_validator(mode="after")
+    def _check(self) -> Query:
+        if self.version != IR_VERSION:
+            raise ValueError(f"不支持的版本号 {self.version}，当前为 {IR_VERSION}")
+        if self.conditions is not None and self.target_kind not in ENTITY_KINDS:
+            raise ValueError("只有从者与礼装支持「条件」")
+        if self.intent == "详情" and len(self.names) != 1:
+            raise ValueError("「详情」需要在「名称」中给出且只给出一个对象")
+        if self.intent == "对比" and not 2 <= len(self.names) <= 4:
+            raise ValueError("「对比」需要在「名称」中给出 2–4 个对象")
+        if self.intent == "对比" and self.target_kind not in ENTITY_KINDS:
+            raise ValueError("「对比」只支持从者与礼装")
+        if self.intent in ("列表", "计数") and self.target_kind in ENTITY_KINDS and self.conditions is None:
+            raise ValueError("列出从者或礼装时需要至少一个「条件」")
+        if self.sort is not None and self.sort.by == "效果数值":
+            if self.conditions is None or not self.conditions.effects():
+                raise ValueError("按「效果数值」排序时，条件中必须包含效果")
+        if self.featured is not None and self.target_kind != "卡池":
+            raise ValueError("「UP从者」只用于卡池")
+        if self.event_kind is not None and self.target_kind != "活动":
+            raise ValueError("「活动类型」只用于活动")
+        if self.time is not None and self.target_kind not in ("活动", "卡池"):
+            raise ValueError("「时间」只用于活动与卡池")
+        return self
+
+
+# ── 校验错误（给大模型修复用，中文） ─────────────────────────────
+
+_ERROR_TEXT = {
+    "missing": "缺少必填字段",
+    "extra_forbidden": "不认识的字段（请只使用说明中的字段）",
+    "literal_error": "取值不在允许范围内",
+    "int_parsing": "应为整数",
+    "int_type": "应为整数",
+    "float_parsing": "应为数字",
+    "bool_parsing": "应为是 / 否（true / false）",
+    "string_type": "应为文字",
+    "list_type": "应为列表",
+    "greater_than_equal": "数值过小",
+    "less_than_equal": "数值过大",
+    "too_short": "至少需要一项",
+    "string_pattern_mismatch": "格式不正确",
+    "model_type": "应为对象",
+    "value_error": "",
+}
+
+
+_BRANCH_TAGS = ("literal[", "function-", "union[", "list[", "nullable[")
+_TYPE_TAGS = {"str", "int", "float", "bool", "EntityRef", "Clause", "EffectCond", "AttrCond"}
+
+
+def _loc_text(loc: tuple) -> str:
+    parts = [str(p) for p in loc if not str(p).startswith(_BRANCH_TAGS) and str(p) not in _TYPE_TAGS]
+    return "．".join(parts) or "整体"
+
+
+def explain_errors(exc: ValidationError) -> list[str]:
+    """把校验错误转成中文说明：「位置：原因（允许的取值）」。
+
+    联合类型（如受益者 = 词语或实体引用）会对每个分支各报一条错误；同一位置已有取值类错误时，
+    省略「应为对象」类的分支错误，避免误导大模型。
+    """
+    errors = exc.errors(include_url=False)
+    literal_locs = {_loc_text(e["loc"]) for e in errors if e["type"] == "literal_error"}
+    lines = []
+    for err in errors:
+        loc = _loc_text(err["loc"])
+        if err["type"] in ("model_type", "model_attributes_type") and loc in literal_locs:
+            continue
+        ctx = err.get("ctx") or {}
+        if err["type"] == "value_error":
+            reason = str(ctx.get("error") or err["msg"]).removeprefix("Value error, ")
+        else:
+            reason = _ERROR_TEXT.get(err["type"]) or "格式不正确"
+        expected = ctx.get("expected")
+        if expected and err["type"] == "literal_error":
+            allowed = expected.replace("'", "").replace(" or ", ", ").split(", ")
+            reason += "，允许：" + "、".join(a.strip() for a in allowed if a.strip())
+        for bound, word in (("ge", "不小于"), ("le", "不大于")):
+            if bound in ctx:
+                reason += f"（{word} {ctx[bound]}）"
+        lines.append(f"{loc}：{reason}")
+    return list(dict.fromkeys(lines))
+
+
+def parse_query(data: dict | str) -> Query:
+    """解析大模型输出（dict 或 JSON 字符串）；失败抛 ValidationError（用 explain_errors 转中文）。"""
+    if isinstance(data, str):
+        return Query.model_validate_json(data)
+    return Query.model_validate(data)
+
+
+# ── JSON Schema（结构化输出用；小词表写入枚举） ────────────────
+
+
+def effect_vocabulary(catalog: EffectCatalog) -> list[str]:
+    """效果名词表：精选效果的中文名与别名 + 查询预设（不含原生兜底效果）。"""
+    words: list[str] = []
+    for eff in catalog.effects.values():
+        if eff.native or eff.value_kind == "reference":
+            continue
+        words.extend([eff.name_zh, *eff.aliases_zh])
+        if eff.display_name:
+            words.append(eff.display_name)
+    words.extend(catalog.presets)
+    return sorted({w for w in words if w and (not w.isascii() or w in catalog.presets)})
+
+
+def class_vocabulary(naming: Naming, class_keys: set[str]) -> list[str]:
+    return sorted({n for n in (naming.class_name(k) for k in class_keys) if n})
+
+
+def query_json_schema(catalog: EffectCatalog, naming: Naming, class_keys: set[str]) -> dict:
+    """生成 IR 的 JSON Schema，并把效果名、职阶写成枚举（实体名、特性等大词表由名称解析处理）。"""
+    schema = copy.deepcopy(Query.model_json_schema(by_alias=True))
+    defs = schema.get("$defs", {})
+    eff_name = defs["EffectCond"]["properties"]["名称"]
+    eff_name["anyOf"] = [{"type": "string", "enum": effect_vocabulary(catalog)}, {"type": "null"}]
+    cls = defs["AttrCond"]["properties"]["职阶"]
+    cls["anyOf"] = [{"type": "string", "enum": class_vocabulary(naming, class_keys)}, {"type": "null"}]
+    schema["description"] = (
+        "Laplace 查询中间语言（中文字段）。只描述玩家要查什么，不要编造效果名；"
+        "实体名写玩家原话，由程序解析，一词多义时程序会追问玩家。"
+    )
+    return schema

@@ -722,6 +722,7 @@ query.find_quests(名称, 类型, 战争) · query.get_quest_phase(关卡, 阶�
   <li><strong>效果目录</strong>：未知 validate 规则加载即报错；单位由 FuncType / BuffAction 百分比基数推导，不再在查询入口分别换算。</li>
   <li><strong>作用对象</strong>：逐个声明 FuncTargetType 语义（如 <code>ptOther</code> 不含自身），未知枚举进入构建诊断。</li>
   <li><strong>证据</strong>：每条命中附技能版本、函数位置、原始值、换算值、作用对象、触发时机。</li>
+  <li><strong>查询中间语言（R5.5，ADR-037）</strong>：大模型只输出中文字段的结构化查询（<code>ir.py</code>），不接触内部枚举；程序校验、确定性编译到 L4 并执行（<code>ir_exec.py</code>），结果为「结果 / 澄清 / 暂不支持 / 无法执行」；条件树支持全部满足 / 任一满足 / 排除；依据写明「仅对某特性生效」；预留实体引用、效果分组、推荐；评测集 <code>python -m server.gamedata eval-ir</code>。</li>
   <li><strong>实体工具（R5.4）</strong>：<code>entity_view.py</code> 的 <code>get_entity</code> 输出全中文、带依据的详情（默认满级并写明条件，修饰并入主效果，触发效果挂在子效果下），另有 <code>filter_entities</code>（属性筛选）、<code>region_presence</code>（跨区服实装）、<code>resolve_entity</code>（歧义带职阶候选）。</li>
   <li><strong>语义层（R5.3）</strong>：<code>config/effect_semantics.json</code> 声明数值字段与类型、修饰 / 细分关系（如「无视防御」修饰宝具伤害、「眩晕」细分「行动不能」）、命名模板与一词多义澄清；未命中精选效果的可见函数用 Chaldea 枚举中文名兜底；<code>naming.py</code> 统一特性与枚举命名，不输出 ID。</li>
   <li><strong>详情字段（R5.2）</strong>：<code>entity_detail</code>（基础数值、配卡、常驻 / 条件附加特性、Hit 分布等）、技能冷却、宝具信息、每级回合 / 次数、条件触发生效窗口；技能 / 宝具 / 道具按 ID 关联国服官方中文名（同步先国服后日服）。</li>

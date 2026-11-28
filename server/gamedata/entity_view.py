@@ -44,15 +44,25 @@ def resolve_entity(
         hits = [e for e in entities if e.id == number] or [e for e in entities if e.collection_no == number]
     else:
         text = str(query).strip()
+        labelled = [e for e in entities if entity_label(e, naming) == text]
+        if labelled:  # 澄清候选的完整标签（如「女王梅芙（骑阶）」）可直接回传
+            return _single(labelled, query, naming)
         hits = [e for e in entities if text in (e.name_cn, e.name)]
         if not hits:
-            hits = [e for e in store.entities_by_alias(text) if kind is None or e.kind == kind]
+            # 昵称与名称片段都算候选：「梅芙」既是诺克娜蕾的昵称，也是两位「女王梅芙」名字的一部分，须追问而非任取其一
+            by_alias = [e for e in store.entities_by_alias(text) if kind is None or e.kind == kind]
+            partial = [e for e in entities if len(text) >= 2 and text in (e.name_cn or "")]
+            hits = list({e.id: e for e in [*by_alias, *partial]}.values())
+    return _single(hits, query, naming)
+
+
+def _single(hits: list[Entity], query: str | int, naming: Naming | None) -> Entity:
     if not hits:
         raise QueryError(f"没有找到「{query}」")
     if len(hits) > 1:
         raise AmbiguousQuery(
             f"「{query}」对应多个对象",
-            [(str(e.id), entity_label(e, naming)) for e in hits],
+            [(str(e.id), entity_label(e, naming)) for e in hits[:10]],
         )
     return hits[0]
 
@@ -106,6 +116,11 @@ def _range_text(catalog: EffectCatalog, key: str, fact: FuncFact) -> str | None:
     return None
 
 
+def target_filter_text(naming: Naming, functvals: tuple[int, ...]) -> str:
+    """作用对象特性筛选的中文：多个特性满足其一即可（如 [女性, 其他性别]），用「或」连接。"""
+    return "或".join(dict.fromkeys(naming.trait(t) or "特殊特性" for t in functvals))
+
+
 def describe_fact(
     catalog: EffectCatalog,
     naming: Naming,
@@ -146,6 +161,8 @@ def describe_fact(
         if extras:
             line["附加"] = "；".join(extras)
         line["对象"] = naming.target(fact.target.raw) or "特定对象"
+        if fact.functvals:  # 作用对象的特性筛选（如「仅男性队友」）不能丢（ADR-037 第七节）
+            line["限定"] = f"仅对{target_filter_text(naming, fact.functvals)}生效"
         rate = fact.field_at("Rate", **lv)
         if rate is not None and 0 < rate < 1000:
             line["成功率"] = f"{rate / 10:g}%"

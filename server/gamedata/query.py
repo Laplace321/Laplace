@@ -62,6 +62,7 @@ class Evidence:
     turns: int | None = None  # 持续回合（-1 不限；None 无此概念）
     count: int | None = None  # 生效次数（-1 不限）
     trigger_window_turns: int | None = None  # 条件触发的生效窗口回合（如「3 回合内出卡后」）
+    target_traits: tuple[int, ...] = ()  # 作用对象的特性筛选（如梅芙「仅男性队友」；负数为不具有该特性）
 
 
 @dataclass(frozen=True)
@@ -203,6 +204,7 @@ def find_entities(
                     turns=fact.turn_at(level=level, np_level=np_level, overcharge=overcharge),
                     count=fact.count_at(level=level, np_level=np_level, overcharge=overcharge),
                     trigger_window_turns=fact.trigger_window_at(level=level, np_level=np_level, overcharge=overcharge),
+                    target_traits=fact.functvals,
                 )
             )
 

@@ -2,6 +2,8 @@
 
 python -m server.gamedata build [--region JP|CN] [--fetch] [--force]   # 构建一个区服
 python -m server.gamedata sync [--region JP --region CN] [--force]     # 定时同步（锁 + 诊断 + 告警 + 状态）
+python -m server.gamedata eval-ir [--json]                              # 查询中间语言评测集（标准 IR → 结果）
+python -m server.gamedata ir-schema                                     # 输出查询中间语言的 JSON Schema
 """
 
 from __future__ import annotations
@@ -29,7 +31,12 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--region", action="append", choices=["JP", "CN"], help="可重复；默认 JP 与 CN")
     s.add_argument("--force", action="store_true", help="忽略变更检测强制下载与构建")
     s.add_argument("--no-alert", action="store_true", help="只写状态文件，不发送告警")
+    e = sub.add_parser("eval-ir", help="查询中间语言评测集：标准 IR → 执行结果断言")
+    e.add_argument("--json", action="store_true", help="输出 JSON")
+    sub.add_parser("ir-schema", help="输出查询中间语言的 JSON Schema（效果名、职阶为枚举）")
     args = parser.parse_args(argv)
+    if args.cmd in ("eval-ir", "ir-schema"):
+        return _ir_command(args)
     if args.cmd == "build":
         stats = build_region(args.region, args.fetch, args.force, args.refresh_triggers)
         if stats is not None:
@@ -60,6 +67,30 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(status, ensure_ascii=False, indent=2))
         return 0 if all(r["result"] != "failed" for r in status["regions"].values()) else 1
     return 1
+
+
+def _ir_command(args) -> int:
+    from server.gamedata.ir_eval import default_context, evaluate
+
+    ctx = default_context()
+    if args.cmd == "ir-schema":
+        from server.gamedata.ir import query_json_schema
+
+        store = next(iter(ctx.stores.values()))
+        naming = next(iter(ctx.namings.values()))
+        classes = {e.class_name for e in store.entities.values() if e.kind == "servant"}
+        print(json.dumps(query_json_schema(ctx.catalog, naming, classes), ensure_ascii=False, indent=2))
+        return 0
+    results = evaluate(ctx)
+    passed = sum(r.passed for r in results)
+    if args.json:
+        rows = [{"问题": r.question, "通过": r.passed, "状态": r.status, "问题列表": r.problems} for r in results]
+        print(json.dumps({"通过": passed, "总数": len(results), "明细": rows}, ensure_ascii=False, indent=2))
+    else:
+        for r in results:
+            print(("✓ " if r.passed else "✗ ") + r.question + ("" if r.passed else "  " + "；".join(r.problems)))
+        print(f"通过 {passed} / {len(results)}")
+    return 0 if passed == len(results) else 1
 
 
 if __name__ == "__main__":
