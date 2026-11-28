@@ -55,6 +55,7 @@
 | 035 | [v0.6 正式分层架构与分层修复纪律](docs/adr/ADR-035-v06-layered-architecture.md) | 2026-11-28 | 已采纳 |
 | 037 | [问题 → 查询：受约束 Query IR + 确定性编译（中文字段）](docs/adr/ADR-037-query-ir.md) | 2026-11-28 | 已实施（R5.5；MCP 本机方案待 R7） |
 | 038 | [羁绊计算与最大羁绊配队（R6.1，导入 Chaldea 备份，v1 不含冠位）](docs/adr/ADR-038-bond-calculator.md) | 2026-11-29 | 已决策 |
+| 039 | [周回本 3T 模拟与配队推荐（全量周回本敌人、满练最优、验证 + 推荐、活动特攻计入）](docs/adr/ADR-039-farming-3t-simulation.md) | 2026-11-29 | 已决策 |
 
 ## 技术备忘
 
