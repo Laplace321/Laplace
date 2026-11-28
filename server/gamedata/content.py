@@ -113,6 +113,8 @@ class MysticCodeSkill:
     name: str
     order_change: bool  # 含换人（replaceMember）函数
     name_cn: str | None = None
+    # 充能函数（R6.2）：(作用对象 funcTargetType, 各技能等级的 Value)；Value 单位 1/100 %
+    np_charges: tuple[tuple[str, tuple[int, ...]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -254,6 +256,14 @@ def ingest_content(
                 skill_id=int(sk["id"]),
                 name=_clean(sk.get("name")),
                 order_change=any(f.get("funcType") == "replaceMember" for f in sk.get("functions", [])),
+                np_charges=tuple(
+                    (
+                        str(f.get("funcTargetType", "")),
+                        tuple(int(sv.get("Value", 0) or 0) for sv in f.get("svals", []) if isinstance(sv, dict)),
+                    )
+                    for f in sk.get("functions", [])
+                    if f.get("funcType") == "gainNp"
+                ),
             )
             for i, sk in enumerate(mc.get("skills", []))
         )
