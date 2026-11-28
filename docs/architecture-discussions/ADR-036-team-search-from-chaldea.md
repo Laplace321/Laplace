@@ -1,6 +1,6 @@
 # ADR-036 讨论稿：基于 Chaldea 玩家队伍的配队检索
 
-2026-11-28 · 讨论中 · 关联：[REFACTOR_PLAN R6](../REFACTOR_PLAN.md)、[ADR-034](../adr/ADR-034-calculator-independent-with-chaldea-laplace-oracle.md)、[ADR-035](../adr/ADR-035-v06-layered-architecture.md)
+2026-11-28 · 部分决策（见第五节） · 关联：[REFACTOR_PLAN R6](../REFACTOR_PLAN.md)、[ADR-034](../adr/ADR-034-calculator-independent-with-chaldea-laplace-oracle.md)、[ADR-035](../adr/ADR-035-v06-layered-architecture.md)
 
 ## 一、提议
 
@@ -48,5 +48,5 @@ Laplace 提议：在「智能推荐」（候选生成 + 计算器验算，R6）�
 
 ## 五、待决
 
-- [ ] 是否由 Laplace 联系 Chaldea 维护者申请数据访问（可由我起草申请说明，Laplace 审阅后发出）。
-- [ ] 是否先做方案 B（分享链接解析与讲解），放在 R5 末尾或 R6 开头。
+- [x] 方案 A（申请数据访问）：Laplace 决定**暂不申请**（2026-11-28）。按关卡搜索队伍暂缓，日后如申请获批再按第四节接入。
+- [x] 方案 B（分享链接本地解析与讲解）：**先做，放在 R5 末尾**（2026-11-28）。只解析玩家主动提供的 `?data=` 链接，不请求 Chaldea 服务器；`?id=` 形式的链接提示玩家改用「复制分享链接（含数据）」。
