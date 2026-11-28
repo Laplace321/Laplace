@@ -31,6 +31,8 @@ class Naming:
         self._overrides = overrides or {}
         self._entity_name = entity_name
         self._prefixes = tuple(self._overrides.get("trait_prefix_strip", []))
+        self._trait_aliases: dict[str, str] = dict(self._overrides.get("trait_aliases", {}))
+        self._trait_index: dict[str, int] | None = None
 
     @classmethod
     def load_default(cls, entity_name: Callable[[int], str | None] | None = None) -> Naming:
@@ -39,7 +41,13 @@ class Naming:
         sem_path = CONFIG_DIR / "effect_semantics.json"
         traits = json.loads(mappings.read_text(encoding="utf-8")).get("traits", {}) if mappings.exists() else {}
         enums = json.loads(enum_path.read_text(encoding="utf-8")) if enum_path.exists() else {}
-        naming = json.loads(sem_path.read_text(encoding="utf-8")).get("naming", {}) if sem_path.exists() else {}
+        naming = dict(json.loads(sem_path.read_text(encoding="utf-8")).get("naming", {})) if sem_path.exists() else {}
+        aliases = CONFIG_DIR / "trait_aliases.json"
+        if aliases.exists():  # 特性口语别名（可运营配置，旧链路同源）
+            naming.setdefault("trait_aliases", json.loads(aliases.read_text(encoding="utf-8")))
+        translations = CONFIG_DIR / "translations.json"
+        if translations.exists():  # 职阶中文名沿用可运营配置（旧链路同源）
+            naming.setdefault("class_name", json.loads(translations.read_text(encoding="utf-8")).get("className", {}))
         return cls(traits, enums, naming, entity_name)
 
     def trait(self, trait_id: int) -> str | None:
@@ -69,5 +77,31 @@ class Naming:
             return None
         return name
 
+    def enum_keys(self, kind: str) -> list[str]:
+        return list((self._enums.get(kind) or {}).keys())
+
+    def trait_id(self, name: str) -> int | None:
+        """中文特性名（含可运营别名，如「龙」→「龙」特性）→ 特性 ID；无法识别返回 None。"""
+        if self._trait_index is None:
+            index: dict[str, int] = {}
+            for tid, langs in self._traits.items():
+                if not str(tid).isdigit():
+                    continue
+                cn = self.trait(int(tid)) if (langs or {}).get("CN") else None
+                if cn and cn not in index:
+                    index[cn] = int(tid)
+            self._trait_index = index
+        target = self._trait_aliases.get(name, name)
+        return self._trait_index.get(target)
+
     def card(self, code: str) -> str | None:
         return (self._overrides.get("cards") or {}).get(str(code))
+
+    def class_name(self, key: str) -> str | None:
+        return (self._overrides.get("class_name") or {}).get(key) or self.enum("svt_class", key)
+
+    def target(self, raw: str) -> str | None:
+        return self.enum("func_target_type", raw)
+
+    def trigger(self, buff_type: str) -> str | None:
+        return self.enum("buff_type", buff_type)

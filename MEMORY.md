@@ -7,7 +7,7 @@
 
 ## 当前迭代计划 (Next Steps)
 
-0. **[进行中] v0.6 整体重构（ADR-033）**: 进度看板 `docs/REFACTOR_PLAN.md`（R0–R8）。R0–R4 已完成并合并 develop；R4 同步已在服务器运行（cron 每 6 小时，状态 `server/data/gamedata_sync_status.json`）；R4.5 首轮审计完成（`python -m server.gamedata audit`，棘轮基线）；R5.1 链路 B 内容域已迁入（`content.py` / `content_query.py`）；R5.2 L2 详情字段、R5.3 L3 语义层完成（`config/effect_semantics.json` 仅新数据层读取，R8 合并进 overlay）；下一步 R5 L4 工具（get_entity 等），再接入 L6，末尾做 Chaldea 分享链接解析。每阶段须同步架构图/需求描述/更新日志（AGENTS.md §16）。
+0. **[进行中] v0.6 整体重构（ADR-033）**: 进度看板 `docs/REFACTOR_PLAN.md`（R0–R8）。R0–R4 已完成并合并 develop；R4 同步已在服务器运行（cron 每 6 小时，状态 `server/data/gamedata_sync_status.json`）；R4.5 首轮审计完成（`python -m server.gamedata audit`，棘轮基线）；R5.1 链路 B 内容域已迁入（`content.py` / `content_query.py`）；R5.2 L2 详情字段、R5.3 L3 语义层完成（`config/effect_semantics.json` 仅新数据层读取，R8 合并进 overlay）；R5.4 L4 实体工具完成（`entity_view.py`）；下一步 R5 L6 接入（工具调用契约、替换旧 Skill 与链路 B、澄清与多轮），末尾做 Chaldea 分享链接解析。每阶段须同步架构图/需求描述/更新日志（AGENTS.md §16）。
 1. **Phase 5 全部完成**：P1（5/5）+ P2（4/4：LLM Retry、前端体验补齐、异步日志、工程自动化）。下一步进入 Phase 6。详见 `需求描述.md`。
 2. **多语言 UI 本地化支持 (I18n)**: 按照系统本地的语言（Locale）做显示。
 3. **更多查询维度的支持**: 增加指令卡性能、宝具 NP 回收等进阶硬核数值查询。
@@ -62,4 +62,4 @@
 - **BI 索引（v0.5.1）**: JSONL 是事实源，SQLite (`server/logs/bi_index.sqlite`) 是 final 事件派生索引；admin 聚合走 SQL；`python -m server.bi_index reindex` 全量重建；详见 ADR-030
 - **日志轮转**: 文件名 `query_trace.YYYY-MM-DD.jsonl`，legacy 单文件作为 fallback；清理 `python -m server.logger cleanup --keep-days 30`
 - **新数据层（ADR-033）**: `python -m server.gamedata build [--fetch]` 生成 `server/data/gamedata_JP.sqlite`；单位表 `knowledge/value_units.json` 由 `sync_chaldea.py` 生成；查询入口 `server.gamedata.query.find_entities` / `find_quests` / `get_quest_phase`；关卡明细同步范围 `config/quest_sync.json`，缓存 `server/data/raw/JP_quests/`；查询预设 `config/effect_query_presets.json`；国服 `--region CN`（Atlas 国服关卡无敌人明细）
-- **线上服务器**: Cindy SSH 主机 `laplace-prod`（root@47.239.178.73，密钥 `~/.ssh/id_ed25519`）；线上检出 `/opt/laplace`（main），同步检出 `/opt/laplace-sync`（develop@1021a10，2026-11-28 更新）；任何线上变更须先获授权
+- **线上服务器**: Cindy SSH 主机 `laplace-prod`（root@47.239.178.73，密钥 `~/.ssh/id_ed25519`）；线上检出 `/opt/laplace`（main），同步检出 `/opt/laplace-sync`（develop@e1e5ce5，2026-11-28 更新）；任何线上变更须先获授权
