@@ -9,8 +9,8 @@ from pathlib import Path
 from server.gamedata.catalog import EffectCatalog
 from server.gamedata.constants import CONSTANT_FILES, ingest_constants
 from server.gamedata.content import ingest_content
-from server.gamedata.ingest import cn_name_map, ingest_equips, ingest_servants
-from server.gamedata.mooncell import fetch_mooncell_names, load_mooncell_names
+from server.gamedata.ingest import add_manual_aliases, cn_name_map, ingest_equips, ingest_servants
+from server.gamedata.mooncell import fetch_mooncell_names, fetch_servant_page_nicknames, load_mooncell_names
 from server.gamedata.quests import ingest_quests, select_detail_phases
 from server.gamedata.snapshot import (
     RAW_DIR,
@@ -108,6 +108,7 @@ CATALOG_INPUTS = (
     CONFIG_DIR / "effect_semantics.json",
     CONFIG_DIR / "effect_query_presets.json",
     CONFIG_DIR / "quest_sync.json",
+    CONFIG_DIR / "entity_aliases.json",
 )
 
 
@@ -196,6 +197,7 @@ def build_region(region: str, fetch: bool, force: bool, refresh_triggers: bool =
     if fetch:
         try:
             mooncell_changed = any(fetch_mooncell_names(RAW_DIR, force=force).values())
+            mooncell_changed = fetch_servant_page_nicknames(RAW_DIR, force=force) or mooncell_changed
         except Exception as exc:  # Mooncell 不可用不阻塞构建，沿用缓存并在统计中上报
             mooncell_error = f"{type(exc).__name__}: {exc}"
             print(f"Mooncell 同步失败，沿用缓存: {mooncell_error}")
@@ -232,6 +234,9 @@ def build_region(region: str, fetch: bool, force: bool, refresh_triggers: bool =
         result=data,
         mooncell=mooncell,
     )
+    alias_path = CONFIG_DIR / "entity_aliases.json"
+    if alias_path.exists():
+        add_manual_aliases(data, json.loads(alias_path.read_text(encoding="utf-8")))
     content = ingest_content(servants=snap.servants)  # 从者素材需求，需在释放原始数据前提取
     meta = snap.meta
     del snap  # 原始 JSON 占用大部分内存，导入完成后尽早释放（线上机器内存有限）

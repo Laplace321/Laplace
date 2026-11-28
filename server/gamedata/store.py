@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 from collections import Counter
 from dataclasses import asdict, astuple
@@ -35,7 +36,7 @@ from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
 # 解析/建模逻辑变化时递增：同步发现现有库版本不同会强制重建（代码与数据一致）
-PARSER_VERSION = "2026.11.29-r6d"
+PARSER_VERSION = "2026.11.29-r6e"
 
 _SCHEMA = """
 CREATE TABLE snapshot (
@@ -409,6 +410,15 @@ def build_store(
     return stats
 
 
+_ALIAS_PUNCT = re.compile(r"[\s·•・\-.()（）〔〕\[\]「」『』_]+")
+
+
+def normalize_alias(text: str) -> str:
+    """昵称归一：全角转半角、小写、去空格与常见标点。"""
+    half = "".join(chr(ord(c) - 0xFEE0) if 0xFF01 <= ord(c) <= 0xFF5E else (" " if c == "\u3000" else c) for c in text)
+    return _ALIAS_PUNCT.sub("", half.strip().lower())
+
+
 class FactStore:
     """只读事实库。"""
 
@@ -416,6 +426,7 @@ class FactStore:
         self.path = Path(path)
         self._conn = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        self._alias_index: dict[str, list[int]] | None = None
         self.entities: dict[int, Entity] = {
             r["id"]: Entity(
                 r["id"],
@@ -443,8 +454,15 @@ class FactStore:
         return [r["alias"] for r in rows]
 
     def entities_by_alias(self, alias: str) -> list[Entity]:
-        rows = self._conn.execute("SELECT entity_id FROM entity_alias WHERE alias=?", (alias.strip(),))
-        return [self.entities[r["entity_id"]] for r in rows if r["entity_id"] in self.entities]
+        """昵称 → 实体；忽略大小写、全半角与空格 / 间隔号等标点（「CBA」「ｃｂａ」均命中「cba」）。"""
+        if self._alias_index is None:
+            index: dict[str, list[int]] = {}
+            for r in self._conn.execute("SELECT alias, entity_id FROM entity_alias"):
+                ids = index.setdefault(normalize_alias(r["alias"]), [])
+                if r["entity_id"] not in ids:
+                    ids.append(r["entity_id"])
+            self._alias_index = index
+        return [self.entities[i] for i in self._alias_index.get(normalize_alias(alias), []) if i in self.entities]
 
     def close(self) -> None:
         self._conn.close()
