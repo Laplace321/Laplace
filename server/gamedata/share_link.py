@@ -365,6 +365,10 @@ def explain_share(team: ShareTeam, store: FactStore, naming: Naming, other_store
     notes.append("站位按开场编队与换人记录推算；若中途有从者阵亡由后排补位，之后的站位可能不同")
     view["说明"] = notes
 
+    bond = _share_bond(team, quest_store if quest is not None else store, names, quest)
+    if bond:
+        view["单场羁绊"] = bond
+
     missing = []
     if region == "CN" and other_stores:
         for m in team.members:
@@ -440,3 +444,48 @@ def _turns(team: ShareTeam, store: FactStore, names: _Names, mc) -> list[dict]:
     if ops:
         turns.append({"回合": len(turns) + 1, "操作": ops + ["（之后未记录出卡）"]})
     return turns
+
+
+def _share_bond(team: ShareTeam, store: FactStore, names: _Names, quest) -> dict | None:
+    """按分享的编队与关卡计算每名自有成员的单场羁绊（ADR-038）；关卡无基础羁绊数据时省略。"""
+    from server.calc.bond import BondError, BondMember, quest_event_id, team_bond
+
+    if quest is None or not team.quest_id:
+        return None
+    phase = team.phase or 0
+    row = store._conn.execute(
+        "SELECT bond FROM quest_phase WHERE quest_id=? AND (phase=? OR ?=0) AND bond > 0 ORDER BY phase DESC LIMIT 1",
+        (team.quest_id, phase, phase),
+    ).fetchone()
+    if row is None:
+        return None
+    members = [
+        BondMember(
+            position=m.slot,
+            entity_id=None if m.support in SUPPORT_TYPES else m.svt_id,
+            support=m.support in SUPPORT_TYPES,
+            ce_id=m.ce_id,
+            ce_limit_break=m.ce_limit_break,
+        )
+        for m in team.members
+        if m is not None
+    ]
+    try:
+        result = team_bond(
+            store,
+            row[0],
+            members,
+            event_id=quest_event_id(store, team.quest_id),
+            ce_label=lambda i: names.short(i, "礼装"),
+        )
+    except BondError:
+        return None
+    by_pos = {m.slot: m for m in team.members if m is not None}
+    return {
+        "成员": [
+            {"从者": names.short(by_pos[mb.position].svt_id), "单场羁绊": mb.bond}
+            for mb in sorted(result.members, key=lambda x: x.position)
+        ],
+        "合计": sum(mb.bond for mb in result.members),
+        "说明": "按分享的编队计算（助战不获得羁绊）；未计入从者活动被动与活动加成",
+    }

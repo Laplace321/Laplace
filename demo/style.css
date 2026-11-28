@@ -1901,3 +1901,21 @@ body {
   opacity: 0.4;
   cursor: default;
 }
+
+/* 导入 Chaldea 用户数据（ADR-038，仅新查询链路开启时显示） */
+.import-btn {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary, #8a8fa3);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.import-btn:hover { color: var(--accent, #6c8cff); }
+.import-btn.imported { color: var(--accent, #6c8cff); }
+.import-btn[hidden] { display: none; }

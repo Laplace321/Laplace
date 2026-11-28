@@ -22,7 +22,7 @@ from server.gamedata.naming import Naming
 IR_VERSION = 1
 
 TargetKind = Literal["从者", "礼装", "关卡", "活动", "卡池", "道具"]
-Intent = Literal["列表", "计数", "详情", "对比", "推荐"]
+Intent = Literal["列表", "计数", "详情", "对比", "推荐", "计算"]
 BeneficiaryWord = Literal["不限", "自身", "其他队友", "全体队友", "敌方"]
 SourceWord = Literal["技能", "宝具", "职阶技能", "附加技能", "礼装效果"]
 SectionWord = Literal["基础", "技能", "宝具", "职阶技能", "附加技能", "素材", "掉落", "用途", "敌人", "商店"]
@@ -136,12 +136,27 @@ class TimeFilter(_M):
 
 
 class Recommend(_M):
-    """预留：组队推荐只声明目标与约束，由 L5 搜索器执行。"""
+    """组队推荐：只声明目标与约束，由 L5 求解器执行。目前支持「羁绊最大」（ADR-038）；按回合数通关尚未支持。"""
 
+    goal: Literal["羁绊最大", "通关"] | None = Field(None, alias="目标", description="「羁绊最大」：挂羁绊配队")
     quest: str | None = Field(None, alias="关卡")
     turns: int | None = Field(None, alias="回合数", ge=1, le=10)
     must_use: list[str] = Field(default_factory=list, alias="必须使用")
     owned_only: bool = Field(False, alias="仅持有")
+    cost_cap: int | None = Field(None, alias="COST上限", ge=1, le=200)
+    teapot: bool = Field(False, alias="茶壶")
+
+
+class Calc(_M):
+    """计算（ADR-038）：目前支持羁绊——指定从者在某关卡的单场羁绊与升级所需场次。"""
+
+    kind: Literal["羁绊"] = Field(alias="类型")
+    quest: str = Field(alias="关卡")
+    servants: list[str] = Field(alias="从者", min_length=1, max_length=5)
+    ces: list[str] = Field(default_factory=list, alias="礼装", max_length=5, description="依次对应从者")
+    current_level: int | None = Field(None, alias="当前羁绊", ge=0, le=15)
+    target_level: int | None = Field(None, alias="目标羁绊", ge=1, le=15)
+    teapot: bool = Field(False, alias="茶壶")
 
 
 class Query(_M):
@@ -163,9 +178,14 @@ class Query(_M):
     )
     phase: int | None = Field(None, alias="阶段", ge=1, description="关卡阶段；不填取最后一个有敌人明细的阶段")
     recommend: Recommend | None = Field(None, alias="推荐")
+    calc: Calc | None = Field(None, alias="计算")
 
     @model_validator(mode="after")
     def _check(self) -> Query:
+        if self.intent == "计算" and self.calc is None:
+            raise ValueError("「计算」需要填写「计算」字段")
+        if self.calc is not None and self.intent != "计算":
+            raise ValueError("「计算」字段只用于「意图：计算」")
         if self.version != IR_VERSION:
             raise ValueError(f"不支持的版本号 {self.version}，当前为 {IR_VERSION}")
         if self.conditions is not None and self.target_kind not in ENTITY_KINDS:
@@ -356,13 +376,14 @@ _MODEL_TITLES = {
     "Sort": "排序",
     "TimeFilter": "时间",
     "Recommend": "推荐",
+    "Calc": "计算",
 }
 
 
 def field_guide() -> str:
     """各对象的中文字段、取值与说明（列表形式），供规划 Prompt 使用。"""
     blocks = []
-    for model in (Query, Clause, EffectCond, AttrCond, EntityRef, Params, Sort, TimeFilter, Recommend):
+    for model in (Query, Clause, EffectCond, AttrCond, EntityRef, Params, Sort, TimeFilter, Recommend, Calc):
         lines = [f"【{_MODEL_TITLES[model.__name__]}】"]
         for name, info in model.model_fields.items():
             if model is Query and name == "version":

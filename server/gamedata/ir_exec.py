@@ -356,14 +356,14 @@ def _store_for(ctx: QueryContext, params: Params) -> tuple[str, FactStore, str]:
     return other, ctx.stores[other], f"{params.region}数据暂不可用，以下为{'国服' if other == 'CN' else '日服'}数据"
 
 
-def run(raw: dict | str | Query, ctx: QueryContext) -> Outcome:
-    """校验并执行一份 IR，返回中文结果。不会抛出 L4 异常。"""
+def run(raw: dict | str | Query, ctx: QueryContext, box=None) -> Outcome:
+    """校验并执行一份 IR，返回中文结果。不会抛出 L4 异常。box 为会话内导入的玩家持有数据（可选）。"""
     try:
         query = raw if isinstance(raw, Query) else parse_query(raw)
     except ValidationError as exc:
         return Outcome("无法执行", {"原因": explain_errors(exc)})
     try:
-        return _dispatch(query, ctx)
+        return _dispatch(query, ctx, box)
     except Unsupported as exc:
         return Outcome("暂不支持", {"原因": str(exc)})
     except AmbiguousEffectName as exc:
@@ -381,11 +381,16 @@ def run(raw: dict | str | Query, ctx: QueryContext) -> Outcome:
         return Outcome("无法执行", {"原因": [str(exc).strip("'\"")]})
 
 
-def _dispatch(q: Query, ctx: QueryContext) -> Outcome:
-    if q.intent == "推荐" or q.recommend is not None:
-        raise Unsupported("组队推荐暂不支持（需要伤害计算与组合搜索，计划在计算器阶段提供）")
+def _dispatch(q: Query, ctx: QueryContext, box=None) -> Outcome:
     region, store, region_note = _store_for(ctx, q.params)
     naming = ctx.namings[region]
+    if q.intent == "计算" and q.calc is not None:
+        return _bond_calc(q, store, naming, region_note, box)
+    if q.intent == "推荐" or q.recommend is not None:
+        rec = q.recommend
+        if rec is not None and rec.goal == "羁绊最大":
+            return _bond_max(q, store, naming, region_note, box)
+        raise Unsupported("按回合数通关的组队推荐暂不支持（需要伤害计算，计划在计算器后续阶段提供）；挂羁绊配队已支持")
     if q.target_kind in KIND_KEY:
         kind = KIND_KEY[q.target_kind]
         if q.intent == "详情":
@@ -640,3 +645,48 @@ def _items(q: Query, ctx: QueryContext, region, store, naming, region_note) -> O
         body["用途"] = [{"从者": entity_label(e, naming), "需求合计": sum(k.values())} for e, k in usage]
     body["数据说明"] = region_note
     return Outcome("结果", body)
+
+
+# ── 计算（羁绊，ADR-038） ─────────────────────────────────────
+
+
+def _bond_calc(q: Query, store, naming, region_note: str, box) -> Outcome:
+    from server.calc.bond import BondError
+    from server.calc.bond_view import servant_bond_view
+
+    c = q.calc
+    try:
+        view = servant_bond_view(
+            store,
+            naming,
+            servants=c.servants,
+            quest_name=c.quest,
+            ces=c.ces,
+            current_level=c.current_level,
+            target_level=c.target_level,
+            teapot=c.teapot,
+            box=box,
+        )
+    except BondError as exc:
+        raise QueryError(str(exc)) from exc
+    view["数据说明"] = region_note
+    return Outcome("结果", view)
+
+
+def _bond_max(q: Query, store, naming, region_note: str, box) -> Outcome:
+    from server.calc.bond_view import max_bond_view
+
+    rec = q.recommend
+    if not rec.quest:
+        raise QueryError("请告诉我要在哪个关卡挂羁绊")
+    view = max_bond_view(
+        store,
+        naming,
+        quest_name=rec.quest,
+        required=rec.must_use,
+        budget=rec.cost_cap,
+        teapot=rec.teapot,
+        box=box if (box is not None and (rec.owned_only or True)) else None,
+    )
+    view["数据说明"] = region_note
+    return Outcome("结果", view)

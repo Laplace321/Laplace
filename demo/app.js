@@ -1172,6 +1172,7 @@ function restoreSession(sessionId) {
 
   // 切换到该会话
   currentSessionId = sessionId;
+  if (typeof refreshImportState === "function") refreshImportState(); // 持有数据按会话隔离
   chatHistory = [...session.messages];
 
   // 清空聊天区域并重绘（保留完整样式）
@@ -1225,6 +1226,7 @@ document.getElementById("new-chat-btn").addEventListener("click", () => {
   chatMessages.innerHTML = "";
   chatHistory = [];
   currentSessionId = Date.now().toString(36);
+  if (typeof refreshImportState === "function") refreshImportState(); // 持有数据按会话隔离
   appendWelcomeMessage();
 });
 
@@ -1233,6 +1235,7 @@ document.getElementById("clear-btn").addEventListener("click", () => {
   chatMessages.innerHTML = "";
   chatHistory = [];
   currentSessionId = Date.now().toString(36);
+  if (typeof refreshImportState === "function") refreshImportState(); // 持有数据按会话隔离
   appendWelcomeMessage();
 });
 
@@ -1382,3 +1385,42 @@ document.addEventListener("DOMContentLoaded", () => {
   // 首次访问自动弹出使用说明
   checkFirstVisitHelp();
 });
+
+// === 导入 Chaldea 用户数据（ADR-038；仅后端开启新查询链路时显示）===
+const importBtn = document.getElementById("import-btn");
+const importFile = document.getElementById("import-file");
+
+async function refreshImportState() {
+  if (!importBtn) return;
+  try {
+    const res = await fetch(`/api/userdata/chaldea/status?session_id=${encodeURIComponent(currentSessionId)}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    importBtn.hidden = !data.enabled;
+    importBtn.classList.toggle("imported", !!data.imported);
+  } catch (_) {
+    /* 静默：按钮保持隐藏 */
+  }
+}
+
+if (importBtn && importFile) {
+  importBtn.addEventListener("click", () => importFile.click());
+  importFile.addEventListener("change", async () => {
+    const file = importFile.files && importFile.files[0];
+    importFile.value = "";
+    if (!file) return;
+    try {
+      const res = await fetch(`/api/userdata/chaldea?session_id=${encodeURIComponent(currentSessionId)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: await file.arrayBuffer(),
+      });
+      const data = await res.json().catch(() => ({}));
+      appendMessage("assistant", data.message || (res.ok ? "导入完成" : "导入失败，请稍后再试"), !res.ok);
+      importBtn.classList.toggle("imported", !!data.ok);
+    } catch (_) {
+      appendMessage("assistant", "导入失败，请检查网络后重试", true);
+    }
+  });
+  refreshImportState();
+}

@@ -94,6 +94,7 @@ def _make_fact(
         turns=tuple(_value_row(r, "Turn") for r in raw_rows),
         counts=tuple(_value_row(r, "Count") for r in raw_rows),
         svals_raw=tuple(tuple(r) for r in raw_rows),
+        follower_svals=(tuple(func.get("followerVals") or ()),) if func.get("followerVals") else (),
     )
 
 

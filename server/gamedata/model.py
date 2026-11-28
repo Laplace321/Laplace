@@ -148,6 +148,8 @@ class FuncFact:
     turns: tuple[tuple[int | None, ...], ...] = ()  # 与 values 同形：各等级持续回合（-1 = 不限）
     counts: tuple[tuple[int | None, ...], ...] = ()  # 与 values 同形：各等级生效次数（-1 = 不限）
     svals_raw: tuple[tuple[dict, ...], ...] = field(default=(), compare=False, repr=False)
+    # 助战佩戴时的数值（Atlas followerVals，与 svals_raw 同形；多数函数为空，如「迦勒底午茶时光」助战 +15%）
+    follower_svals: tuple[tuple[dict, ...], ...] = field(default=(), compare=False, repr=False)
 
     def value_at(self, *, level: int = 10, np_level: int = 1, overcharge: int = 1) -> int | None:
         """按等级取原始值。技能用 level；宝具用 np_level × overcharge。越界返回 None。"""

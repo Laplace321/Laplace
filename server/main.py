@@ -527,6 +527,61 @@ async def chat_stream(
     )
 
 
+# ── 玩家数据导入（ADR-038，会话级；仅在新查询链路开启时可用）──────────────────
+
+MAX_USERDATA_BYTES = 30_000_000
+
+
+@app.get("/api/userdata/chaldea/status")
+async def chaldea_import_status(session_id: str = ""):
+    """前端据此决定是否显示「导入 Chaldea 数据」按钮，以及本会话是否已导入。"""
+    from server.gamedata.runtime import query_ir_enabled
+    from server.userdata import session_box
+
+    return {"enabled": query_ir_enabled(), "imported": session_box.get(session_id) is not None}
+
+
+@app.post("/api/userdata/chaldea")
+async def import_chaldea_backup(request: Request, session_id: str = ""):
+    """导入 Chaldea 用户数据备份：只提取持有的从者 / 礼装与羁绊等级，仅本会话内存中有效，不落盘、不写日志。"""
+    import asyncio
+
+    from server.gamedata.runtime import get_query_context, query_ir_enabled
+    from server.userdata import session_box
+    from server.userdata.chaldea_backup import BackupError, parse_chaldea_backup
+
+    if not query_ir_enabled():
+        return JSONResponse({"ok": False, "message": "此功能尚未开放"}, status_code=404)
+    if not session_id:
+        return JSONResponse({"ok": False, "message": "缺少会话信息，请刷新页面后重试"}, status_code=400)
+    length = int(request.headers.get("content-length") or 0)
+    if length > MAX_USERDATA_BYTES:
+        return JSONResponse({"ok": False, "message": "文件过大"}, status_code=413)
+    body = await request.body()
+    if len(body) > MAX_USERDATA_BYTES:
+        return JSONResponse({"ok": False, "message": "文件过大"}, status_code=413)
+    ctx = get_query_context()
+    if ctx is None:
+        return JSONResponse({"ok": False, "message": "资料库暂不可用，请稍后再试"}, status_code=503)
+    store = ctx.stores.get("JP") or next(iter(ctx.stores.values()))  # 日服图鉴最全，图鉴编号各区服一致
+    try:
+        box, summary = await asyncio.to_thread(parse_chaldea_backup, body, store)
+    except BackupError as exc:
+        return JSONResponse({"ok": False, "message": str(exc)}, status_code=400)
+    session_box.put(session_id, box)
+    message = f"已导入：持有从者 {summary.servants} 名、礼装 {summary.ces} 种（仅本次对话有效，不会保存）"
+    if summary.unmatched:
+        message += f"；另有 {summary.unmatched} 项本地资料中暂未收录"
+    return {"ok": True, "message": message}
+
+
+@app.delete("/api/userdata/chaldea")
+async def clear_chaldea_backup(session_id: str = ""):
+    from server.userdata import session_box
+
+    return {"ok": session_box.clear(session_id)}
+
+
 @app.get("/api/health")
 async def health():
     """健康检查（含模型可用性状态）。"""
