@@ -112,3 +112,81 @@ class FuncFact:
         if not (0 <= col_idx < len(row)):
             return None
         return row[col_idx]
+
+
+# ── 关卡与敌人（R2） ─────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Quest:
+    """关卡元数据（来自 nice_war，全量导入）。"""
+
+    id: int
+    name: str
+    original_name: str
+    type: str
+    war_id: int
+    war_name: str
+    spot_name: str
+    recommend_lv: str
+    phases: tuple[int, ...]
+    phases_with_enemies: tuple[int, ...]
+    opened_at: int
+    closed_at: int
+
+
+@dataclass(frozen=True)
+class QuestRestriction:
+    """编队限制，如「仅限某职阶」（individuality + targetVals 为特性 ID）、冠位从者固定出击。"""
+
+    quest_id: int
+    phase: int
+    restriction_id: int
+    type: str
+    range_type: str
+    target_vals: tuple[int, ...]
+    target_vals2: tuple[int, ...]
+    name: str
+    notice: str
+
+
+@dataclass(frozen=True)
+class QuestPhase:
+    """已拉取敌人明细的关卡阶段。"""
+
+    quest_id: int
+    phase: int
+    field_traits: tuple[int, ...]
+    stage_count: int
+
+
+@dataclass(frozen=True)
+class Enemy:
+    """关卡中的一个敌方单位。
+
+    deck=enemy 为登场单位；deck=shift 为多段血条的后续形态，由登场单位的 shift_npc_ids 依次引用。
+    skills / noble_phantasm / passives 保留原始 ID 与等级，供计算器（R6）解析。
+    """
+
+    quest_id: int
+    phase: int
+    wave: int
+    unique_id: int
+    deck: str
+    deck_id: int
+    npc_id: int
+    svt_id: int
+    name: str
+    class_name: str
+    attribute: str
+    lv: int
+    hp: int
+    atk: int
+    death_rate: int
+    charge_turn: int
+    role_type: str
+    traits: tuple[int, ...]
+    shift_npc_ids: tuple[int, ...]
+    skills: tuple[tuple[int, int], ...]  # (skill_id, lv)
+    noble_phantasm: tuple[int, int] | None  # (np_id, lv)
+    passive_ids: tuple[int, ...]

@@ -6,8 +6,8 @@
     "phases": [
       {"id": "R0", "name": "技术审计与重构方案", "status": "done"},
       {"id": "R1", "name": "原生数据模型与效果目录（从者）", "status": "done"},
-      {"id": "R2", "name": "关卡与敌人数据", "status": "in_progress"},
-      {"id": "R3", "name": "从者与礼装数据补全", "status": "todo"},
+      {"id": "R2", "name": "关卡与敌人数据", "status": "done"},
+      {"id": "R3", "name": "从者与礼装数据补全", "status": "next"},
       {"id": "R4", "name": "自动同步与运维", "status": "todo"},
       {"id": "R5", "name": "Agent 工具层", "status": "todo"},
       {"id": "R6", "name": "计算器与智能推荐", "status": "todo"},
@@ -291,10 +291,12 @@
         {"name": "catalog.py", "description": "效果目录：schema+overlay 编译匹配规则（未知 validate 规则加载即报错）；单位由 value_units + BuffAction 推导"},
         {"name": "store.py", "description": "SQLite 事实库（snapshot/entity/skill_variant/func_fact/effect_tag），原子替换构建"},
         {"name": "query.py", "description": "find_entities(effect, sources, beneficiary, min/max_value, level, np_level, overcharge, variant, aggregate)，结果附证据"},
-        {"name": "snapshot.py", "description": "Atlas 快照：info.json 哈希变更检测、下载校验、原子发布、条件触发子技能拉取"}
+        {"name": "snapshot.py", "description": "Atlas 快照：info.json 哈希变更检测、下载校验、原子发布、条件触发子技能拉取；关卡阶段明细按阶段缓存（只补拉缺失）"},
+        {"name": "quests.py", "description": "R2 关卡与敌人：nice_war 全量关卡元数据；按 config/quest_sync.json 选择阶段导入编队限制、场地特性、敌人（波次/HP/特性/技能引用/多段血条）"}
       ],
       "cli": "python -m server.gamedata build [--fetch] [--force] [--region JP|CN]",
-      "outputs": ["server/data/raw/{region}/（原始快照 + manifest，不入库）", "server/data/gamedata_{region}.sqlite（事实库，不入库）"]
+      "queries": ["find_entities", "find_quests", "get_quest_phase"],
+      "outputs": ["server/data/raw/{region}/（原始快照 + manifest，不入库）", "server/data/raw/{region}_quests/（关卡阶段明细缓存，不入库）", "server/data/gamedata_{region}.sqlite（事实库，不入库）"]
     },
     "graph": {
       "description": "自研 DAG 图引擎与状态机：负责节点编排、条件分发、状态持久化和 SSE 流式编排（v0.5.0 引入）",
@@ -533,7 +535,8 @@
           {"name": "coronation/boss/*.json", "description": "戴冠战各职阶 Boss 数据"},
           {"name": "coronation/team/*.json", "description": "戴冠战各职阶配队推荐数据"},
           {"name": "ce_nicknames.json", "description": "概念礼装昵称映射（中文昵称 → 英文正式名）"},
-          {"name": "ce_obtain_map.json", "description": "概念礼装获取方式中文映射与分类说明"}
+          {"name": "ce_obtain_map.json", "description": "概念礼装获取方式中文映射与分类说明"},
+          {"name": "quest_sync.json", "description": "v0.6 关卡敌人明细同步范围（按战争名/战争 ID/关卡类型/关卡 ID 选择）"}
         ]
       },
       "materializedViews": [

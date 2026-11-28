@@ -689,12 +689,21 @@ server/data/raw/{region}/            knowledge/value_units.json + effect_schema.
 实体 → 技能/宝具版本 → 函数 → Buff → 数值轴 → 条件触发子技能
    │ store.py（SQLite：snapshot / entity / skill_variant / func_fact / effect_tag）
    ▼
-query.find_entities(效果, 来源, 受益者, 阈值, 等级, NP/OC, 版本, 合计方式) → 命中 + 证据</code></pre>
+query.find_entities(效果, 来源, 受益者, 阈值, 等级, NP/OC, 版本, 合计方式) → 命中 + 证据
+
+Atlas nice_war（关卡元数据，全量）     config/quest_sync.json（明细同步范围）
+   │ quests.py                              │ snapshot.fetch_quest_phases（按阶段缓存，只补缺失）
+   ▼                                        ▼
+quest / quest_phase / quest_restriction / enemy（波次、HP、特性、技能引用、多段血条）
+   │
+   ▼
+query.find_quests(名称, 类型, 战争) · query.get_quest_phase(关卡, 阶段) → 编队限制 + 按波次敌人</code></pre>
 <ul>
   <li><strong>原生结构</strong>：保留全部技能版本与等级轴（宝具为 OC × NP 等级矩阵），缺失值与 0 区分。</li>
   <li><strong>效果目录</strong>：未知 validate 规则加载即报错；单位由 FuncType / BuffAction 百分比基数推导，不再在查询入口分别换算。</li>
   <li><strong>作用对象</strong>：逐个声明 FuncTargetType 语义（如 <code>ptOther</code> 不含自身），未知枚举进入构建诊断。</li>
   <li><strong>证据</strong>：每条命中附技能版本、函数位置、原始值、换算值、作用对象、触发时机。</li>
+  <li><strong>关卡与敌人（R2）</strong>：多段血条按登场单位 <code>enemyScript.shift</code> 引用后续形态；未同步的阶段查询时明确返回「尚未同步」，不以空列表冒充无敌人。</li>
 </ul>
 </div>
 

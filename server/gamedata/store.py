@@ -16,7 +16,18 @@ from pathlib import Path
 
 from server.gamedata.catalog import EffectCatalog
 from server.gamedata.ingest import IngestResult
-from server.gamedata.model import BuffRef, Entity, FuncFact, SkillVariant, TriggerRef
+from server.gamedata.model import (
+    BuffRef,
+    Enemy,
+    Entity,
+    FuncFact,
+    Quest,
+    QuestPhase,
+    QuestRestriction,
+    SkillVariant,
+    TriggerRef,
+)
+from server.gamedata.quests import QuestIngestResult
 from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
@@ -47,11 +58,113 @@ CREATE TABLE func_fact (
 );
 CREATE TABLE effect_tag (fact_id INTEGER, effect_key TEXT, PRIMARY KEY (fact_id, effect_key));
 CREATE INDEX idx_effect_tag_key ON effect_tag (effect_key);
+CREATE TABLE quest (
+    id INTEGER PRIMARY KEY, name TEXT, original_name TEXT, type TEXT, war_id INTEGER,
+    war_name TEXT, spot_name TEXT, recommend_lv TEXT, phases TEXT, phases_with_enemies TEXT,
+    opened_at INTEGER, closed_at INTEGER
+);
+CREATE INDEX idx_quest_type ON quest (type);
+CREATE TABLE quest_phase (
+    quest_id INTEGER, phase INTEGER, field_traits TEXT, stage_count INTEGER,
+    PRIMARY KEY (quest_id, phase)
+);
+CREATE TABLE quest_restriction (
+    quest_id INTEGER, phase INTEGER, restriction_id INTEGER, type TEXT, range_type TEXT,
+    target_vals TEXT, target_vals2 TEXT, name TEXT, notice TEXT
+);
+CREATE INDEX idx_restriction_phase ON quest_restriction (quest_id, phase);
+CREATE TABLE enemy (
+    quest_id INTEGER, phase INTEGER, wave INTEGER, unique_id INTEGER, deck TEXT, deck_id INTEGER,
+    npc_id INTEGER, svt_id INTEGER, name TEXT, class_name TEXT, attribute TEXT, lv INTEGER,
+    hp INTEGER, atk INTEGER, death_rate INTEGER, charge_turn INTEGER, role_type TEXT,
+    traits TEXT, shift_npc_ids TEXT, skills TEXT, noble_phantasm TEXT, passive_ids TEXT
+);
+CREATE INDEX idx_enemy_phase ON enemy (quest_id, phase);
 """
 
 
-def build_store(path: Path, data: IngestResult, catalog: EffectCatalog, meta: SnapshotMeta) -> dict:
-    """构建事实库并原子替换到 path。返回构建统计（含未知目标、无单位标签等诊断）。"""
+def _insert_quests(conn: sqlite3.Connection, quests: QuestIngestResult) -> None:
+    conn.executemany(
+        "INSERT INTO quest VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        [
+            (
+                q.id,
+                q.name,
+                q.original_name,
+                q.type,
+                q.war_id,
+                q.war_name,
+                q.spot_name,
+                q.recommend_lv,
+                json.dumps(q.phases),
+                json.dumps(q.phases_with_enemies),
+                q.opened_at,
+                q.closed_at,
+            )
+            for q in quests.quests
+        ],
+    )
+    conn.executemany(
+        "INSERT INTO quest_phase VALUES (?,?,?,?)",
+        [(p.quest_id, p.phase, json.dumps(p.field_traits), p.stage_count) for p in quests.phases],
+    )
+    conn.executemany(
+        "INSERT INTO quest_restriction VALUES (?,?,?,?,?,?,?,?,?)",
+        [
+            (
+                r.quest_id,
+                r.phase,
+                r.restriction_id,
+                r.type,
+                r.range_type,
+                json.dumps(r.target_vals),
+                json.dumps(r.target_vals2),
+                r.name,
+                r.notice,
+            )
+            for r in quests.restrictions
+        ],
+    )
+    conn.executemany(
+        "INSERT INTO enemy VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        [
+            (
+                e.quest_id,
+                e.phase,
+                e.wave,
+                e.unique_id,
+                e.deck,
+                e.deck_id,
+                e.npc_id,
+                e.svt_id,
+                e.name,
+                e.class_name,
+                e.attribute,
+                e.lv,
+                e.hp,
+                e.atk,
+                e.death_rate,
+                e.charge_turn,
+                e.role_type,
+                json.dumps(e.traits),
+                json.dumps(e.shift_npc_ids),
+                json.dumps(e.skills),
+                json.dumps(e.noble_phantasm),
+                json.dumps(e.passive_ids),
+            )
+            for e in quests.enemies
+        ],
+    )
+
+
+def build_store(
+    path: Path,
+    data: IngestResult,
+    catalog: EffectCatalog,
+    meta: SnapshotMeta,
+    quests: QuestIngestResult | None = None,
+) -> dict:
+    """构建事实库并原子替换到 path。返回构建统计（含未知目标、缺失子技能、缺失关卡阶段等诊断）。"""
     tmp = path.with_suffix(path.suffix + ".building")
     tmp.unlink(missing_ok=True)
     conn = sqlite3.connect(tmp)
@@ -102,6 +215,8 @@ def build_store(path: Path, data: IngestResult, catalog: EffectCatalog, meta: Sn
             for key in catalog.match(f):
                 tag_rows.append((fact_id, key))
         conn.executemany("INSERT OR IGNORE INTO effect_tag VALUES (?,?)", tag_rows)
+        if quests is not None:
+            _insert_quests(conn, quests)
         tagged = len(tag_rows)
         stats = {
             "entities": len(data.entities),
@@ -112,6 +227,10 @@ def build_store(path: Path, data: IngestResult, catalog: EffectCatalog, meta: Sn
             "triggered_facts": sum(1 for f in data.facts if f.trigger),
             "missing_trigger_skills": sorted(data.missing_trigger_skills),
             "unmatchable_effects": catalog.diagnostics.get("unmatchable", []),
+            "quests": len(quests.quests) if quests else 0,
+            "quest_phases_with_detail": len(quests.phases) if quests else 0,
+            "enemies": len(quests.enemies) if quests else 0,
+            "missing_quest_phases": [list(p) for p in quests.missing_phases] if quests else [],
         }
         conn.execute(
             "INSERT INTO snapshot VALUES (?,?,?,?,?,?,?,?)",
@@ -173,6 +292,113 @@ class FactStore:
             tuple(sorted(keys)),
         ).fetchall()
         return [(_row_to_fact(r), frozenset(r["tags"].split(","))) for r in rows]
+
+    # ── 关卡 ──
+
+    def quests(
+        self,
+        *,
+        name_contains: str | None = None,
+        quest_type: str | None = None,
+        war_id: int | None = None,
+        with_detail_only: bool = False,
+        limit: int = 50,
+    ) -> list[Quest]:
+        sql = "SELECT * FROM quest WHERE 1=1"
+        args: list = []
+        if name_contains:
+            sql += " AND (name LIKE ? OR original_name LIKE ? OR war_name LIKE ?)"
+            args += [f"%{name_contains}%"] * 3
+        if quest_type:
+            sql += " AND type = ?"
+            args.append(quest_type)
+        if war_id is not None:
+            sql += " AND war_id = ?"
+            args.append(war_id)
+        if with_detail_only:
+            sql += " AND id IN (SELECT quest_id FROM quest_phase)"
+        sql += " ORDER BY war_id, id LIMIT ?"
+        args.append(limit)
+        return [_row_to_quest(r) for r in self._conn.execute(sql, args)]
+
+    def quest(self, quest_id: int) -> Quest | None:
+        row = self._conn.execute("SELECT * FROM quest WHERE id = ?", (quest_id,)).fetchone()
+        return _row_to_quest(row) if row else None
+
+    def quest_phase(self, quest_id: int, phase: int) -> QuestPhase | None:
+        r = self._conn.execute("SELECT * FROM quest_phase WHERE quest_id=? AND phase=?", (quest_id, phase)).fetchone()
+        if r is None:
+            return None
+        return QuestPhase(r["quest_id"], r["phase"], tuple(json.loads(r["field_traits"])), r["stage_count"])
+
+    def restrictions(self, quest_id: int, phase: int) -> list[QuestRestriction]:
+        rows = self._conn.execute("SELECT * FROM quest_restriction WHERE quest_id=? AND phase=?", (quest_id, phase))
+        return [
+            QuestRestriction(
+                r["quest_id"],
+                r["phase"],
+                r["restriction_id"],
+                r["type"],
+                r["range_type"],
+                tuple(json.loads(r["target_vals"])),
+                tuple(json.loads(r["target_vals2"])),
+                r["name"],
+                r["notice"],
+            )
+            for r in rows
+        ]
+
+    def enemies(self, quest_id: int, phase: int) -> list[Enemy]:
+        rows = self._conn.execute(
+            "SELECT * FROM enemy WHERE quest_id=? AND phase=? ORDER BY wave, deck, deck_id", (quest_id, phase)
+        )
+        result = []
+        for r in rows:
+            np_raw = json.loads(r["noble_phantasm"])
+            result.append(
+                Enemy(
+                    quest_id=r["quest_id"],
+                    phase=r["phase"],
+                    wave=r["wave"],
+                    unique_id=r["unique_id"],
+                    deck=r["deck"],
+                    deck_id=r["deck_id"],
+                    npc_id=r["npc_id"],
+                    svt_id=r["svt_id"],
+                    name=r["name"],
+                    class_name=r["class_name"],
+                    attribute=r["attribute"],
+                    lv=r["lv"],
+                    hp=r["hp"],
+                    atk=r["atk"],
+                    death_rate=r["death_rate"],
+                    charge_turn=r["charge_turn"],
+                    role_type=r["role_type"],
+                    traits=tuple(json.loads(r["traits"])),
+                    shift_npc_ids=tuple(json.loads(r["shift_npc_ids"])),
+                    skills=tuple(tuple(x) for x in json.loads(r["skills"])),
+                    noble_phantasm=tuple(np_raw) if np_raw else None,
+                    passive_ids=tuple(json.loads(r["passive_ids"])),
+                )
+            )
+        return result
+
+
+def _row_to_quest(r: sqlite3.Row) -> Quest:
+    return Quest(
+        id=r["id"],
+        name=r["name"],
+        original_name=r["original_name"],
+        type=r["type"],
+        war_id=r["war_id"],
+        war_name=r["war_name"],
+        spot_name=r["spot_name"],
+        recommend_lv=r["recommend_lv"],
+        phases=tuple(json.loads(r["phases"])),
+        phases_with_enemies=tuple(json.loads(r["phases_with_enemies"])),
+        opened_at=r["opened_at"],
+        closed_at=r["closed_at"],
+    )
 
 
 def _row_to_fact(r: sqlite3.Row) -> FuncFact:

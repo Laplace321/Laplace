@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from server.gamedata.catalog import EffectCatalog
-from server.gamedata.model import SOURCE_KINDS, Entity, FuncFact, SourceKind
+from server.gamedata.model import SOURCE_KINDS, Enemy, Entity, FuncFact, Quest, QuestRestriction, SourceKind
 from server.gamedata.store import FactStore
 
 Beneficiary = Literal["any", "self", "other_ally", "all_allies", "enemy"]
@@ -180,3 +180,91 @@ def find_entities(
         matches.append(Match(entity=entity, score=score, evidence=ordered))
     matches.sort(key=lambda m: (-(m.score or 0), m.entity.collection_no))
     return matches
+
+
+# ── 关卡与敌人（R2） ─────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class EnemyView:
+    """一个登场敌人及其多段血条（hp_bars[0] 为首段，后续为 shift 形态）。"""
+
+    enemy: Enemy
+    hp_bars: tuple[int, ...]
+    forms: tuple[Enemy, ...]
+
+    @property
+    def total_hp(self) -> int:
+        return sum(self.hp_bars)
+
+
+@dataclass(frozen=True)
+class QuestPhaseView:
+    quest: Quest
+    phase: int
+    field_traits: tuple[int, ...]
+    restrictions: tuple[QuestRestriction, ...]
+    waves: tuple[tuple[EnemyView, ...], ...]
+    unresolved_shift_npc_ids: tuple[int, ...] = ()
+
+
+def find_quests(
+    store: FactStore,
+    *,
+    name_contains: str | None = None,
+    quest_type: str | None = None,
+    war_id: int | None = None,
+    with_detail_only: bool = False,
+    limit: int = 50,
+) -> list[Quest]:
+    """按名称（关卡/战争，含日文原名）、类型、战争检索关卡。"""
+    if limit < 1:
+        raise QueryError("limit 必须为正数")
+    return store.quests(
+        name_contains=name_contains,
+        quest_type=quest_type,
+        war_id=war_id,
+        with_detail_only=with_detail_only,
+        limit=limit,
+    )
+
+
+def get_quest_phase(store: FactStore, quest_id: int, phase: int) -> QuestPhaseView:
+    """取某关卡阶段的编队限制、场地特性与按波次排列的敌人（含多段血条）。
+
+    阶段未拉取明细时抛出 QueryError（由上层转为「资料不足」），不返回空敌人列表冒充无敌人。
+    """
+    quest = store.quest(quest_id)
+    if quest is None:
+        raise QueryError(f"没有关卡 {quest_id}")
+    detail = store.quest_phase(quest_id, phase)
+    if detail is None:
+        raise QueryError(f"关卡 {quest.name} 第 {phase} 阶段尚未同步敌人明细")
+    enemies = store.enemies(quest_id, phase)
+    by_wave: dict[int, list[Enemy]] = defaultdict(list)
+    for e in enemies:
+        by_wave[e.wave].append(e)
+    unresolved: list[int] = []
+    waves: list[tuple[EnemyView, ...]] = []
+    for wave in sorted(by_wave):
+        members = by_wave[wave]
+        shift_by_npc = {e.npc_id: e for e in members if e.deck == "shift"}
+        views = []
+        for e in sorted((m for m in members if m.deck != "shift"), key=lambda m: m.deck_id):
+            forms = [e]
+            for npc in e.shift_npc_ids:
+                nxt = shift_by_npc.get(npc)
+                if nxt is None:
+                    unresolved.append(npc)
+                    continue
+                forms.append(nxt)
+            views.append(EnemyView(enemy=e, hp_bars=tuple(f.hp for f in forms), forms=tuple(forms)))
+        waves.append(tuple(views))
+    return QuestPhaseView(
+        quest=quest,
+        phase=phase,
+        field_traits=detail.field_traits,
+        restrictions=tuple(store.restrictions(quest_id, phase)),
+        waves=tuple(waves),
+        unresolved_shift_npc_ids=tuple(unresolved),
+    )

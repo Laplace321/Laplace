@@ -26,7 +26,7 @@ class IngestResult:
     missing_trigger_skills: set[int] = field(default_factory=set)
 
 
-def _trait_ids(items: Iterable) -> tuple[int, ...]:
+def trait_ids(items: Iterable) -> tuple[int, ...]:
     return tuple(int(t["id"]) if isinstance(t, dict) else int(t) for t in items or ())
 
 
@@ -53,9 +53,9 @@ def _make_fact(
         buff = BuffRef(
             id=int(b.get("id", 0)),
             type=b.get("type", ""),
-            ck_self=_trait_ids(b.get("ckSelfIndv")),
-            ck_op=_trait_ids(b.get("ckOpIndv")),
-            vals=_trait_ids(b.get("vals")),
+            ck_self=trait_ids(b.get("ckSelfIndv")),
+            ck_op=trait_ids(b.get("ckOpIndv")),
+            vals=trait_ids(b.get("vals")),
         )
     return FuncFact(
         entity_id=entity_id,
@@ -68,8 +68,8 @@ def _make_fact(
         team=team,
         player_visible=is_player_visible(func_type, team, target_raw),
         buff=buff,
-        functvals=_trait_ids(func.get("functvals")),
-        trait_vals=_trait_ids(func.get("traitVals")),
+        functvals=trait_ids(func.get("functvals")),
+        trait_vals=trait_ids(func.get("traitVals")),
         values=tuple(_value_row(r) for r in raw_rows),
         trigger=trigger,
         svals_raw=tuple(tuple(r) for r in raw_rows),
