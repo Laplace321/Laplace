@@ -1,6 +1,6 @@
 # ADR-038: 羁绊计算与最大羁绊配队（R6.1）
 
-**状态**: 已决策
+**状态**: 已实施（R6.1）
 **日期**: 2026-11-29
 **决策者**: Laplace
 **关联**: [讨论稿](../architecture-discussions/ADR-038-bond-calculator.md)、ADR-034（独立实现 + 对照）、ADR-036（分享链接）、ADR-037（查询中间语言）
@@ -21,3 +21,4 @@ Chaldea 2.6.2 新增「队伍最大羁绊求解器」。Laplace 以对话方式�
 
 - 新增 L5 目录 `server/calc/`；L2 增加关卡羁绊 / 经验、羁绊曲线与常量表；L7 增加用户数据上传入口（会话级）。
 - 查询中间语言增加 `意图: 计算` 与 `推荐.目标: 羁绊最大`。
+- 实施（R6.1）：`server/calc/bond.py`、`bond_solver.py`、`bond_view.py`；`server/userdata/chaldea_backup.py`、`session_box.py`；`POST/DELETE /api/userdata/chaldea`；分类器在新链路开启时把羁绊计算归入链路 A。

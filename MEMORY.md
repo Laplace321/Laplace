@@ -7,7 +7,7 @@
 
 ## 当前迭代计划 (Next Steps)
 
-0. **[进行中] v0.6 整体重构（ADR-033）**: 进度看板 `docs/REFACTOR_PLAN.md`（R0–R8）。R0–R4 已完成并合并 develop；R4 同步已在服务器运行（cron 每 6 小时，状态 `server/data/gamedata_sync_status.json`）；R4.5 首轮审计完成（`python -m server.gamedata audit`，棘轮基线）；R5.1 链路 B 内容域已迁入（`content.py` / `content_query.py`）；R5.2 L2 详情字段、R5.3 L3 语义层完成（`config/effect_semantics.json` 仅新数据层读取，R8 合并进 overlay）；R5.4 L4 实体工具完成（`entity_view.py`）；R5.5 查询中间语言完成（ADR-037：`ir.py` / `ir_exec.py`，评测 `python -m server.gamedata eval-ir`）；R5.6 编排层接入完成（`nodes/query_ir.py`，开关 `LAPLACE_QUERY_PATH=ir` 默认关闭，R8 切换并删除旧链路；模型顺序见 `docs/audits/2026-11-28-llm-model-selection.md`）；R5.7 Chaldea 分享链接讲解完成（`gamedata/share_link.py`、`nodes/share_link.py`，L2 新增魔术礼装，解析器 r5g）；R6.0 计算输入完成（`gamedata/constants.py`，解析器 r6a）；下一步 R6.1 羁绊计算与最大羁绊求解（ADR-038）→ NP → 伤害 → 配队；本机 MCP 在 R7 实现。每阶段须同步架构图/需求描述/更新日志（AGENTS.md §16）。
+0. **[进行中] v0.6 整体重构（ADR-033）**: 进度看板 `docs/REFACTOR_PLAN.md`（R0–R8）。R0–R4 已完成并合并 develop；R4 同步已在服务器运行（cron 每 6 小时，状态 `server/data/gamedata_sync_status.json`）；R4.5 首轮审计完成（`python -m server.gamedata audit`，棘轮基线）；R5.1 链路 B 内容域已迁入（`content.py` / `content_query.py`）；R5.2 L2 详情字段、R5.3 L3 语义层完成（`config/effect_semantics.json` 仅新数据层读取，R8 合并进 overlay）；R5.4 L4 实体工具完成（`entity_view.py`）；R5.5 查询中间语言完成（ADR-037：`ir.py` / `ir_exec.py`，评测 `python -m server.gamedata eval-ir`）；R5.6 编排层接入完成（`nodes/query_ir.py`，开关 `LAPLACE_QUERY_PATH=ir` 默认关闭，R8 切换并删除旧链路；模型顺序见 `docs/audits/2026-11-28-llm-model-selection.md`）；R5.7 Chaldea 分享链接讲解完成（`gamedata/share_link.py`、`nodes/share_link.py`，L2 新增魔术礼装，解析器 r5g）；R6.0 计算输入完成（`gamedata/constants.py`，解析器 r6a）；R6.1 羁绊计算与最大羁绊求解完成（`server/calc/`、`server/userdata/`，解析器 r6b）；下一步 R6.2 首回合 NP → 伤害 → 配队；本机 MCP 在 R7 实现。每阶段须同步架构图/需求描述/更新日志（AGENTS.md §16）。
 1. **Phase 5 全部完成**：P1（5/5）+ P2（4/4：LLM Retry、前端体验补齐、异步日志、工程自动化）。下一步进入 Phase 6。详见 `需求描述.md`。
 2. **多语言 UI 本地化支持 (I18n)**: 按照系统本地的语言（Locale）做显示。
 3. **更多查询维度的支持**: 增加指令卡性能、宝具 NP 回收等进阶硬核数值查询。
@@ -21,6 +21,8 @@
 - **线上访问日志格式报错**: uvicorn 日志配置在部分记录上抛 `KeyError: 'client_addr'`（非致命，2026-11-28 前已存在），待修
 - **国服活动名部分为日文**: Atlas 国服导出的部分登录奖励 / 宣传条目未翻译（L0 数据缺口）；IR 默认只列可参与活动，影响已降低，切换前需评估是否补译
 - **大模型渠道**: 2026-11-28 本地 `.env` 已换新 obaocloud 密钥，模型改为 gpt-6.1-sol,claude-sonnet-5.5,gpt-5.4-mini（旧名 gpt-5.5 / claude-haiku-4-5 / minimax-m2.7 在该渠道不存在）；百炼 qwen-plus 报欠费 / 额度超限。2026-11-28 已经授权同步到线上 `.env`（备份 `/opt/laplace/.env.bak-20261128-models`）并按标准命令重建 `laplace` 容器，健康检查 200
+- **服务器同步需更新到 r6b**: 解析器 r6a（计算输入）/ r6b（助战数值），服务器同步仍在 0fa5e8e，更新需 Laplace 授权
+- **会话持有数据仅存进程内存**: 服务重启后需重新导入（回答会说明按全部可用计算）
 - **「辅助」歧义**: 查询中间语言中既可指辅助型从者也可指辅助型宝具（gpt-5.4 评测中误判），待处理
 - **旧数据层已知误标（重构中不再修补）**: 两个 NP 查询入口单位不一致（2 vs 43）；对敌方充能、解除自身防御强化被标成玩家效果。新链路见 ADR-033
 

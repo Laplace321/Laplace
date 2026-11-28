@@ -35,7 +35,7 @@ from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
 # 解析/建模逻辑变化时递增：同步发现现有库版本不同会强制重建（代码与数据一致）
-PARSER_VERSION = "2026.11.29-r6a"
+PARSER_VERSION = "2026.11.29-r6b"
 
 _SCHEMA = """
 CREATE TABLE snapshot (
@@ -68,7 +68,7 @@ CREATE TABLE func_fact (
     func_id INTEGER, func_type TEXT, target_type TEXT, team TEXT,
     player_visible INTEGER, buff_id INTEGER, buff_type TEXT, buff_ck_self TEXT,
     buff_ck_op TEXT, buff_vals TEXT, functvals TEXT, trait_vals TEXT, value_matrix TEXT,
-    turn_matrix TEXT, count_matrix TEXT, svals_raw TEXT,
+    turn_matrix TEXT, count_matrix TEXT, svals_raw TEXT, follower_svals TEXT,
     UNIQUE (entity_id, source, owner_id, position, trigger_skill_id, sub_position)
 );
 CREATE TABLE effect_tag (fact_id INTEGER, effect_key TEXT, PRIMARY KEY (fact_id, effect_key));
@@ -319,7 +319,7 @@ def build_store(
                 unknown_targets[f.target.raw] += 1
             b = f.buff
             conn.execute(
-                "INSERT INTO func_fact VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO func_fact VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     fact_id,
                     f.entity_id,
@@ -347,6 +347,7 @@ def build_store(
                     json.dumps(f.turns),
                     json.dumps(f.counts),
                     json.dumps(f.svals_raw, ensure_ascii=False),
+                    json.dumps(f.follower_svals, ensure_ascii=False),
                 ),
             )
             for key in catalog.match(f):
@@ -744,6 +745,9 @@ def _row_to_fact(r: sqlite3.Row) -> FuncFact:
         values=tuple(tuple(row) for row in json.loads(r["value_matrix"])),
         turns=tuple(tuple(row) for row in json.loads(r["turn_matrix"] or "[]")),
         svals_raw=tuple(tuple(row) for row in json.loads(r["svals_raw"] or "[]")),
+        follower_svals=tuple(
+            tuple(row) for row in json.loads((r["follower_svals"] if "follower_svals" in r.keys() else None) or "[]")
+        ),
         counts=tuple(tuple(row) for row in json.loads(r["count_matrix"] or "[]")),
         trigger=(
             TriggerRef(

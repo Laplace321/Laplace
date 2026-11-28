@@ -24,6 +24,7 @@ from server.llm import chat_completion
 from server.logger import Phase, log_trace_event
 from server.prompts import build_query_ir_prompt, build_query_ir_user_message, get_ir_generation_prompt
 from server.skills.executor import ExecutionResult
+from server.userdata import session_box
 
 MAX_REPAIRS = 2
 NOT_UNDERSTOOD = "我没能理解要查什么，可以换个说法，或者说得更具体一些吗？"
@@ -111,7 +112,7 @@ async def _plan(
         state.trace_total_tokens += usage.get("total_tokens", 0)
         ir = response
         state.extras["ir_attempts"] = attempt + 1
-        outcome = await asyncio.to_thread(run, ir, ctx)
+        outcome = await asyncio.to_thread(run, ir, ctx, session_box.get(state.session_id))
         await log_trace_event(
             state.trace_id,
             Phase.QUERY_IR_PLAN,
