@@ -115,6 +115,8 @@ class MysticCodeSkill:
     name_cn: str | None = None
     # 充能函数（R6.2）：(作用对象 funcTargetType, 各技能等级的 Value)；Value 单位 1/100 %
     np_charges: tuple[tuple[str, tuple[int, ...]], ...] = ()
+    # 附加状态（R6.3）：(作用对象, Buff 类型, 各技能等级的 Value, ckSelfIndv, ckOpIndv)
+    buffs: tuple[tuple[str, str, tuple[int, ...], tuple[int, ...], tuple[int, ...]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -137,6 +139,12 @@ class ContentIngestResult:
     drops: list[Drop] = field(default_factory=list)
     mystic_codes: list[MysticCode] = field(default_factory=list)
     constants: GameConstants | None = None  # 计算用常量与关系表（R6.0）
+
+
+def _signed_traits(items) -> tuple[int, ...]:
+    from server.gamedata.ingest import trait_ids
+
+    return trait_ids(items or ())
 
 
 def _clean(text: str | None) -> str:
@@ -263,6 +271,17 @@ def ingest_content(
                     )
                     for f in sk.get("functions", [])
                     if f.get("funcType") == "gainNp"
+                ),
+                buffs=tuple(
+                    (
+                        str(f.get("funcTargetType", "")),
+                        str((f.get("buffs") or [{}])[0].get("type", "")),
+                        tuple(int(sv.get("Value", 0) or 0) for sv in f.get("svals", []) if isinstance(sv, dict)),
+                        _signed_traits((f.get("buffs") or [{}])[0].get("ckSelfIndv")),
+                        _signed_traits((f.get("buffs") or [{}])[0].get("ckOpIndv")),
+                    )
+                    for f in sk.get("functions", [])
+                    if str(f.get("funcType", "")).startswith("addState") and f.get("buffs")
                 ),
             )
             for i, sk in enumerate(mc.get("skills", []))

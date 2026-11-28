@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 GOLDEN = ROOT / "tests" / "fixtures" / "damage_golden_chaldea.json"
 DB = ROOT / "server" / "data" / "gamedata_JP.sqlite"
 ACTIONS = ROOT / "server" / "data" / "raw" / "JP" / "NiceBuffList.ActionList.json"
+INTEGRATION = ROOT / "tests" / "fixtures" / "damage_integration_chaldea.json"
+CARD_NAMES = {"1": "蓝卡（Arts）", "2": "红卡（Buster）", "3": "绿卡（Quick）"}
 CLASSES = (
     "saber",
     "archer",
@@ -66,9 +68,13 @@ BUCKETS = [
         "damage（upDamage，限定敌方特性）、criticalDamage",
         "damage",
     ),
-    ("C 威力（宝具）", "特攻状态 − 特攻耐性 + 宝具威力提升", "damage、npdamage（upNpdamage）", "npdamage"),
+    (
+        "C 威力（宝具）",
+        "特攻状态 − 特攻耐性 + 宝具威力提升 + 特殊威力",
+        "damage、npdamage（upNpdamage）、damageSpecial（upDamageSpecial，当前数据无实例）",
+        "npdamage",
+    ),
     ("D 宝具特攻", "宝具自带特攻倍率（独立乘区）", "宝具函数的 Correction（如杨贵妃 150%–250%）", None),
-    ("特殊威力", "damageSpecial（独立乘区，见第五节待确认）", "damageSpecial（upDamageSpecial）", "damageSpecial"),
     (
         "固定值",
         "伤害附加 / 被伤害减免（乘完后加减）",
@@ -112,7 +118,7 @@ def main(out=sys.stdout) -> int:
     w("## 一、公式与乘区（我的理解）\n\n")
     w(
         "```\n宝具  = ATK × 0.23 × 宝具倍率 × [A] 卡色补正 × (1 + 卡色性能 − 卡色耐性) × 职阶攻击补正 × 职阶克制 × 属性克制\n"
-        "        × [B] (1 + 攻击力 − 防御力 − 特防) × [C] (1 + 特攻 − 特攻耐性 + 宝具威力) × [D] 宝具特攻倍率 × 随机数 × Hit合计/100\n"
+        "        × [B] (1 + 攻击力 − 防御力 − 特防) × [C] (1 + 特攻 − 特攻耐性 + 宝具威力 + 特殊威力) × [D] 宝具特攻倍率 × 随机数 × Hit合计/100\n"
         "        ± 伤害附加 / 被伤害减免\n"
         "指令卡 = ATK × 0.23 × [A] (卡色补正 × 卡位 × (1 + 卡色性能 − 卡色耐性) + 首卡加成) × 职阶攻击补正 × 职阶克制 × 属性克制\n"
         "        × [B] × 暴击(1 + 暴击补正) × [C] (1 + 特攻 − 特攻耐性 + 暴击威力 × 暴击补正) × Extra 补正 × 随机数 × Hit合计/100\n"
@@ -172,7 +178,7 @@ def main(out=sys.stdout) -> int:
         if c["分组"] != group:
             group = c["分组"]
             w(
-                f"\n### {group}\n\n| 样本 | 改动 | A | 职阶×克制×属性 | B | C | D / 特殊 | 其他 | 结果 | Chaldea | |\n|---|---|---|---|---|---|---|---|---|---|---|\n"
+                f"\n### {group}\n\n| 样本 | 改动 | A | 职阶×克制×属性 | B | C | D | 其他 | 结果 | Chaldea | |\n|---|---|---|---|---|---|---|---|---|---|---|\n"
             )
         f = r.factors
         changed = "、".join(
@@ -193,33 +199,38 @@ def main(out=sys.stdout) -> int:
             other.append(f"红链 +{f['红链加成']:g}")
         w(
             f"| {c['名称']} | {changed or '—'} | {f['A 卡色补正']:.4g} | {cls} | {f['B 攻防']:.4g} | {f['C 威力']:.4g} | "
-            f"{(f'{d:g}' if d else '—')} / {f['特殊威力']:g} | {'；'.join(other)} | {r.total:,} | {c['期望']:,} | {'✓' if ok else '✗'} |\n"
+            f"{(f'{d:g}' if d else '—')} | {'；'.join(other)} | {r.total:,} | {c['期望']:,} | {'✓' if ok else '✗'} |\n"
         )
     w(f"\n**合计：{passed} / {len(cases)} 一致。**\n\n")
 
     w("## 四、核对中的发现\n\n")
     w(
         "1. **参数基数不统一（我曾换算错）**：Chaldea 样本中攻击 / 卡色 / 防御类加成带 1000 基数（1700 = +70%），"
-        "特攻 / 宝具威力 / 暴击威力不带基数（950 = +95%）。最初把弗拉德三世的宝具威力 950 当成 −5%，结果差约 2 倍；改正后一致。"
-        "本项目统一使用「净值千分比、不带基数」（500 = +50%），避免同类错误。\n"
+        "特攻 / 宝具威力 / 暴击威力不带基数（950 = +95%）。证据：同一文件中「特攻 200 + 宝具威力 200」与「特攻 400」同为 17,559（+40%）；"
+        "弗拉德三世只有按 +95% 才得到 954,401（按 −5% 得 464,964，按 +950% 得 5,139,082，按宝具威力上限 +400% 得 2,447,182）。"
+        "本项目统一使用「净值千分比、不带基数」（500 = +50%）。\n"
     )
     w(
         "2. **游戏以单精度浮点逐项相乘**：用双精度计算时，杨贵妃 NP5 OC4 得 85,618（精确值 85,443.001875 + 175），Chaldea 为 85,617；"
         "弗拉德三世差 1。改为单精度逐项相乘后，经对 10 个主要因子的全部排列检验，找到使 47 条全部一致的顺序，并据此实现："
-        "ATK → 宝具倍率 → A → 职阶攻击补正 → 职阶克制 → 属性克制 → 随机数 → 0.23 → D → B → C → 暴击 → 特殊威力 → Extra → Hit 合计。"
+        "ATK → 宝具倍率 → A → 职阶攻击补正 → 职阶克制 → 属性克制 → 随机数 → 0.23 → D → B → C → 暴击 → Extra → Hit 合计。"
         "（B / C / D 之间有多种顺序都一致；职阶克制的位置样本无法约束，放在职阶攻击补正之后。）\n"
     )
     w("3. **职阶克制方向**：数据为「攻击方 → 防守方」，枪打弓 2.0、枪打剑 0.5（剑克枪、枪克弓、弓克剑）。\n")
     w(
-        "4. **狂阶攻击系数与我的先验知识不一致**：日服 / 国服数据中狂阶打剑、弓、狂、裁等为 **1.5**（打盾 1.0、打降临者 0.5），"
-        "而我原先的认知是「狂阶打所有职阶 2.0」。计算一律以游戏数据为准；本批样本未覆盖狂阶攻击，无法旁证。\n\n"
+        "4. **狂阶攻击系数为 1.5**（打剑、弓、狂、裁定者等；打盾 1.0、打降临者 0.5）：与我原先的先验（2.0）不同，"
+        "Laplace 于 2026-11-29 确认数据正确。\n"
+    )
+    w(
+        "5. **特殊威力（damageSpecial）并入 C 区**：Laplace 确认「除宝具自带特攻为 D 区外，威力提升类均为 C 区」；"
+        "日服全部导出与关卡敌人数据中无任何技能使用该 Buff，合并不影响现有结果。\n\n"
     )
 
-    w("## 五、请确认 / 尚未覆盖\n\n")
-    w("- **狂阶攻击系数**：数据为 1.5（第四节第 4 条），请确认与你对游戏的了解是否一致。\n")
-    w("- **特殊威力（damageSpecial）**单独成乘区（当前实现）还是并入 C 区：单独 +40% 时两者结果相同，样本无法区分。\n")
+    integ_ok = _integration_section(st, w)
+
+    w("## 六、尚未覆盖\n\n")
     w(
-        "- **各乘区上限**：第一节列出的是游戏 Buff 规则表中的 maxRate；本批样本未触及上限，接入编队 Buff 时按规则表截断并补充样本。\n"
+        "- **各乘区上限**：已按规则表截断（单测用重复技能触发卡色性能上限 +400%），但联动样本未触及上限，尚无游戏内期望值对照。\n"
     )
     w(
         "- **宝具特殊形式**：按敌人特性特攻（damageNpIndividual）、按状态特攻（damageNpStateIndividualFix，杨贵妃）只验证了倍率本身，"
@@ -227,7 +238,52 @@ def main(out=sys.stdout) -> int:
     )
     w("- **NP 回收与产星**：Chaldea 另有 NP 获取的样本（含单精度测试），在伤害之后实现。\n")
     st.close()
-    return 0 if passed == len(cases) else 1
+    return 0 if passed == len(cases) and integ_ok else 1
+
+
+def _num(v) -> str:
+    return f"{v:,.4f}".rstrip("0").rstrip(".") if isinstance(v, float) else f"{v:,}"
+
+
+def _integration_section(st, w) -> bool:
+    from server.calc.attack import EnemyTarget, SkillUse, fighter_from_spec, np_damage, prepare_attack
+
+    cases = json.loads(INTEGRATION.read_text(encoding="utf-8"))
+    enemy = EnemyTarget("天属性术阶", "caster", "sky", frozenset())
+    w("## 五、编队 Buff 归集核对（R6.3b）\n\n")
+    w(
+        "> 样本来自 Chaldea `test/app/battle/battle_test.dart` 的整场模拟（只取编队、技能使用与期望值）。"
+        "敌人为天属性术阶、无特性；Chaldea 固定随机数 0.9，对照本项目的最低值。"
+        "下表逐条列出每个 Buff 来自哪个技能、落入哪个乘区，以及因条件不满足而未计入的项目。\n\n"
+    )
+    ok_all = True
+    for i, c in enumerate(cases, 1):
+        team = [fighter_from_spec(s) for s in c["编队"]]
+        setup = prepare_attack(st, team, skills_used=[SkillUse(a, n) for a, n in c["技能"]])
+        r = np_damage(st, setup, [enemy])[0]
+        ok = r.low == c["期望"]
+        ok_all &= ok
+        w(f"### 5.{i} {c['名称']}：{r.low:,} / Chaldea {c['期望']:,} {'✓' if ok else '✗'}\n\n")
+        w(f"- ATK：{setup.atk_note} = **{setup.atk:,}**\n")
+        w(
+            f"- 宝具：{setup.np_variant.name_cn or setup.np_variant.name}，卡色 {CARD_NAMES.get(setup.np_card, setup.np_card)}，Hit 合计 {setup.hits}%\n\n"
+        )
+        if r.applied:
+            w("| 计入的 Buff |\n|:--|\n")
+            for a in r.applied:
+                w(f"| {a} |\n")
+            w("\n")
+        else:
+            w("（无计入的 Buff）\n\n")
+        for s in r.skipped:
+            w(f"- 未计入：{s}\n")
+        for n in setup.notes:
+            w(f"- 注意：{n}\n")
+        w("\n| 因子 | 值 |\n|:--|--:|\n")
+        for k, v in r.factors.items():
+            w(f"| {k} | {_num(v)} |\n")
+        w("\n")
+    return ok_all
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@
           × [A] 卡色补正 × (1 + 卡色性能提升 − 卡色耐性)
           × 职阶攻击补正 × 职阶克制 × 属性克制
           × [B] (1 + 攻击力提升 − 防御力提升 − 特防)
-          × [C] (1 + 特攻状态 − 特攻耐性 + 宝具威力提升)
+          × [C] (1 + 特攻状态 − 特攻耐性 + 宝具威力提升 + 特殊威力)
           × [D] 宝具特攻倍率
           × 随机数 × Hit 合计 / 100
           ± 伤害附加 / 被伤害减免
@@ -24,7 +24,7 @@
 Buff 归集（从技能、礼装、被动按 L3 语义汇总到各乘区）在 ``damage_buffs.py``。
 每次计算返回各乘区数值，供分步依据与核对报告使用。
 
-尚待确认（核对报告第四节）：特殊威力提升（damageSpecial）单独作为一个乘区（当前实现）还是并入 C 区——单独测试时两者结果相同。
+特殊威力提升（damageSpecial）并入 C 区（Laplace 2026-11-29 确认：除宝具自带特攻为 D 区外，威力提升类均为 C 区）。
 """
 
 from __future__ import annotations
@@ -56,7 +56,6 @@ MULTIPLY_ORDER = (
     "B 攻防",
     "C 威力",
     "暴击",
-    "特殊威力",
     "Extra 补正",
     "Hit 合计",
 )
@@ -88,7 +87,7 @@ class DamageInput:
     damage_def: int = 0  # 防守方特攻耐性
     np_damage_up: int = 0
     critical_damage_up: int = 0
-    special_damage_up: int = 0  # 特殊威力（damageSpecial）
+    special_damage_up: int = 0  # 特殊威力（damageSpecial）：并入 C 区（Laplace 2026-11-29 确认；当前游戏数据中无实例）
     damage_add: int = 0  # 伤害附加（固定值）
     damage_receive: int = 0  # 防守方被伤害提升（负数为减免）
 
@@ -128,10 +127,9 @@ def calculate_damage(p: DamageInput) -> DamageResult:
     crit = CRITICAL_MODIFIER if (p.critical and not p.is_np) else 0.0
     if not p.is_np:
         f["暴击"] = 1 + crit
-    c_bucket = 1 + _rate(p.damage_up) - _rate(p.damage_def)
+    c_bucket = 1 + _rate(p.damage_up) - _rate(p.damage_def) + _rate(p.special_damage_up)
     c_bucket += _rate(p.np_damage_up) if p.is_np else _rate(p.critical_damage_up) * crit
     f["C 威力"] = max(0.0, c_bucket)
-    f["特殊威力"] = 1 + _rate(p.special_damage_up)
     if p.is_np:
         f["D 宝具特攻"] = _rate(p.np_special_rate)
     if p.card_type == EXTRA and not p.is_np:
