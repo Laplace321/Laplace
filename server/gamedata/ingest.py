@@ -11,7 +11,16 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 
-from server.gamedata.model import BuffRef, Entity, FuncFact, SkillVariant, SourceKind, TriggerRef
+from server.gamedata.model import (
+    BuffRef,
+    Entity,
+    EntityDetail,
+    FuncFact,
+    SkillVariant,
+    SourceKind,
+    TraitAdd,
+    TriggerRef,
+)
 from server.gamedata.mooncell import MooncellNames
 from server.gamedata.targets import is_player_visible, target_spec
 
@@ -26,14 +35,15 @@ class IngestResult:
     facts: list[FuncFact] = field(default_factory=list)
     missing_trigger_skills: set[int] = field(default_factory=set)
     aliases: list[tuple[int, str, str]] = field(default_factory=list)  # (entity_id, 别名, 来源)
+    details: list[EntityDetail] = field(default_factory=list)
 
 
 def trait_ids(items: Iterable) -> tuple[int, ...]:
     return tuple(int(t["id"]) if isinstance(t, dict) else int(t) for t in items or ())
 
 
-def _value_row(svals: list | None) -> tuple[int | None, ...]:
-    return tuple(sv.get("Value") if isinstance(sv, dict) else None for sv in svals or ())
+def _value_row(svals: list | None, key: str = "Value") -> tuple[int | None, ...]:
+    return tuple(sv.get(key) if isinstance(sv, dict) else None for sv in svals or ())
 
 
 def _make_fact(
@@ -74,6 +84,8 @@ def _make_fact(
         trait_vals=trait_ids(func.get("traitVals")),
         values=tuple(_value_row(r) for r in raw_rows),
         trigger=trigger,
+        turns=tuple(_value_row(r, "Turn") for r in raw_rows),
+        counts=tuple(_value_row(r, "Count") for r in raw_rows),
         svals_raw=tuple(tuple(r) for r in raw_rows),
     )
 
@@ -131,7 +143,13 @@ def _expand_triggers(
                 parent.position,
                 child_func,
                 child_rows,
-                TriggerRef(buff_type=parent.buff.type, skill_id=int(child_id), sub_position=code, depth=depth),
+                TriggerRef(
+                    buff_type=parent.buff.type,
+                    skill_id=int(child_id),
+                    sub_position=code,
+                    depth=depth,
+                    window_turns=parent.turns,
+                ),
             )
             yield fact
             yield from _expand_triggers(
@@ -171,6 +189,13 @@ def _variant(entity_id: int, source: SourceKind, skill: dict, num: int | None = 
         cond_lv=int(skill.get("condLv", 0)),
         cond_limit_count=int(skill.get("condLimitCount", 0)),
         name=skill.get("name", ""),
+        cooldown=tuple(int(c) for c in skill.get("coolDown", []) or []),
+        td_card=str(skill.get("card", "")) if source == "np" else "",
+        td_effect_flags=tuple(skill.get("effectFlags", []) or []) if source == "np" else (),
+        td_distribution=tuple(int(h) for h in skill.get("npDistribution", []) or []) if source == "np" else (),
+        td_np_gain=tuple((k, int(v[0])) for k, v in (skill.get("npGain") or {}).items() if v) if source == "np" else (),
+        td_rank=skill.get("rank", "") if source == "np" else "",
+        td_type=skill.get("type", "") if source == "np" else "",
     )
 
 
@@ -243,6 +268,7 @@ def ingest_servants(
             )
         )
         _add_aliases(result, mooncell, "servant", entity_id, int(svt["collectionNo"]))
+        result.details.append(_detail(entity_id, svt))
         groups: list[tuple[SourceKind, list[tuple[dict, int | None]]]] = [
             ("active", [(s, None) for s in svt.get("skills", [])]),
             ("np", [(n, None) for n in svt.get("noblePhantasms", [])]),
@@ -283,11 +309,48 @@ def ingest_equips(
             )
         )
         _add_aliases(result, mooncell, "ce", entity_id, int(ce["collectionNo"]))
+        result.details.append(_detail(entity_id, ce))
         groups: list[tuple[SourceKind, list[tuple[dict, int | None]]]] = [
             ("equip", [(s, None) for s in ce.get("skills", [])])
         ]
         _ingest_skills(result, entity_id, groups, trigger_skills or {}, trigger_set)
     return result
+
+
+def _detail(entity_id: int, raw: dict) -> EntityDetail:
+    trait_adds = tuple(
+        TraitAdd(
+            traits=trait_ids(t.get("trait")),
+            limit_count=int(t.get("limitCount", -1)),
+            cond_type=t.get("condType", ""),
+            cond_id=int(t.get("condId", 0) or 0),
+            event_id=int(t.get("eventId", 0) or 0),
+            started_at=int(t.get("startedAt", 0) or 0),
+            ended_at=int(t.get("endedAt", 0) or 0),
+        )
+        for t in raw.get("traitAdd", []) or []
+    )
+    return EntityDetail(
+        entity_id=entity_id,
+        atk_base=int(raw.get("atkBase", 0) or 0),
+        atk_max=int(raw.get("atkMax", 0) or 0),
+        hp_base=int(raw.get("hpBase", 0) or 0),
+        hp_max=int(raw.get("hpMax", 0) or 0),
+        lv_max=int(raw.get("lvMax", 0) or 0),
+        cost=int(raw.get("cost", 0) or 0),
+        cards=tuple(str(c) for c in raw.get("cards", []) or []),
+        attribute=raw.get("attribute", "") or "",
+        gender=raw.get("gender", "") or "",
+        traits=trait_ids(raw.get("traits")),
+        trait_adds=trait_adds,
+        star_gen=int(raw.get("starGen", 0) or 0),
+        star_absorb=int(raw.get("starAbsorb", 0) or 0),
+        instant_death_chance=int(raw.get("instantDeathChance", 0) or 0),
+        hits_distribution=tuple(
+            (str(card), tuple(int(h) for h in hits))
+            for card, hits in sorted((raw.get("hitsDistribution") or {}).items())
+        ),
+    )
 
 
 def _mooncell_name(mooncell: MooncellNames | None, kind: str, collection_no: int) -> str | None:

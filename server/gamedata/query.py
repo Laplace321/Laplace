@@ -51,6 +51,9 @@ class Evidence:
     value: float | None
     is_percent: bool
     trigger_type: str | None = None  # 条件触发时机（如 commandattackAfterFunction），直接效果为 None
+    turns: int | None = None  # 持续回合（-1 不限；None 无此概念）
+    count: int | None = None  # 生效次数（-1 不限）
+    trigger_window_turns: int | None = None  # 条件触发的生效窗口回合（如「3 回合内出卡后」）
 
 
 @dataclass(frozen=True)
@@ -175,7 +178,7 @@ def find_entities(
                     source=fact.source,
                     skill_id=fact.owner_id,
                     skill_num=sv.num,
-                    skill_name=sv.name,
+                    skill_name=sv.name_cn or sv.name,
                     strength_status=sv.strength_status,
                     position=fact.position,
                     func_type=fact.func_type,
@@ -186,6 +189,9 @@ def find_entities(
                     value=catalog.to_percent(fact, raw),
                     is_percent=catalog.is_percent(fact),
                     trigger_type=fact.trigger.buff_type if fact.trigger else None,
+                    turns=fact.turn_at(level=level, np_level=np_level, overcharge=overcharge),
+                    count=fact.count_at(level=level, np_level=np_level, overcharge=overcharge),
+                    trigger_window_turns=fact.trigger_window_at(level=level, np_level=np_level, overcharge=overcharge),
                 )
             )
 

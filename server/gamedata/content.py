@@ -76,6 +76,7 @@ class Item:
     background: str
     event_id: int
     detail: str
+    name_cn: str | None = None
 
 
 @dataclass(frozen=True)

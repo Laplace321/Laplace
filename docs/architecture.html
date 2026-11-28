@@ -722,6 +722,7 @@ query.find_quests(名称, 类型, 战争) · query.get_quest_phase(关卡, 阶�
   <li><strong>效果目录</strong>：未知 validate 规则加载即报错；单位由 FuncType / BuffAction 百分比基数推导，不再在查询入口分别换算。</li>
   <li><strong>作用对象</strong>：逐个声明 FuncTargetType 语义（如 <code>ptOther</code> 不含自身），未知枚举进入构建诊断。</li>
   <li><strong>证据</strong>：每条命中附技能版本、函数位置、原始值、换算值、作用对象、触发时机。</li>
+  <li><strong>详情字段（R5.2）</strong>：<code>entity_detail</code>（基础数值、配卡、常驻 / 条件附加特性、Hit 分布等）、技能冷却、宝具信息、每级回合 / 次数、条件触发生效窗口；技能 / 宝具 / 道具按 ID 关联国服官方中文名（同步先国服后日服）。</li>
   <li><strong>内容域（R5.1，原链路 B 迁入）</strong>：活动与兑换商店、卡池 UP、道具、从者素材需求、关卡掉落统计入事实库（<code>content.py</code> / <code>content_query.py</code>）；时间按区服本地时区；掉落只推荐可反复挑战的关卡，国服借用日服统计时标注来源。旧 <code>atlas_index</code> 在 L6 接入后下线。</li>
   <li><strong>自动同步（R4）</strong>：服务器 cron 每 6 小时运行 <code>python -m server.gamedata sync</code>（独立容器，见 <code>deploy/gamedata-sync/</code>）：Atlas 哈希、关卡阶段、Mooncell 修订号、解析器版本任一变化才重建；与上一版对比诊断，异常经 Bark/Telegram 告警，失败保留上一版；状态写入 <code>server/data/gamedata_sync_status.json</code>。Mooncell 两张汇总页提供中文名与社区昵称。</li>
   <li><strong>从者与礼装（R3）</strong>：礼装满破 / 未满破为独立版本；<code>limit_count</code> 过滤灵基 / 满破解锁条件；「自充 / 群充 / 他充 / 初始NP」查询预设（<code>config/effect_query_presets.json</code>）；中文名优先国服官方名；JP / CN 各一份事实库（Atlas 国服关卡无敌人明细，查询时明确提示）。</li>

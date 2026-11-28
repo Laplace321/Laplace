@@ -55,7 +55,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"[{f.check}] {f.layer} {f.kind:6} {f.count:>6}  {f.title}")
         return 1 if any(f.kind == "hard" and f.count for f in findings) else 0
     if args.cmd == "sync":
-        status = run_sync(args.region or ["JP", "CN"], force=args.force, alert=not args.no_alert)
+        # 先构建国服：日服库按 ID 关联国服官方中文名
+        status = run_sync(args.region or ["CN", "JP"], force=args.force, alert=not args.no_alert)
         print(json.dumps(status, ensure_ascii=False, indent=2))
         return 0 if all(r["result"] != "failed" for r in status["regions"].values()) else 1
     return 1

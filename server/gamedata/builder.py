@@ -34,6 +34,39 @@ def default_db_path(region: str) -> Path:
     return DATA_DIR / f"gamedata_{region}.sqlite"
 
 
+def cn_names_from_store(region: str) -> tuple[dict[tuple[str, int], str], dict[int, str]]:
+    """国服官方中文名：国服库直接取自身名称；其他区服读取已构建的国服库按 ID 关联（国服未实装的保持空）。
+
+    返回 ({(来源, 技能/宝具 ID): 名称}, {道具 ID: 名称})。国服库不存在时返回空映射。
+    """
+    path = default_db_path("CN")
+    if region == "CN" or not path.exists():
+        return {}, {}
+    import sqlite3
+
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        skills = {(s, i): n for s, i, n in conn.execute("SELECT source, id, name FROM skill_variant") if n}
+        items = {i: n for i, n in conn.execute("SELECT id, name FROM item") if n}
+    except sqlite3.Error:
+        return {}, {}
+    finally:
+        conn.close()
+    return skills, items
+
+
+def _apply_cn_names(region: str, data, content) -> None:
+    from dataclasses import replace
+
+    skills, items = cn_names_from_store(region)
+    if region == "CN":
+        data.variants[:] = [replace(v, name_cn=v.name) for v in data.variants]
+        content.items[:] = [replace(i, name_cn=i.name) for i in content.items]
+        return
+    data.variants[:] = [replace(v, name_cn=skills.get((v.source, v.id))) for v in data.variants]
+    content.items[:] = [replace(i, name_cn=items.get(i.id)) for i in content.items]
+
+
 def built_parser_version(region: str) -> str | None:
     """现有事实库的解析器版本；没有库或无法读取时返回 None。"""
     path = default_db_path(region)
@@ -139,6 +172,7 @@ def build_region(region: str, fetch: bool, force: bool, refresh_triggers: bool =
     ingest_content(phase_details=drop_details, result=content)
     del drop_details
     gc.collect()
+    _apply_cn_names(region, data, content)
     stats = build_store(default_db_path(region), data, catalog, meta, quests, content, drop_region)
     stats["mooncell_revisions"] = mooncell.revisions
     if mooncell_error:

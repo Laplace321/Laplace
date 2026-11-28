@@ -21,11 +21,13 @@ from server.gamedata.model import (
     BuffRef,
     Enemy,
     Entity,
+    EntityDetail,
     FuncFact,
     Quest,
     QuestPhase,
     QuestRestriction,
     SkillVariant,
+    TraitAdd,
     TriggerRef,
 )
 from server.gamedata.quests import QuestIngestResult
@@ -33,7 +35,7 @@ from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
 # 解析/建模逻辑变化时递增：同步发现现有库版本不同会强制重建（代码与数据一致）
-PARSER_VERSION = "2026.11.28-r5b"
+PARSER_VERSION = "2026.11.28-r5d"
 
 _SCHEMA = """
 CREATE TABLE snapshot (
@@ -49,16 +51,23 @@ CREATE INDEX idx_alias ON entity_alias (alias);
 CREATE TABLE skill_variant (
     entity_id INTEGER, source TEXT, id INTEGER, num INTEGER, priority INTEGER,
     strength_status INTEGER, cond_quest_id INTEGER, cond_quest_phase INTEGER,
-    cond_lv INTEGER, cond_limit_count INTEGER, name TEXT,
+    cond_lv INTEGER, cond_limit_count INTEGER, name TEXT, name_cn TEXT, cooldown TEXT,
+    td_card TEXT, td_effect_flags TEXT, td_distribution TEXT, td_np_gain TEXT, td_rank TEXT, td_type TEXT,
     PRIMARY KEY (entity_id, source, id)
+);
+CREATE TABLE entity_detail (
+    entity_id INTEGER PRIMARY KEY, atk_base INTEGER, atk_max INTEGER, hp_base INTEGER, hp_max INTEGER,
+    lv_max INTEGER, cost INTEGER, cards TEXT, attribute TEXT, gender TEXT, traits TEXT, trait_adds TEXT,
+    star_gen INTEGER, star_absorb INTEGER, instant_death_chance INTEGER, hits_distribution TEXT
 );
 CREATE TABLE func_fact (
     fact_id INTEGER PRIMARY KEY, entity_id INTEGER, source TEXT, owner_id INTEGER,
     position INTEGER, trigger_buff_type TEXT, trigger_skill_id INTEGER, sub_position INTEGER,
-    trigger_depth INTEGER,
+    trigger_depth INTEGER, trigger_window TEXT,
     func_id INTEGER, func_type TEXT, target_type TEXT, team TEXT,
     player_visible INTEGER, buff_id INTEGER, buff_type TEXT, buff_ck_self TEXT,
-    buff_ck_op TEXT, buff_vals TEXT, functvals TEXT, trait_vals TEXT, value_matrix TEXT, svals_raw TEXT,
+    buff_ck_op TEXT, buff_vals TEXT, functvals TEXT, trait_vals TEXT, value_matrix TEXT,
+    turn_matrix TEXT, count_matrix TEXT, svals_raw TEXT,
     UNIQUE (entity_id, source, owner_id, position, trigger_skill_id, sub_position)
 );
 CREATE TABLE effect_tag (fact_id INTEGER, effect_key TEXT, PRIMARY KEY (fact_id, effect_key));
@@ -101,7 +110,8 @@ CREATE TABLE gacha (
 CREATE TABLE gacha_featured (gacha_id INTEGER, svt_id INTEGER, PRIMARY KEY (gacha_id, svt_id));
 CREATE INDEX idx_gacha_featured_svt ON gacha_featured (svt_id);
 CREATE TABLE item (
-    id INTEGER PRIMARY KEY, name TEXT, type TEXT, uses TEXT, background TEXT, event_id INTEGER, detail TEXT
+    id INTEGER PRIMARY KEY, name TEXT, type TEXT, uses TEXT, background TEXT, event_id INTEGER, detail TEXT,
+    name_cn TEXT
 );
 CREATE TABLE material_need (
     entity_id INTEGER, kind TEXT, level INTEGER, item_id INTEGER, amount INTEGER, qp INTEGER
@@ -228,8 +238,11 @@ def _insert_content(conn: sqlite3.Connection, content: ContentIngestResult, drop
         [(g.id, s) for g in content.gachas for s in g.featured_svt_ids],
     )
     conn.executemany(
-        "INSERT OR REPLACE INTO item VALUES (?,?,?,?,?,?,?)",
-        [(i.id, i.name, i.type, json.dumps(i.uses), i.background, i.event_id, i.detail) for i in content.items],
+        "INSERT OR REPLACE INTO item VALUES (?,?,?,?,?,?,?,?)",
+        [
+            (i.id, i.name, i.type, json.dumps(i.uses), i.background, i.event_id, i.detail, i.name_cn)
+            for i in content.items
+        ],
     )
     conn.executemany("INSERT INTO material_need VALUES (?,?,?,?,?,?)", [astuple(m) for m in content.materials])
     conn.executemany(
@@ -262,8 +275,12 @@ def build_store(
             ],
         )
         conn.executemany(
-            "INSERT INTO skill_variant VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            [tuple(asdict(v).values()) for v in data.variants],
+            "INSERT INTO skill_variant VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            [_variant_row(v) for v in data.variants],
+        )
+        conn.executemany(
+            "INSERT OR REPLACE INTO entity_detail VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            [_detail_row(d) for d in data.details],
         )
         conn.executemany("INSERT OR IGNORE INTO entity_alias VALUES (?,?,?)", data.aliases)
         tag_rows: list[tuple[int, str]] = []
@@ -272,7 +289,7 @@ def build_store(
                 unknown_targets[f.target.raw] += 1
             b = f.buff
             conn.execute(
-                "INSERT INTO func_fact VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO func_fact VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     fact_id,
                     f.entity_id,
@@ -283,6 +300,7 @@ def build_store(
                     f.trigger.skill_id if f.trigger else None,
                     f.trigger.sub_position if f.trigger else -1,
                     f.trigger.depth if f.trigger else 0,
+                    json.dumps(f.trigger.window_turns) if f.trigger else None,
                     f.func_id,
                     f.func_type,
                     f.target.raw,
@@ -296,6 +314,8 @@ def build_store(
                     json.dumps(f.functvals),
                     json.dumps(f.trait_vals),
                     json.dumps(f.values),
+                    json.dumps(f.turns),
+                    json.dumps(f.counts),
                     json.dumps(f.svals_raw, ensure_ascii=False),
                 ),
             )
@@ -377,8 +397,12 @@ class FactStore:
         }
         self.variants: dict[tuple[int, str, int], SkillVariant] = {}
         for r in self._conn.execute("SELECT * FROM skill_variant"):
-            v = SkillVariant(**{k: r[k] for k in r.keys()})
+            v = _row_to_variant(r)
             self.variants[(v.entity_id, v.source, v.id)] = v
+
+    def detail(self, entity_id: int) -> EntityDetail | None:
+        row = self._conn.execute("SELECT * FROM entity_detail WHERE entity_id=?", (entity_id,)).fetchone()
+        return _row_to_detail(row) if row else None
 
     def aliases(self, entity_id: int) -> list[str]:
         rows = self._conn.execute("SELECT alias FROM entity_alias WHERE entity_id=? ORDER BY alias", (entity_id,))
@@ -519,6 +543,96 @@ def _row_to_quest(r: sqlite3.Row) -> Quest:
     )
 
 
+def _variant_row(v: SkillVariant) -> tuple:
+    return (
+        v.entity_id,
+        v.source,
+        v.id,
+        v.num,
+        v.priority,
+        v.strength_status,
+        v.cond_quest_id,
+        v.cond_quest_phase,
+        v.cond_lv,
+        v.cond_limit_count,
+        v.name,
+        v.name_cn,
+        json.dumps(v.cooldown),
+        v.td_card,
+        json.dumps(v.td_effect_flags),
+        json.dumps(v.td_distribution),
+        json.dumps(v.td_np_gain),
+        v.td_rank,
+        v.td_type,
+    )
+
+
+def _row_to_variant(r: sqlite3.Row) -> SkillVariant:
+    return SkillVariant(
+        entity_id=r["entity_id"],
+        source=r["source"],
+        id=r["id"],
+        num=r["num"],
+        priority=r["priority"],
+        strength_status=r["strength_status"],
+        cond_quest_id=r["cond_quest_id"],
+        cond_quest_phase=r["cond_quest_phase"],
+        cond_lv=r["cond_lv"],
+        cond_limit_count=r["cond_limit_count"],
+        name=r["name"],
+        name_cn=r["name_cn"],
+        cooldown=tuple(json.loads(r["cooldown"] or "[]")),
+        td_card=r["td_card"] or "",
+        td_effect_flags=tuple(json.loads(r["td_effect_flags"] or "[]")),
+        td_distribution=tuple(json.loads(r["td_distribution"] or "[]")),
+        td_np_gain=tuple(tuple(x) for x in json.loads(r["td_np_gain"] or "[]")),
+        td_rank=r["td_rank"] or "",
+        td_type=r["td_type"] or "",
+    )
+
+
+def _detail_row(d: EntityDetail) -> tuple:
+    return (
+        d.entity_id,
+        d.atk_base,
+        d.atk_max,
+        d.hp_base,
+        d.hp_max,
+        d.lv_max,
+        d.cost,
+        json.dumps(d.cards),
+        d.attribute,
+        d.gender,
+        json.dumps(d.traits),
+        json.dumps([asdict(t) for t in d.trait_adds]),
+        d.star_gen,
+        d.star_absorb,
+        d.instant_death_chance,
+        json.dumps(d.hits_distribution),
+    )
+
+
+def _row_to_detail(r: sqlite3.Row) -> EntityDetail:
+    return EntityDetail(
+        entity_id=r["entity_id"],
+        atk_base=r["atk_base"],
+        atk_max=r["atk_max"],
+        hp_base=r["hp_base"],
+        hp_max=r["hp_max"],
+        lv_max=r["lv_max"],
+        cost=r["cost"],
+        cards=tuple(json.loads(r["cards"])),
+        attribute=r["attribute"],
+        gender=r["gender"],
+        traits=tuple(json.loads(r["traits"])),
+        trait_adds=tuple(TraitAdd(**{**t, "traits": tuple(t["traits"])}) for t in json.loads(r["trait_adds"])),
+        star_gen=r["star_gen"],
+        star_absorb=r["star_absorb"],
+        instant_death_chance=r["instant_death_chance"],
+        hits_distribution=tuple((c, tuple(h)) for c, h in json.loads(r["hits_distribution"])),
+    )
+
+
 def _row_to_fact(r: sqlite3.Row) -> FuncFact:
     buff = None
     if r["buff_type"] is not None:
@@ -543,8 +657,16 @@ def _row_to_fact(r: sqlite3.Row) -> FuncFact:
         functvals=tuple(json.loads(r["functvals"])),
         trait_vals=tuple(json.loads(r["trait_vals"])),
         values=tuple(tuple(row) for row in json.loads(r["value_matrix"])),
+        turns=tuple(tuple(row) for row in json.loads(r["turn_matrix"] or "[]")),
+        counts=tuple(tuple(row) for row in json.loads(r["count_matrix"] or "[]")),
         trigger=(
-            TriggerRef(r["trigger_buff_type"], r["trigger_skill_id"], r["sub_position"], r["trigger_depth"])
+            TriggerRef(
+                r["trigger_buff_type"],
+                r["trigger_skill_id"],
+                r["sub_position"],
+                r["trigger_depth"],
+                tuple(tuple(x) for x in json.loads(r["trigger_window"] or "[]")),
+            )
             if r["trigger_buff_type"]
             else None
         ),

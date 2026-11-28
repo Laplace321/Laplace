@@ -33,6 +33,41 @@ class Entity:
 
 
 @dataclass(frozen=True)
+class TraitAdd:
+    """条件附加特性：按灵基、关卡通关或活动期间附加（如千子村正活动期间的 2844），不属于常驻特性。"""
+
+    traits: tuple[int, ...]
+    limit_count: int  # -1 表示与灵基无关
+    cond_type: str
+    cond_id: int
+    event_id: int
+    started_at: int
+    ended_at: int
+
+
+@dataclass(frozen=True)
+class EntityDetail:
+    """实体详情（1:1 于 Entity）：基础数值、配卡、属性、常驻特性与条件特性、产星与 Hit 分布。"""
+
+    entity_id: int
+    atk_base: int
+    atk_max: int
+    hp_base: int
+    hp_max: int
+    lv_max: int
+    cost: int
+    cards: tuple[str, ...] = ()  # Atlas 卡色编号：1 Arts / 2 Buster / 3 Quick
+    attribute: str = ""
+    gender: str = ""
+    traits: tuple[int, ...] = ()
+    trait_adds: tuple[TraitAdd, ...] = ()
+    star_gen: int = 0
+    star_absorb: int = 0
+    instant_death_chance: int = 0
+    hits_distribution: tuple[tuple[str, tuple[int, ...]], ...] = ()  # (卡色编号, 各 hit 百分比)
+
+
+@dataclass(frozen=True)
 class SkillVariant:
     """技能 / 宝具的一个版本（强化前后各一条，独立 ID）。
 
@@ -51,6 +86,14 @@ class SkillVariant:
     cond_lv: int
     cond_limit_count: int
     name: str
+    name_cn: str | None = None
+    cooldown: tuple[int, ...] = ()  # 技能各等级冷却回合
+    td_card: str = ""  # 宝具卡色编号
+    td_effect_flags: tuple[str, ...] = ()  # attackEnemyAll / attackEnemyOne / support
+    td_distribution: tuple[int, ...] = ()  # 宝具 hit 分布
+    td_np_gain: tuple[tuple[str, int], ...] = ()  # (卡色 / defence / np, NP1 时的获取率)
+    td_rank: str = ""
+    td_type: str = ""
 
 
 @dataclass(frozen=True)
@@ -74,6 +117,7 @@ class TriggerRef:
     skill_id: int
     sub_position: int
     depth: int = 1
+    window_turns: tuple[tuple[int | None, ...], ...] = ()  # 触发窗口：父 Buff 各等级的持续回合（与父函数 values 同形）
 
 
 @dataclass(frozen=True)
@@ -100,21 +144,36 @@ class FuncFact:
     trait_vals: tuple[int, ...]
     values: tuple[tuple[int | None, ...], ...]
     trigger: TriggerRef | None = None
+    turns: tuple[tuple[int | None, ...], ...] = ()  # 与 values 同形：各等级持续回合（-1 = 不限）
+    counts: tuple[tuple[int | None, ...], ...] = ()  # 与 values 同形：各等级生效次数（-1 = 不限）
     svals_raw: tuple[tuple[dict, ...], ...] = field(default=(), compare=False, repr=False)
 
     def value_at(self, *, level: int = 10, np_level: int = 1, overcharge: int = 1) -> int | None:
         """按等级取原始值。技能用 level；宝具用 np_level × overcharge。越界返回 None。"""
-        if not self.values:
+        return self._at(self.values, level, np_level, overcharge)
+
+    def turn_at(self, *, level: int = 10, np_level: int = 1, overcharge: int = 1) -> int | None:
+        return self._at(self.turns, level, np_level, overcharge)
+
+    def count_at(self, *, level: int = 10, np_level: int = 1, overcharge: int = 1) -> int | None:
+        return self._at(self.counts, level, np_level, overcharge)
+
+    def trigger_window_at(self, *, level: int = 10, np_level: int = 1, overcharge: int = 1) -> int | None:
+        """条件触发效果的生效窗口（父 Buff 持续回合）；非触发效果返回 None。"""
+        return self._at(self.trigger.window_turns, level, np_level, overcharge) if self.trigger else None
+
+    def _at(self, matrix, level: int, np_level: int, overcharge: int) -> int | None:
+        if not matrix:
             return None
         if self.source == "np":
             row_idx, col_idx = overcharge - 1, np_level - 1
         else:
-            row_idx, col = 0, self.values[0]
+            row_idx, col = 0, matrix[0]
             # 被动/附加技能通常只有 1 级，取最后一级（满级）
             col_idx = min(level, len(col)) - 1
-        if not (0 <= row_idx < len(self.values)):
+        if not (0 <= row_idx < len(matrix)):
             return None
-        row = self.values[row_idx]
+        row = matrix[row_idx]
         if not (0 <= col_idx < len(row)):
             return None
         return row[col_idx]
