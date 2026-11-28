@@ -202,9 +202,9 @@ li { margin-bottom: 0.3rem; }
 </head>
 <body>
 
-<h1>LAPLACE <span class="version-badge">v0.5.0</span></h1>
+<h1>LAPLACE <span class="version-badge">v0.6.0-dev</span></h1>
 <p class="subtitle">系统架构与业务流转文档 — 面向开发者 &nbsp;|&nbsp; <a href="product-showcase.html" style="color:var(--green);">产品功能展示 →</a></p>
-<p style="color: var(--text-muted); font-size: 0.85rem;">最后更新：2026-06-12 &nbsp;|&nbsp; 本文档随每次架构/流程迭代同步更新</p>
+<p style="color: var(--text-muted); font-size: 0.85rem;">最后更新：2026-11-28 &nbsp;|&nbsp; 本文档随每次架构/流程迭代同步更新</p>
 
 <!-- 目录 -->
 <div class="toc">
@@ -218,6 +218,7 @@ li { margin-bottom: 0.3rem; }
   <li><a href="#skill-arch">5. Skill-Based Architecture</a></li>
   <li><a href="#llm-layer">6. LLM 调度层</a></li>
   <li><a href="#data-layer">7. 数据层</a></li>
+  <li><a href="#gamedata-v06">7.5 v0.6 新数据层（重构中）</a></li>
   <li><a href="#agent-fallback">8. Agent 兜底系统</a></li>
   <li><a href="#logging">9. 日志追踪系统</a></li>
   <li><a href="#deploy">10. 部署架构</a></li>
@@ -676,6 +677,27 @@ class SearchByClass(QuerySkill):
 </div>
 
 <!-- 8. Agent 兜底系统 -->
+<h2 id="gamedata-v06">7.5 v0.6 新数据层（重构中）</h2>
+<div class="card">
+<p>v0.6 整体重构（<a href="adr/ADR-033-native-game-data-model.md">ADR-033</a>，进度看板 <a href="REFACTOR_PLAN.md">REFACTOR_PLAN.md</a>）以 <code>server/gamedata/</code> 替代按效果烘焙的 MV。<strong>当前尚未接入对话链路</strong>：R5 接入 Agent 工具层，R8 下线 <code>servants_db.json</code> 与按效果拆分的查询 Skill。</p>
+<pre><code>Atlas export (info.json 哈希检测)        Chaldea const_data.dart / effect.dart
+   │ snapshot.py 下载·校验·原子发布             │ sync_chaldea.py
+   ▼                                             ▼
+server/data/raw/{region}/            knowledge/value_units.json + effect_schema.json
+   │ ingest.py                            + config/effect_overrides.json
+   ▼                                             │ catalog.py（匹配规则 / 单位 / 中文名）
+实体 → 技能/宝具版本 → 函数 → Buff → 数值轴 → 条件触发子技能
+   │ store.py（SQLite：snapshot / entity / skill_variant / func_fact / effect_tag）
+   ▼
+query.find_entities(效果, 来源, 受益者, 阈值, 等级, NP/OC, 版本, 合计方式) → 命中 + 证据</code></pre>
+<ul>
+  <li><strong>原生结构</strong>：保留全部技能版本与等级轴（宝具为 OC × NP 等级矩阵），缺失值与 0 区分。</li>
+  <li><strong>效果目录</strong>：未知 validate 规则加载即报错；单位由 FuncType / BuffAction 百分比基数推导，不再在查询入口分别换算。</li>
+  <li><strong>作用对象</strong>：逐个声明 FuncTargetType 语义（如 <code>ptOther</code> 不含自身），未知枚举进入构建诊断。</li>
+  <li><strong>证据</strong>：每条命中附技能版本、函数位置、原始值、换算值、作用对象、触发时机。</li>
+</ul>
+</div>
+
 <h2 id="agent-fallback">8. Agent 兜底系统</h2>
 
 <div class="card">
@@ -768,7 +790,8 @@ Docker 容器 (laplace:latest)
 │   ├── rate_limiter.py          # IP 速率限制中间件
 │   ├── config_loader.py         # 热更新配置加载器
 │   ├── individuality.py         # 特性名 → ID 解析
-│   ├── sync_chaldea.py          # Schema Mirror 同步
+│   ├── sync_chaldea.py          # Schema Mirror 同步（含 value_units.json）
+│   ├── gamedata/                # v0.6 新数据层（重构中，ADR-033）
 │   ├── llm/                     # LLM 调度层
 │   │   ├── base.py              # 适配器抽象基类
 │   │   ├── provider.py          # Provider 配置 + 降级调度
@@ -811,7 +834,7 @@ Docker 容器 (laplace:latest)
 
 <hr style="border-color: var(--border); margin: 3rem 0 1rem;">
 <p style="color: var(--text-muted); font-size: 0.85rem; text-align: center;">
-  Laplace Architecture Document · Generated for Developers · v0.2.6
+  Laplace Architecture Document · Generated for Developers · v0.6.0-dev
 </p>
 
 </body>

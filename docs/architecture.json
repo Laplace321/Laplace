@@ -1,6 +1,20 @@
 {
-  "version": "0.5.0",
-  "lastUpdated": "2026-06-12",
+  "version": "0.6.0-dev",
+  "lastUpdated": "2026-11-28",
+  "refactor": {
+    "status": "v0.6 整体重构进行中（一次上线），进度看板见 docs/REFACTOR_PLAN.md，决策见 ADR-033",
+    "phases": [
+      {"id": "R0", "name": "技术审计与重构方案", "status": "done"},
+      {"id": "R1", "name": "原生数据模型与效果目录（从者）", "status": "done"},
+      {"id": "R2", "name": "关卡与敌人数据", "status": "in_progress"},
+      {"id": "R3", "name": "从者与礼装数据补全", "status": "todo"},
+      {"id": "R4", "name": "自动同步与运维", "status": "todo"},
+      {"id": "R5", "name": "Agent 工具层", "status": "todo"},
+      {"id": "R6", "name": "计算器与智能推荐", "status": "todo"},
+      {"id": "R7", "name": "评测体系", "status": "todo"},
+      {"id": "R8", "name": "切换上线", "status": "todo"}
+    ]
+  },
   "system": {
     "name": "Laplace",
     "description": "AI Native 对话式 FGO（Fate/Grand Order）数据助手。用户通过自然语言提问，系统自动解析意图、检索数据库、生成结构化回答。支持 A→B→C 三级知识问答链路（精确查询/Atlas 知识/攻略文档 BM25 检索），v0.5.0 起所有处理逻辑统一通过自研声明式 DAG 图引擎驱动，并支持多轮对话状态。",
@@ -267,6 +281,21 @@
     ]
   },
   "modules": {
+    "gamedata": {
+      "directory": "server/gamedata/",
+      "description": "v0.6 新数据层（重构中，ADR-033）：对齐游戏原生结构（实体 → 技能/宝具版本 → 函数 → Buff → 数值轴 → 条件触发子技能），效果目录统一解释语义，通用查询替代按效果拆分的 Skill。尚未接入对话链路（R5 接入，R8 下线旧数据层）",
+      "files": [
+        {"name": "targets.py", "description": "FuncTargetType 原生语义（阵营/范围/是否含自身/可选性/玩家可见性），未知枚举保持 unknown"},
+        {"name": "model.py", "description": "不可变事实：Entity / SkillVariant / FuncFact（values 矩阵：技能等级轴；宝具 OC×NP 等级轴）/ TriggerRef"},
+        {"name": "ingest.py", "description": "Atlas nice_servant → 事实；保留全部版本与等级；条件触发子技能按父函数 Value2 逐级展开"},
+        {"name": "catalog.py", "description": "效果目录：schema+overlay 编译匹配规则（未知 validate 规则加载即报错）；单位由 value_units + BuffAction 推导"},
+        {"name": "store.py", "description": "SQLite 事实库（snapshot/entity/skill_variant/func_fact/effect_tag），原子替换构建"},
+        {"name": "query.py", "description": "find_entities(effect, sources, beneficiary, min/max_value, level, np_level, overcharge, variant, aggregate)，结果附证据"},
+        {"name": "snapshot.py", "description": "Atlas 快照：info.json 哈希变更检测、下载校验、原子发布、条件触发子技能拉取"}
+      ],
+      "cli": "python -m server.gamedata build [--fetch] [--force] [--region JP|CN]",
+      "outputs": ["server/data/raw/{region}/（原始快照 + manifest，不入库）", "server/data/gamedata_{region}.sqlite（事实库，不入库）"]
+    },
     "graph": {
       "description": "自研 DAG 图引擎与状态机：负责节点编排、条件分发、状态持久化和 SSE 流式编排（v0.5.0 引入）",
       "files": [
@@ -488,7 +517,8 @@
           {"name": "effect_schema.json", "description": "效果类型定义（FuncType + BuffType + validate 规则）"},
           {"name": "class_mapping.json", "description": "职阶映射（可玩/NPC/特殊职阶分类）"},
           {"name": "class_relation.json", "description": "职阶克制关系矩阵（Atlas API 数据源）"},
-          {"name": "mappings.json", "description": "从者中文名翻译 + 特性名映射"}
+          {"name": "mappings.json", "description": "从者中文名翻译 + 特性名映射"},
+          {"name": "value_units.json", "description": "数值百分比基数（FuncType / BuffType / BuffAction），从 Chaldea const_data.dart 提取，供 v0.6 效果目录换算单位"}
         ],
         "updateMechanism": "运行 sync_chaldea.py → 从 Chaldea Dart 源码提取 → 整体覆盖写入"
       },
@@ -641,6 +671,7 @@
     {"id": "ADR-025", "title": "Multi-Turn Conversation State", "summary": "v0.5.0 引入 turn_type（MAJOR/MINOR/CORRECTION）+ SessionStore + SqliteCheckpointer，支持 4 种 MINOR 粒度复用 prev_turn"},
     {"id": "ADR-028", "title": "Self-Built DAG Graph Engine", "summary": "v0.5.0 自研 ~280 行 StateGraph 替换硬编码三管线，零外部依赖、节点级 trace 追踪、声明式拓扑、流式与同步统一 API"},
     {"id": "ADR-029", "title": "Trace ContextVar Propagation + Phase Constants + with_trace", "summary": "v0.5.1 trace_id 走 ContextVar 协程级自动传播；Phase 常量化 + 11 节点全量接入 @with_trace 装饰器统一 input/output/error schema"},
-    {"id": "ADR-030", "title": "BI Index Layer (JSONL + SQLite)", "summary": "v0.5.1 JSONL 是事实源 + SQLite (bi_index.sqlite) 是 final 事件派生索引；admin 后台聚合走 SQL group by；维度扩充至 pipeline/turn_type/skill_names/clarification_type/error_reason"}
+    {"id": "ADR-030", "title": "BI Index Layer (JSONL + SQLite)", "summary": "v0.5.1 JSONL 是事实源 + SQLite (bi_index.sqlite) 是 final 事件派生索引；admin 后台聚合走 SQL group by；维度扩充至 pipeline/turn_type/skill_names/clarification_type/error_reason"},
+    {"id": "ADR-033", "title": "Native Game Data Model & Effect Catalog", "summary": "v0.6 整体重构：数据对齐游戏原生结构，效果目录一处定义匹配规则/单位/中文名，通用查询附证据；旧 servants_db.json 与按效果拆分的查询 Skill 在 R8 下线"}
   ]
 }
