@@ -24,6 +24,7 @@ USER_AGENT = "LaplaceBot/2.0 (FGO data sync; +https://github.com/Laplace321/Lapl
 SERVANT_FILE = {"JP": "nice_servant_lang_en.json", "CN": "nice_servant.json"}
 BUFF_ACTION_FILE = "NiceBuffList.ActionList.json"
 TRIGGER_FILE = "trigger_skills.json"
+WAR_FILE = "nice_war.json"
 MANIFEST = "manifest.json"
 
 
@@ -140,7 +141,7 @@ def fetch_snapshot(
     try:
         (staging / "info.json").write_text(json.dumps(info), encoding="utf-8")
         files = {"info.json": _sha256(staging / "info.json")}
-        for name in (SERVANT_FILE[region], BUFF_ACTION_FILE):
+        for name in (SERVANT_FILE[region], BUFF_ACTION_FILE, WAR_FILE):
             target = staging / name
             with http.get(f"{ATLAS_EXPORT}/{region}/{name}", timeout=timeout, stream=True) as resp:
                 resp.raise_for_status()
@@ -174,6 +175,77 @@ def fetch_snapshot(
     except Exception:
         shutil.rmtree(staging, ignore_errors=True)
         raise
+
+
+def quest_cache_dir(region: str, root: Path = RAW_DIR) -> Path:
+    """关卡阶段明细缓存目录（独立于快照目录，快照替换时不丢缓存）。"""
+    return root / f"{region}_quests"
+
+
+def _phase_file(cache: Path, quest_id: int, phase: int) -> Path:
+    return cache / f"{quest_id}_{phase}.json"
+
+
+def fetch_quest_phases(
+    pairs: Iterable[tuple[int, int]],
+    region: str,
+    root: Path = RAW_DIR,
+    *,
+    force: bool = False,
+    session: requests.Session | None = None,
+    workers: int = 4,
+) -> tuple[int, list[tuple[int, int]]]:
+    """拉取关卡阶段明细到缓存，默认只补拉缺失的阶段。返回 (本次拉取数, 失败列表)。"""
+    cache = quest_cache_dir(region, root)
+    cache.mkdir(parents=True, exist_ok=True)
+    todo = [p for p in sorted(set(pairs)) if force or not _phase_file(cache, *p).exists()]
+    http = session or requests.Session()
+    http.headers.setdefault("User-Agent", USER_AGENT)
+    params = {"lang": "en"} if region == "JP" else {}
+
+    def one(pair: tuple[int, int]) -> tuple[tuple[int, int], bool]:
+        quest_id, phase = pair
+        try:
+            resp = http.get(
+                f"https://api.atlasacademy.io/nice/{region}/quest/{quest_id}/{phase}", params=params, timeout=30
+            )
+        except requests.RequestException:
+            return pair, False
+        if resp.status_code != 200:
+            return pair, False
+        target = _phase_file(cache, quest_id, phase)
+        tmp = target.with_suffix(".tmp")
+        tmp.write_text(resp.text, encoding="utf-8")
+        tmp.replace(target)
+        return pair, True
+
+    failed: list[tuple[int, int]] = []
+    fetched = 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for pair, ok in pool.map(one, todo):
+            if ok:
+                fetched += 1
+            else:
+                failed.append(pair)
+    return fetched, failed
+
+
+def load_quest_phases(
+    pairs: Iterable[tuple[int, int]], region: str, root: Path = RAW_DIR
+) -> dict[tuple[int, int], dict]:
+    """读取缓存中已有的关卡阶段明细（缺失的不在结果中）。"""
+    cache = quest_cache_dir(region, root)
+    details: dict[tuple[int, int], dict] = {}
+    for pair in pairs:
+        path = _phase_file(cache, *pair)
+        if path.exists():
+            details[pair] = json.loads(path.read_text(encoding="utf-8"))
+    return details
+
+
+def load_wars(region: str, root: Path = RAW_DIR) -> list[dict]:
+    path = root / region / WAR_FILE
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
 
 
 def load_snapshot(region: str = "JP", root: Path = RAW_DIR) -> Snapshot:

@@ -1,0 +1,8 @@
+{
+  "_comment": "关卡敌人明细同步范围（可运营配置）。关卡元数据始终全量导入；只有命中以下条件的关卡会逐阶段拉取敌人明细。warNameContains 按 Atlas 战争原名（日文）匹配，新开的同类战争自动纳入。",
+  "warNameContains": ["冠位戴冠戦"],
+  "warIds": [],
+  "questTypes": ["free"],
+  "questIds": [],
+  "requestWorkers": 4
+}
