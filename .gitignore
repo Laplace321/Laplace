@@ -68,3 +68,8 @@ deploy/deploy.sh
 # Temp test/debug scripts
 server/test.py
 CLAUDE.md
+
+# Gamedata rewrite: raw Atlas snapshots and built fact store (regenerate with `python -m server.gamedata build --fetch`)
+server/data/raw/
+server/data/gamedata_*.sqlite
+server/data/gamedata_*.sqlite.building
