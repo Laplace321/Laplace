@@ -173,10 +173,12 @@ class Phase:
     NODE_FALLBACK = "node_fallback"
     NODE_AGENT = "node_agent"
     NODE_QUERY_IR = "node_query_ir"
+    NODE_SHARE_LINK = "node_share_link"
 
     # ── 查询中间语言（ADR-037）──
     QUERY_IR_PLAN = "query_ir_plan"
     QUERY_IR_RESULT = "query_ir_result"
+    SHARE_LINK_PARSED = "share_link_parsed"
 
 
 PHASES: frozenset[str] = frozenset(
@@ -220,6 +222,8 @@ PHASES: frozenset[str] = frozenset(
         Phase.NODE_QUERY_IR,
         Phase.QUERY_IR_PLAN,
         Phase.QUERY_IR_RESULT,
+        Phase.NODE_SHARE_LINK,
+        Phase.SHARE_LINK_PARSED,
     }
 )
 

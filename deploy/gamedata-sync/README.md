@@ -9,6 +9,7 @@
 ## 运行方式
 
 - **独立容器**：`run.sh` 用 `laplace-gamedata-sync` 镜像启动一次性容器（`--rm`、内存上限 1600 MB、1 CPU），只挂载数据目录。线上 `laplace` 容器不受影响。
+- **R5.7 起**：同步会额外下载 `nice_mystic_code.json`（魔术礼装，约 200 KB）。
 - **写入范围**：仅写入 `server/data/raw/`、`server/data/gamedata_{JP,CN}.sqlite`、`server/data/gamedata_sync_status.json`；不修改旧版 `servants_db.json` 等文件。
 - **重叠保护**：宿主机 `flock` 与程序内文件锁双重保护。
 - **失败回退**：构建失败时上一版事实库保持不变（原子替换），并发送 CRITICAL 告警；恢复时发送 RECOVERY。
