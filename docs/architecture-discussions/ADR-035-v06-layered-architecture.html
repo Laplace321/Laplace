@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ADR-035 讨论稿 · Laplace v0.6 分层架构与问题归属</title>
+<style>
+  :root {
+    --bg: #f7f6f2; --card: #ffffff; --text: #1f2430; --muted: #6b7280; --line: #e3e1da;
+    --accent: #1f3a6e; --done: #2f7d4f; --doing: #b7791f; --todo: #8a8f98; --bad: #b42318;
+    --done-bg: #e8f4ec; --doing-bg: #fbf1df; --todo-bg: #eef0f3; --bad-bg: #fdecea; --code: #f1efe9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161b; --card: #1c1f26; --text: #e6e8ee; --muted: #9aa1ad; --line: #2c3039;
+      --accent: #9db7ef; --done: #6cc28f; --doing: #e0b05c; --todo: #8f96a3; --bad: #f08a80;
+      --done-bg: #1d2e24; --doing-bg: #33291a; --todo-bg: #23272f; --bad-bg: #3a2120; --code: #232731;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Segoe UI", sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 1.45rem; margin: 8px 0 4px; color: var(--accent); }
+  h2 { font-size: 1.15rem; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 1rem; margin: 18px 0 6px; }
+  p { margin: 8px 0; }
+  .meta { color: var(--muted); font-size: .85rem; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 12px 0; }
+  .lead { border-left: 4px solid var(--accent); }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; font-size: .88em; word-break: break-all; }
+  .tag { display: inline-block; font-size: .75rem; padding: 1px 8px; border-radius: 999px; margin-left: 6px; vertical-align: 2px; white-space: nowrap; }
+  .done { color: var(--done); background: var(--done-bg); }
+  .doing { color: var(--doing); background: var(--doing-bg); }
+  .todo { color: var(--todo); background: var(--todo-bg); }
+  .bad { color: var(--bad); background: var(--bad-bg); }
+  /* 分层图 */
+  .stack { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+  .layer { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px;
+           display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: start; }
+  .layer .id { font-weight: 700; color: var(--accent); font-size: 1.05rem; }
+  .layer .name { font-weight: 600; }
+  .layer .what { color: var(--muted); font-size: .88rem; }
+  .layer .mods { font-size: .85rem; margin-top: 4px; }
+  .cross { border-style: dashed; }
+  .arrow { text-align: center; color: var(--muted); font-size: .8rem; margin: -4px 0; }
+  /* 表格 → 手机上卡片化 */
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: .82rem; }
+  @media (max-width: 640px) {
+    table, thead, tbody, tr, th, td { display: block; }
+    thead { display: none; }
+    tr { background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin: 10px 0; padding: 6px 4px; }
+    td { border: 0; padding: 4px 10px; }
+    td::before { content: attr(data-label); display: block; color: var(--muted); font-size: .75rem; }
+    .layer { grid-template-columns: 1fr; gap: 2px; }
+  }
+  ul { padding-left: 20px; margin: 6px 0; }
+  li { margin: 3px 0; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 640px) { .two { grid-template-columns: 1fr; } }
+  .rule { font-weight: 600; }
+  footer { margin-top: 40px; color: var(--muted); font-size: .8rem; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Laplace v0.6 分层架构与问题归属</h1>
+<p class="meta">ADR-035 讨论稿 · 2026-11-28 · 讨论中 · 关联：ADR-033（原生数据模型）、ADR-034（计算器路线）、REFACTOR_PLAN R5</p>
+
+<div class="card lead">
+  <p><b>要回答的三个问题</b></p>
+  <ul>
+    <li>v0.6 重构后，项目完整的分层架构是什么样的，现在每层做到哪了。</li>
+    <li>「介绍下千子村正」暴露的问题，各自应该在哪一层解决。</li>
+    <li>计划中的 <code>get_entity</code> 能解决什么，不能解决什么。</li>
+  </ul>
+  <p><b>核心原则（建议）：问题在哪一层产生，就在哪一层修；上层不替下层打补丁。</b>旧架构「一个效果改十几个文件」的根源，就是语义问题在查询、上下文、Prompt、前端各打一次补丁。</p>
+</div>
+
+<h2>一、完整分层架构（v0.6 目标）</h2>
+<p class="meta">从下往上读：下层只提供事实与语义，上层只消费，不反向修改。</p>
+
+<div class="stack">
+  <div class="layer">
+    <div class="id">L7</div>
+    <div><div class="name">展示层 <span class="tag doing">现有，待改读新数据</span></div>
+      <div class="what">网页对话、SSE 进度、从者卡片、配队卡片、「在 Chaldea Laplace 中打开」复核链接</div>
+      <div class="mods"><code>demo/app.js</code> · SSE 事件 · 卡片投影</div></div>
+  </div>
+  <div class="layer">
+    <div class="id">L6</div>
+    <div><div class="name">编排与生成层（Agent） <span class="tag doing">现有，R5/R6 改造</span></div>
+      <div class="what">意图分类、选择工具、追问澄清、多轮记忆、调用预算；大模型只依据工具结果组织中文回答</div>
+      <div class="mods"><code>StateGraph</code> · 分类器 · 澄清 · SessionStore · 生成 Prompt</div></div>
+  </div>
+  <div class="layer">
+    <div class="id">L5</div>
+    <div><div class="name">计算层 <span class="tag todo">R6</span></div>
+      <div class="what">首回合 NP、宝具/指令卡伤害（A/B/C/D 乘区）、多段血条击破、配队候选生成与验算</div>
+      <div class="mods">独立实现，chaldea-laplace 测试数值作对照（ADR-034）</div></div>
+  </div>
+  <div class="layer">
+    <div class="id">L4</div>
+    <div><div class="name">工具层 / 调用层 <span class="tag doing">部分完成，R5</span></div>
+      <div class="what">少量通用工具，Pydantic 参数契约；把事实按参数（等级、版本、区服）投影成<b>全中文、带依据</b>的结果。这是大模型、卡片、计算器共同的唯一入口</div>
+      <div class="mods"><code>find_entities</code> ✅ · <code>find_quests</code> ✅ · <code>get_quest_phase</code> ✅ · <code>get_entity</code> ⏳ · <code>compare_entities</code> ⏳</div></div>
+  </div>
+  <div class="layer">
+    <div class="id">L3</div>
+    <div><div class="name">语义层（效果目录） <span class="tag done">R1–R3 完成主体</span></div>
+      <div class="what">一处定义「这个函数是什么效果、单位是什么、中文怎么叫、作用对象什么含义」；查询预设（自充/群充）</div>
+      <div class="mods"><code>catalog.py</code> · <code>targets.py</code> · <code>effect_overrides.json</code> · <code>effect_query_presets.json</code> · <code>value_units.json</code></div></div>
+  </div>
+  <div class="layer">
+    <div class="id">L2</div>
+    <div><div class="name">事实层（原生数据模型） <span class="tag done">R1–R3 完成</span></div>
+      <div class="what">与游戏结构一一对应：实体 → 技能/宝具版本 → 函数 → Buff → 数值轴 → 条件触发子技能；关卡 → 阶段 → 敌人；保留原始整数与全部等级</div>
+      <div class="mods"><code>ingest.py</code> · <code>quests.py</code> · <code>store.py</code>（SQLite：JP / CN 各一份）</div></div>
+  </div>
+  <div class="layer">
+    <div class="id">L1</div>
+    <div><div class="name">同步层 <span class="tag done">R4 完成，服务器运行中</span></div>
+      <div class="what">变更检测、下载、校验、原子发布、失败回退、诊断告警；每 6 小时一次</div>
+      <div class="mods"><code>snapshot.py</code> · <code>mooncell.py</code> · <code>builder.py</code> · <code>sync.py</code> · <code>deploy/gamedata-sync</code></div></div>
+  </div>
+  <div class="layer">
+    <div class="id">L0</div>
+    <div><div class="name">数据源</div>
+      <div class="what">Atlas Academy（JP / CN 导出、技能与关卡接口）· Mooncell（中文名、社区昵称，CC BY-NC-SA）· Chaldea 源码（效果枚举、单位表，仅开发期提取）</div></div>
+  </div>
+  <div class="layer cross">
+    <div class="id">横切</div>
+    <div><div class="name">可观测与评测</div>
+      <div class="what">Trace（trace_id 全链路）、BI 索引、告警（Bark / Telegram）、同步状态文件、R7 回放评测集</div></div>
+  </div>
+</div>
+
+<h3>现在线上实际跑的是什么</h3>
+<div class="two">
+  <div class="card">
+    <p><b>线上（旧链路，v0.5.1）</b></p>
+    <ul>
+      <li>数据：<code>data_loader.py</code> 一次性烘焙 <code>servants_db.json</code>（L1+L2+L3 混在一起）。</li>
+      <li>查询：19 个按效果拆分的查询 Skill，各自换算单位、选等级。</li>
+      <li>上下文：<code>context_builder.py</code> 再翻译一遍交给大模型。</li>
+      <li>Agent 兜底工具还会直接在线请求 Atlas。</li>
+    </ul>
+    <p class="meta">同一个语义在 4–5 处各实现一次，所以会出现「2 名 vs 43 名」。</p>
+  </div>
+  <div class="card">
+    <p><b>新数据层（v0.6，已在服务器同步，未接入对话）</b></p>
+    <ul>
+      <li>L1–L3 已拆开，每层职责单一，有测试与诊断。</li>
+      <li>L4 已有 3 个通用查询，缺单实体详情 <code>get_entity</code>。</li>
+      <li>R5 把 L6 的工具调用切到 L4，R8 下线旧链路。</li>
+    </ul>
+    <p class="meta">R5 是第一个玩家能感知变化的阶段。</p>
+  </div>
+</div>
+
+<h2>二、「千子村正」暴露的问题归属哪一层</h2>
+<p class="meta">每条都已对照 Atlas 原始数据核实。「新数据层现状」说明这层是否已经处理好。</p>
+
+<table>
+<thead><tr><th>问题</th><th>根因所在层</th><th>正确的修法</th><th>新数据层现状</th></tr></thead>
+<tbody>
+<tr>
+  <td data-label="问题">「无视防御(600%)」——600% 其实是宝具伤害倍率，同一函数被拆成两条</td>
+  <td data-label="根因所在层"><b>L3 语义层</b></td>
+  <td data-label="正确的修法">效果目录区分「承载数值的主效果」和「修饰属性」：无视防御是伤害函数的属性，没有自己的数值。同一函数多个标签合并成一句「无视防御的宝具伤害」</td>
+  <td data-label="新数据层现状"><span class="tag bad">未解决</span> 仍打两个标签，需在 R5 前补目录元数据</td>
+</tr>
+<tr>
+  <td data-label="问题">「强化解除」——原文是「攻撃強化解除」，只解除攻击强化（特性 3006）</td>
+  <td data-label="根因所在层"><b>L2 事实层 + L3 语义层</b></td>
+  <td data-label="正确的修法">L2 保存函数作用的状态特性；L3 按特性生成名称：「解除{特性名}状态」</td>
+  <td data-label="新数据层现状"><span class="tag doing">一半</span> L2 已存 3006、不再误标；按特性命名待 L3</td>
+</tr>
+<tr>
+  <td data-label="问题">特性编号 <code>2844</code> 直接给了大模型</td>
+  <td data-label="根因所在层"><b>L4 工具层</b>（数据缺口在 L1）</td>
+  <td data-label="正确的修法">L4 规定：输出给大模型的内容不含任何 ID；缺译名时说「某个特殊特性」并上报诊断。2844 在现有特性名表里没有，需要 L1 补特性名来源</td>
+  <td data-label="新数据层现状"><span class="tag todo">R5</span></td>
+</tr>
+<tr>
+  <td data-label="问题">「指令卡攻击后」「条件触发」混进效果列表</td>
+  <td data-label="根因所在层"><b>L3 语义层</b></td>
+  <td data-label="正确的修法">触发类是「时机」不是「效果」：目录给它们单独分类，L4 把子效果挂在时机下面展示</td>
+  <td data-label="新数据层现状"><span class="tag doing">一半</span> L2 已有父子关系，L3 分类待补</td>
+</tr>
+<tr>
+  <td data-label="问题">没有技能冷却、满级 ATK/HP、配卡</td>
+  <td data-label="根因所在层"><b>L2 事实层</b></td>
+  <td data-label="正确的修法">导入时补齐这些基础字段（原始数据里都有）</td>
+  <td data-label="新数据层现状"><span class="tag bad">未导入</span> R5 第一步</td>
+</tr>
+<tr>
+  <td data-label="问题">没有职阶技能、附加技能</td>
+  <td data-label="根因所在层"><b>L4 工具层</b>（旧链路是上下文构建漏了）</td>
+  <td data-label="正确的修法">详情投影包含全部技能来源</td>
+  <td data-label="新数据层现状"><span class="tag done">数据已有</span> 等 <code>get_entity</code> 输出</td>
+</tr>
+<tr>
+  <td data-label="问题">宝具名是英文 Tsumukari Muramasa（国服叫「无元剑制」）</td>
+  <td data-label="根因所在层"><b>L2 事实层</b>（命名关联）</td>
+  <td data-label="正确的修法">按技能/宝具 ID 关联国服名称，缺失时回退 Mooncell，仍缺则标注原名</td>
+  <td data-label="新数据层现状"><span class="tag doing">一半</span> 国服库已有中文名，跨区服关联待做</td>
+</tr>
+<tr>
+  <td data-label="问题">触发效果没写「持续 3 回合」</td>
+  <td data-label="根因所在层"><b>L2 事实层</b></td>
+  <td data-label="正确的修法">把回合数、次数从原始数值提升为事实字段</td>
+  <td data-label="新数据层现状"><span class="tag doing">一半</span> 原始数值里有，未提升</td>
+</tr>
+<tr>
+  <td data-label="问题">只有满级数值、只有强化后宝具</td>
+  <td data-label="根因所在层"><b>L4 工具层</b> + <b>L6 编排层</b></td>
+  <td data-label="正确的修法">L4 用参数（等级、版本）取值并写明条件；L6 判断玩家问题是否依赖练度，必要时追问</td>
+  <td data-label="新数据层现状"><span class="tag done">数据已有</span> 全部等级与版本都在</td>
+</tr>
+<tr>
+  <td data-label="问题">回答是否只用了工具给的事实、有没有编</td>
+  <td data-label="根因所在层"><b>L6 编排层</b> + 横切评测</td>
+  <td data-label="正确的修法">生成 Prompt 约束只用工具结果；R7 用回放题集检查</td>
+  <td data-label="新数据层现状"><span class="tag todo">R5 / R7</span></td>
+</tr>
+</tbody>
+</table>
+
+<div class="card">
+  <p class="rule">一个反例：如果在 L4 或 Prompt 里写「遇到无视防御就别显示倍率」，问题看起来修好了，但卡片、计算器、筛选仍会读到错误语义——这正是旧架构的老路。</p>
+</div>
+
+<h2>三、<code>get_entity</code> 能解决什么</h2>
+<p><code>get_entity</code> 属于 <b>L4 工具层</b>：输入实体名或昵称、区服、等级、版本，输出一份全中文、带依据的从者 / 礼装详情。</p>
+
+<div class="two">
+  <div class="card">
+    <p><b>能解决</b></p>
+    <ul>
+      <li><b>「介绍一下 X」类问题</b>：一次拿到基础数值、配卡、三个技能（含冷却与等级曲线）、宝具（含强化前后）、职阶与附加技能。</li>
+      <li><b>一个入口，三处一致</b>：大模型、前端卡片、计算器读同一份投影，不再各自拼字段。</li>
+      <li><b>替代多个旧组件</b>：<code>lookup_servant</code>、<code>compare_servants</code> 的数据部分、<code>context_builder</code> 的翻译、Agent 工具里的在线 Atlas 请求。</li>
+      <li><b>条件透明</b>：结果写明区服、数据版本、技能等级、是否强化，玩家追问「我技能只有 6 级」时只改参数。</li>
+      <li><b>可测试</b>：输出是确定的，能用固定样例（如千子村正）做回归。</li>
+      <li><b>控制篇幅</b>：可按需只取技能或宝具部分，减少上下文 token。</li>
+    </ul>
+  </div>
+  <div class="card">
+    <p><b>不能解决（必须在下层修）</b></p>
+    <ul>
+      <li>事实缺失：冷却、ATK/HP、回合数没导入 → L2。</li>
+      <li>语义错误：倍率归属、特性命名、触发时机分类 → L3。</li>
+      <li>名称缺口：特性 2844 无译名、宝具跨区服中文名 → L1 / L2。</li>
+      <li>何时该追问玩家、回答是否忠于事实 → L6 与评测。</li>
+    </ul>
+    <p class="meta"><code>get_entity</code> 会把这些问题暴露得更清楚，但不应在它内部打补丁。</p>
+  </div>
+</div>
+
+<h2>四、建议的 R5 顺序</h2>
+<ol>
+  <li><b>L2 补字段</b>：技能冷却、满级 ATK/HP、配卡、宝具卡色与范围、回合数/次数、技能与宝具的国服中文名（按 ID 关联）。</li>
+  <li><b>L3 补语义</b>：主效果与修饰属性（无视防御、无视无敌等）合并规则；触发时机单独分类；按状态特性命名「解除 X 状态」；特性名表补源并对缺失项告警。</li>
+  <li><b>L4 实现 <code>get_entity</code></b>：千子村正为第一个验收用例，「无视防御不带倍率」「解除攻击强化不说成强化解除」「不出现任何 ID」为反例。</li>
+  <li><b>L6 接入</b>：分类后由大模型调用 L4 工具，替换旧查询 Skill，保留澄清与多轮机制。</li>
+</ol>
+
+<h2>五、待讨论</h2>
+<ul>
+  <li>是否把「问题在哪层产生就在哪层修，上层不打补丁」写入 AGENTS.md 作为工程标准。</li>
+  <li>本文的分层是否作为 v0.6 正式架构写进 <code>docs/architecture.html</code>（达成结论后按 AGENTS.md §13 / §16 同步）。</li>
+  <li><code>get_entity</code> 默认返回强化后、满级版本并注明条件，还是在练度不明时先追问。建议：默认满级 + 注明，问题明确涉及练度时再追问。</li>
+</ul>
+
+<footer>Laplace 项目文档 · 讨论稿，结论确定后转为 ADR 并同步正式架构文档。数据核实基于 Atlas 日服 dataVer 2729。</footer>
+</main>
+</body>
+</html>
