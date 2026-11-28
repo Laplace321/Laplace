@@ -14,6 +14,9 @@ from openai import AsyncOpenAI
 from server.llm.adapters.openai_adapter import OpenAIAdapter
 from server.llm.base import MAX_RETRIES, RETRY_BACKOFF, StreamMetadata, is_server_unavailable
 
+# 已确认不支持 json_schema 的模型（进程内记忆）：之后直接用 json_object，省去每次失败的往返
+_SCHEMA_UNSUPPORTED: set[str] = set()
+
 
 class ObaoAdapter(OpenAIAdapter):
     """Obao Cloud 适配器 — Chat Completions API。
@@ -115,7 +118,7 @@ class ObaoAdapter(OpenAIAdapter):
         schema = response_schema() if response_schema else None
 
         # 降级链：json_schema → json_object → text_fallback
-        if schema:
+        if schema and model not in _SCHEMA_UNSUPPORTED:
             response_format: dict[str, Any] | None = {
                 "type": "json_schema",
                 "json_schema": {
@@ -154,10 +157,15 @@ class ObaoAdapter(OpenAIAdapter):
                 if (
                     response_format is not None
                     and response_format.get("type") == "json_schema"
-                    and any(kw in err_str for kw in ("response_format", "json_schema", "structured", "schema"))
+                    # 部分上游（如 Gemini）对不支持的 Schema 只返回「invalid argument」
+                    and any(
+                        kw in err_str
+                        for kw in ("response_format", "json_schema", "structured", "schema", "invalid argument")
+                    )
                 ):
                     response_format = {"type": "json_object"}
                     response_format_label = "json_object"
+                    _SCHEMA_UNSUPPORTED.add(model)
                     print(f"  ↻ [{self.name}] json_schema 不支持，降级 json_object")
                     continue
                 # json_object 不支持 → 降级 text_fallback

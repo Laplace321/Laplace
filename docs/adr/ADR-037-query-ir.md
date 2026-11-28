@@ -1,6 +1,6 @@
 # ADR-037: 问题 → 查询：受约束的查询中间语言（Query IR）+ 确定性编译
 
-**状态**: 已实施（R5.5）；MCP 采用方案 B（本机），R7 实现
+**状态**: 已实施（R5.5 查询中间语言、R5.6 编排层接入）；MCP 采用方案 B（本机），R7 实现
 **日期**: 2026-11-28
 **决策者**: Laplace
 **关联**: [讨论稿](../architecture-discussions/ADR-037-question-to-query-ir.md)、ADR-033、ADR-035、REFACTOR_PLAN R5.5 / R5.6
@@ -23,3 +23,4 @@
 - 实施（R5.5）：`server/gamedata/ir.py`（IR 模型、中文校验错误、Schema 生成）、`ir_exec.py`（编译与执行）、`ir_eval.py` + `tests/fixtures/query_ir_eval.json`（65 条评测）；旧路由 Prompt 与 19 个查询 Skill 在 R8 下线。
 - 覆盖不到的问题明确拒答并记录，作为扩展 IR 的依据。
 - IR 变更需保持向后兼容；破坏性变更须升级 IR 版本号。
+- 编排层（R5.6）：`server/nodes/query_ir.py`；开关 `LAPLACE_QUERY_PATH=ir`；规划 Prompt 内含由模型定义生成的字段说明与词表（部分模型服务不支持 JSON Schema 约束，不能只依赖结构化输出），结构化输出只约束字段结构以免重复计费；模型选型见 `docs/audits/2026-11-28-llm-model-selection.md`。

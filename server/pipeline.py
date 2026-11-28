@@ -22,7 +22,7 @@ from pathlib import Path
 # 避免循环导入（pipeline 被 main 导入，main 定义 ChatResponse）
 from pydantic import BaseModel
 
-from server.edges import after_classify, after_execute, after_merge_filters, after_route
+from server.edges import after_classify, after_execute, after_merge_filters, after_query_ir, after_route
 from server.fallback import sse_event
 from server.graph import END, PipelineState, StateGraph
 from server.graph.checkpointer import SqliteCheckpointer
@@ -38,6 +38,7 @@ from server.nodes.fallback import template_fallback_node
 from server.nodes.generate import generate_node, generate_stream_node
 from server.nodes.guide import guide_node, guide_stream_node
 from server.nodes.merge_filters import merge_filters_node
+from server.nodes.query_ir import query_ir_node
 from server.nodes.route import route_node
 from server.prompts import build_routing_prompt
 from server.schemas import parse_routing_response, routing_response_json_schema
@@ -121,6 +122,7 @@ def _build_pipeline_a_graph() -> StateGraph:
     g.add_node("guide", guide_node)
     g.add_node("merge_filters", merge_filters_node)
     g.add_node("route", route_node)
+    g.add_node("query_ir", query_ir_node)
     g.add_node("execute", execute_node)
     g.add_node("generate", generate_node)
     g.add_node("agent_fallback", agent_fallback_node)
@@ -132,6 +134,7 @@ def _build_pipeline_a_graph() -> StateGraph:
     g.add_edge("guide", END)
     g.add_conditional_edge("merge_filters", after_merge_filters)
     g.add_conditional_edge("route", after_route)
+    g.add_conditional_edge("query_ir", after_query_ir)
     g.add_conditional_edge("execute", after_execute)
     g.add_edge("generate", END)
     g.add_edge("agent_fallback", END)
@@ -174,6 +177,7 @@ def _build_pipeline_a_stream_graph() -> StateGraph:
     g.add_stream_node("guide", guide_stream_node)
     g.add_node("merge_filters", merge_filters_node)
     g.add_node("route", route_node)
+    g.add_node("query_ir", query_ir_node)
     g.add_node("execute", execute_node)
     g.add_stream_node("generate", generate_stream_node)
     g.add_stream_node("agent_fallback", agent_fallback_stream_node)
@@ -185,6 +189,7 @@ def _build_pipeline_a_stream_graph() -> StateGraph:
     g.add_edge("guide", END)
     g.add_conditional_edge("merge_filters", after_merge_filters)
     g.add_conditional_edge("route", after_route)
+    g.add_conditional_edge("query_ir", after_query_ir)
     g.add_conditional_edge("execute", after_execute)
     g.add_edge("generate", END)
     g.add_edge("agent_fallback", END)

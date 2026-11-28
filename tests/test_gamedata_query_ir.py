@@ -135,8 +135,8 @@ def _catalog():
     return EffectCatalog.build(SCHEMA, SCHEMA["effects"], ValueUnits.load(UNITS, {}), PRESETS, SEMANTICS, ENUMS)
 
 
-@pytest.fixture
-def ctx(tmp_path):
+def make_ir_context(tmp_path) -> QueryContext:
+    """小型国服事实库 + 效果目录（也供 L6 查询链路测试复用）。"""
     data = ingest_servants([MEDB, MURAMASA, SUPPORT, ALTER], cn_names_by_id=CN)
     data.variants[:] = [replace(v, name_cn=f"技能{v.num}号") for v in data.variants]
     path = tmp_path / "cn.sqlite"
@@ -145,9 +145,14 @@ def ctx(tmp_path):
     naming = Naming(
         TRAITS, ENUMS, {"class_name": {"saber": "剑阶", "rider": "骑阶", "caster": "术阶", "lancer": "枪阶"}}
     )
-    context = QueryContext({"CN": store}, _catalog(), namings={"CN": naming})
+    return QueryContext({"CN": store}, _catalog(), namings={"CN": naming})
+
+
+@pytest.fixture
+def ctx(tmp_path):
+    context = make_ir_context(tmp_path)
     yield context
-    store.close()
+    context.stores["CN"].close()
 
 
 def _names(outcome):
@@ -369,9 +374,43 @@ def test_eval_set_covers_every_status_and_kind():
     cases = json.loads(EVAL_FILE.read_text(encoding="utf-8"))
     assert len(cases) >= 60
     for case in cases:
-        if case["期望"]["状态"] != "无法执行":
+        if "无法执行" not in case["期望"]["状态"]:
             parse_query(case["IR"])  # 除「无法执行」用例外，标准 IR 都必须通过校验
-    statuses = {c["期望"]["状态"] for c in cases}
+    statuses = {
+        s for c in cases for s in ([c["期望"]["状态"]] if isinstance(c["期望"]["状态"], str) else c["期望"]["状态"])
+    }
     kinds = {c["IR"]["对象"] for c in cases}
     assert statuses == {"结果", "澄清", "暂不支持", "无法执行"}
     assert kinds == {"从者", "礼装", "关卡", "活动", "卡池", "道具"}
+
+
+# ── 评测中发现的问题（R5.6）：错误提示要能让大模型或玩家改正 ──────────────
+
+
+def test_misplaced_field_names_owner(ctx):
+    out = run({"对象": "从者", "意图": "计数", "条件": {"效果": {"名称": "NP增加", "版本": "强化前"}}}, ctx)
+    assert out.status == "无法执行" and any("应写在「参数」中" in r for r in out.body["原因"])
+
+
+def test_english_field_names_get_chinese_hint(ctx):
+    out = run({"object": "从者", "intent": "列表"}, ctx)
+    assert any("字段名必须使用中文" in r for r in out.body["原因"])
+
+
+def test_class_written_as_trait_gets_hint(ctx):
+    out = run({"对象": "从者", "意图": "列表", "条件": {"属性": {"特性": ["剑阶"]}}}, ctx)
+    assert out.status == "无法执行" and "应写在「职阶」中" in out.body["原因"][0]
+
+
+def test_unknown_effect_suggests_close_names(ctx):
+    out = run({"对象": "从者", "意图": "列表", "条件": {"效果": {"名称": "NP增加量"}}}, ctx)
+    assert out.status == "无法执行" and "NP增加" in out.body["原因"][0]
+
+
+def test_not_found_name_offers_real_candidates(ctx):
+    out = run({"对象": "从者", "意图": "详情", "名称": ["女王梅"]}, ctx)
+    assert out.status in ("澄清", "结果")  # 片段命中即可解析；否则给出相近候选
+    out = run({"对象": "从者", "意图": "详情", "名称": ["梅芙女王"]}, ctx)
+    assert out.status == "澄清" and "女王梅芙（骑阶）" in out.body["候选"]
+    out = run({"对象": "从者", "意图": "详情", "名称": ["完全不存在的名字甲乙"]}, ctx)
+    assert out.status == "无法执行"

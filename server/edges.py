@@ -10,6 +10,7 @@ Task 3（ADR-028）后，bail_out 不再直接终止图，而是分发到 agent 
 
 from __future__ import annotations
 
+from server.gamedata.runtime import query_ir_enabled
 from server.graph.state import PipelineState
 
 # bail_out 分发映射（Task 3）
@@ -52,6 +53,10 @@ def after_classify(state: PipelineState) -> str:
     构造 ``routing_result.fallback`` 并直接路由到 ``template_fallback`` 节点输出预置文案。
     """
     pipeline = state.classified_pipeline
+    if pipeline in ("A", "B") and state.classifier_confidence >= 0.6 and query_ir_enabled():
+        # ADR-037：数据类问题（含原链路 B 活动 / 卡池 / 道具）统一走查询中间语言；
+        # 多轮追问由节点读取上一轮查询，不再经 merge_filters
+        return "query_ir"
     if pipeline == "FALLBACK":
         code = state.extras.get("fallback_code") or "greeting"
         # template_fallback_node 从 routing_result.fallback.code 读取索引模板
@@ -99,6 +104,14 @@ def after_merge_filters(state: PipelineState) -> str:
 
 def after_execute(state: PipelineState) -> str:
     """Skill 执行后：bail_out → 对应降级节点；否则 → generate。"""
+    reason = state.extras.get("bail_out")
+    if reason:
+        return _dispatch_bail_out(reason)
+    return "generate"
+
+
+def after_query_ir(state: PipelineState) -> str:
+    """查询中间语言节点后：澄清 / 降级 → 对应节点；否则 → generate。"""
     reason = state.extras.get("bail_out")
     if reason:
         return _dispatch_bail_out(reason)
