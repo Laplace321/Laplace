@@ -25,12 +25,15 @@ cd /Users/laplacetong/Laplace && source .venv/bin/activate
 # 日常增量（只报新增）
 python3 scripts/bilibili_feedback/collect.py --mode daily
 
-# 全量回补历史（默认只收 400 天内发布的投稿）
-python3 scripts/bilibili_feedback/collect.py --mode backfill
+# 全量回补历史（首次纳管窗口内的投稿 + 全部已知动态）
+python3 scripts/bilibili_feedback/collect.py --mode backfill --discovery docs/feedback/bilibili/.state/discovery.json
 
 # 只看某个视频
 python3 scripts/bilibili_feedback/collect.py --mode backfill --bvid BV1k7RrBWEPv --no-http-discovery
 ```
+
+无人值守时给 `--mode backfill` 加 `--backfill-days 220`（脚本默认值）：拉皇L 从 2026-05 才开始做 Laplace，
+窗口再宽就会把 UP 主早年的抽卡视频也拖进来（一条视频 800+ 条评论，全是噪音）。
 
 产物默认落在 `docs/feedback/bilibili/.state/`（已 gitignore）：
 
@@ -41,7 +44,15 @@ python3 scripts/bilibili_feedback/collect.py --mode backfill --bvid BV1k7RrBWEPv
 | `raw-<时间>.json` | 同一批数据的结构化版本，含作者、时间、赞数、楼中楼 |
 
 常用参数：`--mid`（默认 3125055）、`--recheck-days`（30 天内的老内容仍会回看）、
-`--backfill-days`、`--discovery <file.json>`（外部投喂目标清单）、`--no-http-discovery`。
+`--backfill-days`（首次纳管只看最近 N 天的投稿，默认 220；**已纳管的老视频不会因此脱管**，
+只要 B 站报的评论数 / 弹幕数变多就继续拉一轮）、`--discovery <file.json>`（外部投喂目标清单）、
+`--no-http-discovery`。
+
+### 定时任务
+
+Cindy 自动化「B 站 Laplace 反馈日报」，cron `0 20 * * *`（Asia/Shanghai），本机执行，
+静默运行（`silentWhenIdle`）：只有「采集整体失败」或「玩家反馈线上打不开 / 大面积答错」这类
+严重 bug 才推送通知，其余只写文件。模型走订阅档，失败轮仍会通知。
 
 ## 数据通路（全部匿名只读）
 
@@ -63,13 +74,24 @@ python3 scripts/bilibili_feedback/collect.py --mode backfill --bvid BV1k7RrBWEPv
   脚本里 `Client(anonymous=True)` 是默认值，只有动态流签名请求才走带 cookie 的通路。
 - `spi` 接口返回的字段叫 `b_3` / `b_4`，**cookie 名必须是 `buvid3` / `buvid4`**，写错名字同样只降级不报错。
 - `x/space/wbi/arc/search`（空间投稿接口）对本机 IP 长期返回 -412，已改用 medialist。
+- **动态流与动态详情极易风控**（`code=-352`）。动态列表失败时用浏览器登录态兜底：
+  `cindy_browser` 的 `action:"recipe"`，`site: "space.bilibili.com"`、`recipeId: "user-dynamics"`、
+  `inputs: {uid:"3125055", limit:"30"}`；步骤是先 `navigate` 到 `https://space.bilibili.com/{{uid}}/dynamic`，
+  再 `evaluate` 里 `fetch('https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space?host_mid={{uid|js}}&timezone_offset=-480', {credentials:'include'})`，
+  输出 `[{url:"https://t.bilibili.com/<id>", title, desc, pub_ts}]`，写成 `discovery.json` 后带 `--discovery` 重跑。
+  配方在本机浏览器层里，换机器要重新存一次；`fn` 里的变量必须加 `|js`，`evaluate` 步必须带 `guard.url`。
+- **被限流后不要硬撞**：`412 / 403 / 429` 或连续风控码会把本轮切入 4 分钟冷却，后续请求直接跳过。
+  本轮没取到的目标在 `state.json` 里记 `fetch_failed`，**下一轮无条件重试**，不会当成「已核对」漏掉。
+  手动连着跑两三轮全量最容易触发限流，间隔十几分钟再跑。
 
 ## 已知边界
 
 - **弹幕拿不全**：统计数（如 62 条）含被折叠、屏蔽和历史池外的弹幕，脚本能拿到的是开放池（该视频 28 条）。
 - **专栏评论未采集**：图文动态（opus / read）正文下的评论暂未接入，只收动态流里 `type=17` 的评论。
+- **投稿列表只返回最近 50 条**：UP 主早年投稿看不到，但 Laplace 时期的投稿都在窗口内。
 - **需要电脑开机且能访问 B 站**：定时任务跑在本机，不在服务器上。
 - 报告与状态**不进 Git**（见 `.gitignore`），要长期存档到 GitHub 就把那两条忽略规则删掉。
+  例外：`daily/2026-11-29-全量回补.md` 是首次全量盘点的基线，用 `git add -f` 单独存档。
 
 ## 报告格式
 

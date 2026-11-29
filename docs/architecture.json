@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "lastUpdated": "2026-11-29",
+  "lastUpdated": "2026-11-30",
   "system": {
     "name": "Laplace",
     "description": "AI Native 对话式 FGO 助手。数据问题由大模型写出中文字段的查询中间语言（Query IR），程序校验后在本地事实库上确定性执行（必要时调用计算器），再由大模型把全中文、带依据的结果转述给玩家。",
@@ -508,7 +508,8 @@
     "schedule": "服务器 cron 每 6 小时（deploy/gamedata-sync/laplace-gamedata-sync.cron → run.sh，一次性容器）",
     "containerStartup": "docker-entrypoint.sh 不构建数据，只检查 gamedata_*.sqlite 与 shared_teams.sqlite 并告警",
     "sharedTeams": "本机 fetch → build → publish；每周检查新增活动",
-    "schemaMirror": "python server/sync_chaldea.py 重新生成 server/knowledge/（需要 Chaldea 源码，CHALDEA_SRC_PATH）"
+    "schemaMirror": "python server/sync_chaldea.py 重新生成 server/knowledge/（需要 Chaldea 源码，CHALDEA_SRC_PATH）",
+    "playerFeedback": "Cindy 定时任务每晚 20:00（本机）：scripts/bilibili_feedback/collect.py 匿名只读采集拉皇L（UID 3125055）投稿视频的评论 / 楼中楼 / 弹幕与动态评论，增量去重、限流冷却后下轮重试；再由 Agent 判断是否在讲 Laplace，按需求 / bug / 其他反馈三段写入 docs/feedback/bilibili/daily/。手册与踩坑见 docs/feedback/bilibili/README.md"
   },
   "api": [
     {
@@ -1139,6 +1140,7 @@
     "deployment": "docs/DEPLOYMENT.md",
     "sharedTeamsSop": "docs/sop/chaldea-shared-teams.md",
     "audits": "docs/audits/",
-    "discussions": "docs/architecture-discussions/（ADR-036 分享链接方案仅有讨论稿 ADR-036-team-search-from-chaldea.md）"
+    "discussions": "docs/architecture-discussions/（ADR-036 分享链接方案仅有讨论稿 ADR-036-team-search-from-chaldea.md）",
+    "feedbackBilibili": "docs/feedback/bilibili/README.md"
   }
 }

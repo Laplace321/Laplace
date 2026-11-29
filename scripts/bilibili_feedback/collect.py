@@ -107,12 +107,16 @@ class Client:
         for op in (self.plain, self.finger):
             op.addheaders = list(headers)
         self._warmed = False
+        # 撞到限流后本轮不再硬撞：连续撞只会把冷却时间拖得更长
+        self.cooldown_until = 0.0
 
     # ---- 底层 ----
     def _raw(self, url: str, *, binary: bool = False, tries: int = 3, anonymous: bool = True):
         opener = self.plain if anonymous else self.finger
         last: Exception | None = None
         for attempt in range(tries):
+            if time.time() < self.cooldown_until:
+                raise BiliError("B 站限流冷却中，本轮跳过后续请求")
             try:
                 with opener.open(url, timeout=20) as resp:
                     body = resp.read()
@@ -123,6 +127,8 @@ class Client:
                 return json.loads(body.decode("utf-8", "replace"))
             except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
                 last = exc
+                if isinstance(exc, urllib.error.HTTPError) and exc.code in (403, 412, 429):
+                    self.cooldown_until = time.time() + 240
                 time.sleep(1.5 * (attempt + 1))
         raise BiliError(f"请求失败 {url.split('?')[0]}: {last}")
 
@@ -204,6 +210,8 @@ class Client:
                 last_note = f"code={code}"
                 time.sleep(3 * (attempt + 1))
                 continue
+            if code in RETRY_CODES:
+                self.cooldown_until = time.time() + 240
             raise BiliError(f"接口返回错误 code={code} message={payload.get('message')} url={full}")
         raise BiliError(f"接口持续被风控 {last_note}: {full}")
 
@@ -411,6 +419,14 @@ def _norm_comment(raw: dict, *, kind: str, sub: bool = False, up_mid: int = 0) -
     }
 
 
+def _first_line(text) -> str:
+    """动态没有独立标题，拿正文首行当标题，日报里才看得出在讲什么。"""
+    for line in str(text or "").splitlines():
+        if line.strip():
+            return line.strip()[:60]
+    return ""
+
+
 def _real_reply(raw) -> bool:
     """过滤 B 站返回的占位条目：没有 rpid 或正文为空的不是真评论。"""
     return bool(isinstance(raw, dict) and raw.get("rpid") and ((raw.get("content") or {}).get("message") or "").strip())
@@ -603,7 +619,8 @@ def _norm_feed_item(item: dict) -> dict | None:
     major = detail.get("major") or {}
     archive = major.get("archive") or {}
     pub_ts = author.get("pub_ts") or 0
-    title = archive.get("title") or ""
+    article = major.get("article") or {}
+    title = archive.get("title") or article.get("title") or ""
     bvid = archive.get("bvid") or ""
     if not bvid:
         hit = re.search(r"BV[0-9A-Za-z]{10}", json.dumps(item, ensure_ascii=False))
@@ -614,6 +631,11 @@ def _norm_feed_item(item: dict) -> dict | None:
     if not desc:
         rich = (detail.get("desc") or {}).get("rich_text_nodes") or []
         desc = "".join(x.get("text", "") for x in rich if isinstance(x, dict))
+    if not desc:
+        # 图文动态（opus）正文不在 desc 里，不取就只剩一个空标题，无法判断在讲什么
+        summary = ((major.get("opus") or {}).get("summary")) or {}
+        nodes = summary.get("rich_text_nodes") or summary.get("nodes") or []
+        desc = "".join(x.get("text", "") for x in nodes if isinstance(x, dict)) or str(summary.get("text") or "")
     if bvid:
         return {
             "type": "video",
@@ -845,14 +867,20 @@ def collect(args) -> dict:
             fresh = bvid not in known_v
             pub_ts = _as_ts(item.get("pub_ts")) or _as_ts(cached.get("pub_ts"))
             stale_days = (now - pub_ts) / 86400 if pub_ts else 0
-            if args.mode == "backfill" and pub_ts and stale_days > args.backfill_days:
-                continue  # 回补只看近年的投稿，早年其他游戏的视频不进来
+            if fresh and pub_ts and stale_days > args.backfill_days:
+                continue  # 首次纳管只看回补窗口内的投稿，UP 主早年其他内容不进来；已纳管的老视频仍按评论数变化跟进
             quiet = (
                 item.get("reply") is not None
                 and cached.get("reply") == item.get("reply")
                 and cached.get("danmaku") == item.get("danmaku")
             )
-            if args.mode != "backfill" and not fresh and quiet and stale_days > args.recheck_days:
+            if (
+                args.mode != "backfill"
+                and not fresh
+                and quiet
+                and not cached.get("fetch_failed")
+                and stale_days > args.recheck_days
+            ):
                 state["videos"][bvid] = {**cached, "checked_ts": now}
                 continue
             scanned_v += 1
@@ -879,20 +907,26 @@ def collect(args) -> dict:
                 "laplace_signal": _hint_hit(title + " " + (info.get("desc") or "")),
                 "checked_ts": now,
             }
-            # 拉过一轮评论/弹幕的条件：新目标、或列表里的数量比上次记录多
+            # 拉过一轮评论/弹幕的条件：新目标、或列表里的数量比上次记录多、或上轮取失败过
             grew = (stat.get("reply") or 0) > cached.get("reply", -1) or (stat.get("danmaku") or 0) > cached.get(
                 "danmaku", -1
             )
             items: list[dict] = []
-            if args.mode == "backfill" or fresh or grew:
+            if args.mode == "backfill" or fresh or grew or cached.get("fetch_failed"):
+                failed = False
                 try:
                     items += client.video_comments(aid, up_mid)
                 except BiliError as exc:
                     problems.append(f"视频《{title}》评论失败：{exc}")
+                    failed = True
                 try:
                     items += client.danmaku(cid, info.get("duration") or 0)
                 except BiliError as exc:
                     problems.append(f"视频《{title}》弹幕失败：{exc}")
+                    failed = True
+                if failed:
+                    # 数量按列表记，但标记未取全，下一轮必须重试，不能当作已核对
+                    entry["fetch_failed"] = True
             else:
                 entry["cid"] = cached.get("cid", cid)
             state["videos"][bvid] = entry
@@ -917,7 +951,9 @@ def collect(args) -> dict:
                 dyn_targets[item["dynamic_id"]] = {**known_d.get(item["dynamic_id"], {}), **item}
         horizon = now - args.recheck_days * 86400
         for dyn_id, meta in known_d.items():
-            if dyn_id not in dyn_targets and (_as_ts(meta.get("pub_ts")) >= horizon or args.mode == "backfill"):
+            if dyn_id not in dyn_targets and (
+                meta.get("fetch_failed") or _as_ts(meta.get("pub_ts")) >= horizon or args.mode == "backfill"
+            ):
                 dyn_targets[dyn_id] = meta
 
         for dyn_id in sorted(dyn_targets, key=lambda d: -_as_ts(dyn_targets[d].get("pub_ts"))):
@@ -927,15 +963,24 @@ def collect(args) -> dict:
                 comments = client.dynamic_comments(dyn_id, up_mid)
             except BiliError as exc:
                 problems.append(f"动态 {dyn_id} 评论失败：{exc}")
+                state["dynamics"][dyn_id] = {
+                    **meta,
+                    "dynamic_id": dyn_id,
+                    "comment": int(meta.get("comment") or 0),
+                    "fetch_failed": True,
+                    "checked_ts": now,
+                }
                 continue
-            state["dynamics"][dyn_id] = {**meta, "dynamic_id": dyn_id, "comment": len(comments), "checked_ts": now}
+            entry_d = {**meta, "dynamic_id": dyn_id, "comment": len(comments), "checked_ts": now}
+            entry_d.pop("fetch_failed", None)
+            state["dynamics"][dyn_id] = entry_d
             kept = _record(state, comments, seen, now)
             if kept:
                 new_items.append(
                     {
                         "target": "dynamic",
                         "dynamic_id": dyn_id,
-                        "title": meta.get("title") or f"动态 {dyn_id}",
+                        "title": meta.get("title") or _first_line(meta.get("desc")) or f"动态 {dyn_id}",
                         "url": meta.get("url") or f"https://t.bilibili.com/{dyn_id}",
                         "laplace_signal": _hint_hit(str(meta.get("title", "")) + " " + str(meta.get("desc", ""))),
                         "items": kept,
@@ -1039,7 +1084,12 @@ def main(argv=None) -> int:
     parser.add_argument("--bvid", action="append", default=[], help="强制采集指定视频")
     parser.add_argument("--feed-pages", type=int, default=3)
     parser.add_argument("--recheck-days", type=int, default=30, help="daily 模式下，老视频 / 动态仍要回看的天数窗口")
-    parser.add_argument("--backfill-days", type=int, default=400, help="backfill 模式下，只采集发布在此天数内的投稿")
+    parser.add_argument(
+        "--backfill-days",
+        type=int,
+        default=220,
+        help="首次纳管时只看最近 N 天的投稿（已纳管目标之后每晚按评论数变化继续跟进）",
+    )
     parser.add_argument("--keep-seen-days", type=int, default=400)
     parser.add_argument("--state-dir", default=str(root / "docs/feedback/bilibili/.state"))
     parser.add_argument("--out-dir", default=str(root / "docs/feedback/bilibili/.state"))
