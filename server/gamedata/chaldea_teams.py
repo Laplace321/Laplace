@@ -377,6 +377,38 @@ def lookup(quest_id, *, must_use: set[int] | None = None, package: Path = PACKAG
     return out
 
 
+_USAGE_CACHE: dict[tuple, dict[int, int]] = {}
+
+
+def usage_counts(package: Path = PACKAGE) -> dict[int, int]:
+    """各从者在已收录共享队伍中的出场支数（每支队伍计一次）；数据包按修改时间缓存。"""
+    if not package.exists():
+        return {}
+    key = (str(package), package.stat().st_mtime_ns)
+    if key not in _USAGE_CACHE:
+        conn = sqlite3.connect(package)
+        try:
+            counts: dict[int, int] = {}
+            for (members,) in conn.execute("SELECT members FROM team"):
+                for sid in set(json.loads(members)):
+                    counts[sid] = counts.get(sid, 0) + 1
+        finally:
+            conn.close()
+        _USAGE_CACHE.clear()
+        _USAGE_CACHE[key] = counts
+    return _USAGE_CACHE[key]
+
+
+def team_total(package: Path = PACKAGE) -> int:
+    if not package.exists():
+        return 0
+    conn = sqlite3.connect(package)
+    try:
+        return conn.execute("SELECT COUNT(*) FROM team").fetchone()[0]
+    finally:
+        conn.close()
+
+
 def publish(host: str, remote_dir: str, package: Path = PACKAGE) -> None:
     if not package.exists():
         raise SystemExit(f"没有数据包 {package}，先运行 build")

@@ -68,3 +68,21 @@ def test_recommend_excludes_servants(ctx):
     )
     assert "排除" in o.body["结论"] and "梅林" not in json.dumps(o.body["推荐编队"], ensure_ascii=False)
     assert base.body["结论"] != o.body["结论"]
+
+
+def test_jp_only_list_has_objective_facts(ctx):
+    """线上反馈（2026-11-29）：「国服未实装的角色有哪些抽卡推荐」走了攻略检索。1.0 只给客观信息：定位、宝具类型、
+    在社区共享队伍中的出场支数（不做主观排序）。"""
+    from server.gamedata.ir_exec import run
+
+    o = run({"对象": "从者", "意图": "列表", "参数": {"国服未实装": True}, "数量": 20}, ctx)
+    rows = o.body["结果"]
+    assert all("宝具" in r and "定位" in r for r in rows)
+    assert any("共享队伍出场" in r for r in rows) and "共享队伍出场说明" in o.body
+
+
+def test_subjective_questions_route_to_data_chain():
+    from server.prompts import build_classifier_prompt
+
+    text = build_classifier_prompt()
+    assert "抽卡推荐、值不值得抽、强度评价" in text and "国服尚未实装的角色你有哪些抽卡推荐" in text
