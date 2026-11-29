@@ -7,7 +7,7 @@
 
 ## 当前迭代计划 (Next Steps)
 
-0. **[待确认上线] v1.0（重构 R0–R8，ADR-033）**: 看板 `docs/REFACTOR_PLAN.md`。旧查询链路已下线（数据问题只走查询中间语言 ADR-037；容器启动不再构建数据，事实库由同步服务 `python -m server.gamedata sync` 构建）；配队推荐只用 Chaldea 共享队伍（ADR-042，`server/config/shared_team_scope.json`「推荐来源」）；R6.8 职阶星图默认不满树、冠位强化盘点满（`server/calc/boards.py`）；99% NP 即可开宝具。本机类线上环境 `deploy/local/up.sh` 全量回归见 `docs/audits/2026-11-29-v1.0-e2e-test-report.md`。待 Laplace 确认：架构文档 `docs/architecture.html`、更新日志草稿 `docs/release/v1.0-draft.json`、AGENTS.md §1/§4/§5/§6/§7/§9/§10 修订；之后 develop→main 与部署（需授权，部署前先把同步服务更新到同一提交并跑一次同步）。2.x：本机预算 / 现场模拟推荐、多核与暴击队、配队思路入库、黑话检索、评测体系。
+0. **[已上线] v1.0（2026-11-29，main `8458b52`）**: 重构 R0–R8 完成（看板 `docs/REFACTOR_PLAN.md`，架构 `docs/architecture.html`）。数据问题只走查询中间语言；事实库由同步服务每 6 小时构建（`/opt/laplace-sync` 与应用同一提交，部署含解析器变更时先更新同步服务并同步）；配队推荐只用 Chaldea 共享队伍；冠位强化盘按全部满额、职阶星图默认不满树；99% NP 可开宝具。回滚镜像 `laplace:pre-v1.0`。待查：JP 有明细关卡阶段 6296 → 6162。下一步 2.x：本机预算 / 现场模拟推荐、多核与暴击队、配队思路入库、黑话检索、评测体系。
 1. **Phase 5 全部完成**：P1（5/5）+ P2（4/4：LLM Retry、前端体验补齐、异步日志、工程自动化）。下一步进入 Phase 6。详见 `需求描述.md`。
 2. **多语言 UI 本地化支持 (I18n)**: 按照系统本地的语言（Locale）做显示。
 3. **更多查询维度的支持**: 增加指令卡性能、宝具 NP 回收等进阶硬核数值查询。
