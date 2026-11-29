@@ -1,7 +1,7 @@
 {
  "_comment": "v1.0 面向玩家的更新说明草稿（2026-11-29 定稿前版本，范围按 Laplace 2026-11-29 决定：配队推荐只用 Chaldea 共享队伍）。经 Laplace 确认文案后，按 AGENTS.md §14 插入 demo/changelog-data.json 的 versions 头部；date 在上线当天填写。结构与 changelog.js 的 renderVersionContent 一致（嵌套 sections）。",
  "version": "v1.0",
- "date": "待定",
+ "date": "2026-11-29",
  "title": "从「查数据」到「帮你算、帮你配」：伤害、NP、羁绊、3T 验证与戴冠战配队一问即答",
  "sections": {
   "features": [

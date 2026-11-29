@@ -191,7 +191,7 @@
 
 - ✅ 本机仿线上环境全面测试（2026-11-29）：`deploy/local/` 三轮 E2E（32 + 23 + 15 题）发现并在根因层修复 22 个问题，旧链路下线前后各全量回归 43 题（43 / 43）；报告 [`docs/audits/2026-11-29-v1.0-e2e-test-report.md`](audits/2026-11-29-v1.0-e2e-test-report.md)。
 - ✅ 下线旧链路（2026-11-29）：删除 route / merge_filters / execute / atlas / agent 节点、查询 Skill 与执行器、`data_loader.py`（`servants_db.json` / `atlas_index.json`）、头像代理与下载、旧路由 Prompt 与契约、`LAPLACE_QUERY_PATH` 开关；`ExecutionResult` 移到 `server/graph/results.py`，效果 overlay 移到 `server/gamedata/effect_schema.py`；容器启动不再构建数据；后台配置编辑改为别名表；前端使用说明改为 1.0 能力。`config/effect_semantics.json` 继续由新数据层读取（overlay 合并留到 2.x 评估）。
-- ⏳ 完整技术架构文档（`docs/architecture.html` / `.json` v1.0）、1.0 更新日志草稿（`docs/release/v1.0-draft.json`）与 AGENTS.md 修订：**待 Laplace 确认**。
+- ✅ 完整技术架构文档、1.0 更新日志（已写入 `demo/changelog-data.json`）与 AGENTS.md 修订：Laplace 2026-11-29 确认；冠位强化盘按全部满额计算（确认）。
 - ⏳ `develop → main` 合并与线上部署：需 Laplace 明确授权；部署前先把服务器同步服务更新到同一提交并运行一次同步（解析器 r6k），再按 AGENTS.md §11 部署应用。
 
 ## 1.0 范围（Laplace 2026-11-29）
