@@ -13,8 +13,6 @@ services:
     restart: unless-stopped
     env_file: ../../.env
     environment:
-      # 线上当前为旧链路（未设置）；本地默认开启新链路以便重构完成后的整体验证，可用环境变量覆盖
-      LAPLACE_QUERY_PATH: ${LAPLACE_QUERY_PATH:-ir}
       CONTAINER_NAME: laplace-local
       # 会话检查点放在 Docker 卷里：macOS 目录挂载不支持 SQLite WAL（disk I/O error，多轮追问丢上下文）；线上为 Linux 磁盘，不受影响
       LAPLACE_CHECKPOINT_DB: /app/state/checkpoints.db
@@ -36,7 +34,6 @@ services:
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ../../demo:/opt/laplace/demo:ro
-      - ${LAPLACE_LOCAL_HOME:-~/LaplaceLocal}/data/faces:/opt/laplace/server/data/faces:ro
 
 volumes:
   laplace-local-state:

@@ -228,7 +228,6 @@ def test_missing_in_cn_is_flagged(share_ctx, tmp_path):
 async def test_chat_routes_share_link_to_explanation(share_ctx, monkeypatch):
     from server import pipeline
 
-    monkeypatch.setenv("LAPLACE_QUERY_PATH", "ir")
     store, naming = share_ctx
     ctx = QueryContext({"CN": store}, _catalog(), namings={"CN": naming})
     prompts: list[str] = []
@@ -249,15 +248,6 @@ async def test_chat_routes_share_link_to_explanation(share_ctx, monkeypatch):
     assert resp.reply == "讲解"
     assert "Order Change" in prompts[0] and "女王梅芙 上场" in prompts[0]
     assert "svtId" not in prompts[0] and "onFieldSvts" not in prompts[0]
-
-
-def test_flag_off_keeps_legacy_routing(monkeypatch):
-    from server.edges import after_classify
-    from server.graph.state import PipelineState
-
-    monkeypatch.delenv("LAPLACE_QUERY_PATH", raising=False)
-    state = PipelineState(user_message=_link(TEAM), classified_pipeline="C", classifier_confidence=0.9)
-    assert after_classify(state) == "guide"
 
 
 REAL_DB = Path(__file__).resolve().parents[1] / "server" / "data" / "gamedata_CN.sqlite"

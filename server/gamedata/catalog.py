@@ -266,7 +266,7 @@ class EffectCatalog:
     @classmethod
     def load_default(cls, buff_action_list: dict) -> EffectCatalog:
         """从仓库知识库 + overlay 加载（overlay 经 merge_effect_overlay 合并，遵守 Schema Overlay 纪律）。"""
-        from server.data_loader import load_effect_schema
+        from server.gamedata.effect_schema import load_effect_schema
 
         schema = load_effect_schema()
         value_units = json.loads((KNOWLEDGE_DIR / "value_units.json").read_text(encoding="utf-8"))

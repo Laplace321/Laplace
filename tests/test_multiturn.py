@@ -15,7 +15,6 @@ from unittest.mock import patch
 
 import pytest
 
-from server.edges import after_classify, after_merge_filters
 from server.graph.checkpointer import InMemoryCheckpointer
 from server.graph.session import SessionStore, TurnSnapshot
 from server.graph.state import PipelineState
@@ -197,81 +196,9 @@ async def test_classify_node_invalid_turn_type_falls_back_to_major():
 # ────────────────────────────────────────────────────────────
 
 
-def test_after_classify_minor_with_prev_turn_routes_to_merge_filters():
-    state = PipelineState(
-        classified_pipeline="A",
-        classifier_confidence=0.9,
-        turn_type="MINOR",
-    )
-    state.extras["prev_turn"] = TurnSnapshot(session_id="sid", summary="x")
-    assert after_classify(state) == "merge_filters"
-
-
-def test_after_classify_correction_with_prev_turn_routes_to_merge_filters():
-    state = PipelineState(
-        classified_pipeline="A",
-        classifier_confidence=0.9,
-        turn_type="CORRECTION",
-    )
-    state.extras["prev_turn"] = TurnSnapshot(session_id="sid", summary="x")
-    assert after_classify(state) == "merge_filters"
-
-
-def test_after_classify_minor_without_prev_turn_falls_back_to_route():
-    """缺 prev_turn 时即使 turn_type=MINOR 也必须走 route，避免空合并。"""
-    state = PipelineState(
-        classified_pipeline="A",
-        classifier_confidence=0.9,
-        turn_type="MINOR",
-    )
-    # 故意不放 prev_turn
-    assert after_classify(state) == "route"
-
-
-def test_after_classify_major_with_prev_turn_still_goes_to_route():
-    """有 prev_turn 但 turn_type=MAJOR 应走标准 route，不合并。"""
-    state = PipelineState(
-        classified_pipeline="A",
-        classifier_confidence=0.9,
-        turn_type="MAJOR",
-    )
-    state.extras["prev_turn"] = TurnSnapshot(session_id="sid", summary="x")
-    assert after_classify(state) == "route"
-
-
-def test_after_classify_pipeline_b_ignores_turn_type():
-    """B 链路无视 turn_type，永远走 atlas。"""
-    state = PipelineState(
-        classified_pipeline="B",
-        classifier_confidence=0.9,
-        turn_type="MINOR",
-    )
-    state.extras["prev_turn"] = TurnSnapshot(session_id="sid", summary="x")
-    assert after_classify(state) == "atlas"
-
-
 # ────────────────────────────────────────────────────────────
 # edges — after_merge_filters
 # ────────────────────────────────────────────────────────────
-
-
-def test_after_merge_filters_success_proceeds_to_execute():
-    state = PipelineState()
-    assert after_merge_filters(state) == "execute"
-
-
-def test_after_merge_filters_merge_failed_falls_back_to_route():
-    state = PipelineState()
-    state.extras["bail_out"] = "merge_failed_fallback_route"
-    assert after_merge_filters(state) == "route"
-    # 失败专用 bail_out 应被消费（不残留给后续节点误判）
-    assert "bail_out" not in state.extras
-
-
-def test_after_merge_filters_other_bail_out_uses_standard_dispatch():
-    state = PipelineState()
-    state.extras["bail_out"] = "clarification"
-    assert after_merge_filters(state) == "clarify"
 
 
 # ────────────────────────────────────────────────────────────
@@ -280,16 +207,12 @@ def test_after_merge_filters_other_bail_out_uses_standard_dispatch():
 
 
 def _make_execution_result(servants=None, total_found=0):
-    from server.skills.executor import ExecutionResult
+    from server.graph.results import ExecutionResult
 
     return ExecutionResult(
         servants=servants or [],
         total_found=total_found,
         response_skill=None,
-        is_fallback=False,
-        accepted_skills=[],
-        rejected_skills=[],
-        execution_time_ms=1.0,
         clarification=None,
         custom_context=None,
     )
@@ -330,11 +253,10 @@ async def test_generate_node_writes_turn_snapshot_when_session_store_present():
     assert snap.session_id == "sid-save"
     assert snap.user_message == "查梅林"
     assert snap.turn_type == "MAJOR"
-    assert snap.skill_calls == state.skill_calls
+    # v1.0：快照只保存查询中间语言（不再有旧链路的 skill_calls / 从者卡片）
+    assert snap.skill_calls == [] and snap.servants == []
     assert snap.response_skill_name == "respond_servant_list"
-    # servants 仅保留 collectionNo + name，避免快照膨胀
-    assert snap.servants == [{"collectionNo": 100, "name": "梅林"}]
-    # summary 包含本轮筛选 / 命中数 / 回复要点
+    # summary 包含命中数 / 回复要点
     assert "命中 1 条" in snap.summary
 
 

@@ -2,7 +2,7 @@
 
 import json
 
-from server.data_loader import merge_effect_overlay
+from server.gamedata.effect_schema import merge_effect_overlay
 
 
 def _make_effect(name: str, **kwargs) -> dict:
@@ -60,7 +60,7 @@ def test_overlay_overrides_existing_effects():
 
 def test_merge_effect_overlay_no_file(tmp_path, monkeypatch):
     """overlay 文件不存在时，merge_effect_overlay 静默返回原列表。"""
-    import server.data_loader as dl
+    import server.gamedata.effect_schema as dl
 
     monkeypatch.setattr(dl, "CONFIG_DIR", tmp_path)
     base = [_make_effect("upAtk")]
@@ -70,7 +70,7 @@ def test_merge_effect_overlay_no_file(tmp_path, monkeypatch):
 
 def test_merge_effect_overlay_with_file(tmp_path, monkeypatch):
     """overlay 文件存在时，merge_effect_overlay 正确合并。"""
-    import server.data_loader as dl
+    import server.gamedata.effect_schema as dl
 
     monkeypatch.setattr(dl, "CONFIG_DIR", tmp_path)
 

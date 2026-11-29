@@ -16,7 +16,7 @@ rsync -a --delete \
 docker compose -f deploy/local/docker-compose.yml up -d --build
 
 # 3. 健康检查（线上为最多 12 次 × 5 秒）
-for i in $(seq 1 "${HEALTH_RETRIES:-48}"); do  # 线上为 12 次；本地首次启动会按版本重建旧版数据（约 4 分钟）
+for i in $(seq 1 "${HEALTH_RETRIES:-12}"); do  # 与线上一致：最多 12 次 × 5 秒
   STATUS=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/api/health" || true)
   if [ "$STATUS" = "200" ]; then
     echo "✅ 本地类线上环境已就绪：http://127.0.0.1:${PORT}/（版本 ${BUILD_VERSION}）"

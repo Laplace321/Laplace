@@ -19,11 +19,11 @@ from server.gamedata.ir import class_vocabulary, effect_vocabulary, field_guide,
 from server.gamedata.ir_exec import Outcome, QueryContext, run
 from server.gamedata.runtime import get_query_context, userdata_import_enabled
 from server.graph.decorators import with_trace
+from server.graph.results import ExecutionResult
 from server.graph.state import PipelineState
 from server.llm import chat_completion
 from server.logger import Phase, log_trace_event
 from server.prompts import build_query_ir_prompt, build_query_ir_user_message, get_ir_generation_prompt
-from server.skills.executor import ExecutionResult
 from server.userdata import session_box
 
 MAX_REPAIRS = 2

@@ -17,7 +17,6 @@ Task 4 Batch B 多轮对话扩展：
 
 from __future__ import annotations
 
-from server.gamedata.runtime import query_ir_enabled
 from server.graph.decorators import with_trace
 from server.graph.session import SessionStore
 from server.graph.state import PipelineState
@@ -167,7 +166,7 @@ async def classify_node(state: PipelineState) -> PipelineState:
             if isinstance(prev_query, dict) and isinstance(prev_query.get("query_ir"), dict):
                 state.extras["prev_query_ir"] = prev_query["query_ir"]
 
-    classifier_prompt = build_classifier_prompt(prev_summary=prev_summary, calc_enabled=query_ir_enabled())
+    classifier_prompt = build_classifier_prompt(prev_summary=prev_summary)
     classifier_result = None
     last_error: Exception | None = None
     for attempt in range(2):
