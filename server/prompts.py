@@ -29,14 +29,16 @@ _CALC_EXAMPLES = (
     '用户："冠位戴冠战狂阶最终本的敌人" → {"pipeline": "A", "confidence": 0.95, "turn_type": "MAJOR", '
     '"fallback_code": null}\n'
     '用户："戴冠战剑阶怎么配队" → {"pipeline": "A", "confidence": 0.9, "turn_type": "MAJOR", "fallback_code": null}\n'
+    '用户："我有二宝水梣，术阶戴冠战怎么打" → {"pipeline": "A", "confidence": 0.9, "turn_type": "MAJOR", '
+    '"fallback_code": null}\n'
     '用户："克里姆希尔德在戴冠战狂阶能打多少伤害" → {"pipeline": "A", "confidence": 0.95, "turn_type": "MAJOR", '
     '"fallback_code": null}\n'
     '用户："日服有哪些国服还没有的从者" → {"pipeline": "A", "confidence": 0.9, "turn_type": "MAJOR", '
     '"fallback_code": null}'
 )
 _CORONATION_RULE_CALC = (
-    "2. **「戴冠战」按问的内容分**：问敌人、伤害、能否 3T、怎么配队、星图对数值的影响 → 链路 A；"
-    "问打法思路、机制原理、强度评价 → 链路 C。"
+    "2. **「戴冠战」按问的内容分**：问敌人、伤害、能否 3T、怎么配队、怎么打 / 怎么过（尤其带了职阶或「我有某从者」）、"
+    "星图对数值的影响 → 链路 A（给社区通关队伍）；只问打法思路、机制原理、强度评价 → 链路 C。"
 )
 
 
@@ -167,7 +169,7 @@ def build_classifier_prompt(prev_summary: str | None = None) -> str:
 用户："梅林什么时候复刻" → {{"pipeline": "B", "confidence": 0.95, "turn_type": "MAJOR", "fallback_code": null}}
 用户："最近有什么活动" → {{"pipeline": "B", "confidence": 0.9, "turn_type": "MAJOR", "fallback_code": null}}
 用户："龙之牙在哪里掉" → {{"pipeline": "B", "confidence": 0.9, "turn_type": "MAJOR", "fallback_code": null}}
-用户："戴冠战剑阶怎么打" → {{"pipeline": "C", "confidence": 0.95, "turn_type": "MAJOR", "fallback_code": null}}
+用户："戴冠战剑阶有什么打法思路" → {{"pipeline": "C", "confidence": 0.95, "turn_type": "MAJOR", "fallback_code": null}}
 {_CALC_EXAMPLES}
 用户："高难配队推荐" → {{"pipeline": "C", "confidence": 0.9, "turn_type": "MAJOR", "fallback_code": null}}
 用户："你好" → {{"pipeline": "FALLBACK", "confidence": 0.95, "turn_type": "MAJOR", "fallback_code": "greeting"}}
@@ -222,6 +224,7 @@ _QUERY_IR_EXAMPLES = """
 - 「冠位戴冠战剑阶怎么配队」→ {"对象":"从者","意图":"推荐","推荐":{"目标":"通关","关卡":"冠位戴冠战剑阶"}}（戴冠战按职阶写进关卡名，程序取该职阶最终本）
 - 「冠位戴冠战狂阶最终本的敌人」→ {"对象":"关卡","意图":"详情","名称":["冠位戴冠战狂阶最终本"],"输出范围":["敌人"]}
 - 「戴冠战狂阶，想用摩根怎么配」→ {"对象":"从者","意图":"推荐","推荐":{"目标":"通关","关卡":"冠位戴冠战狂阶","必须使用":["摩根"]}}
+- 「我有二宝水梣，术阶戴冠战怎么打」→ {"对象":"从者","意图":"推荐","推荐":{"目标":"通关","关卡":"冠位戴冠战术阶","必须使用":["水梣"]}}
 - 「日服有哪些国服还没有的从者」→ {"对象":"从者","意图":"列表","参数":{"国服未实装":true}}
 - 「我想用术呆打月球购物，怎么配 3T」→ {"对象":"从者","意图":"推荐","推荐":{"目标":"通关","关卡":"月球购物","必须使用":["术呆"]}}
 - 「有哪些 90++ 本」→ {"对象":"关卡","意图":"列表","类别":"90++"}

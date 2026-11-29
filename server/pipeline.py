@@ -14,7 +14,8 @@
               ├→ query_ir   ─┬→ generate → END
               │              ├→ clarify  → END
               │              └→ template_fallback → END
-              ├→ guide → END（攻略检索）
+              ├→ guide ─┬→ END（攻略检索）
+              │         └→ query_ir（攻略库没有相关内容）
               └→ template_fallback → END（问候 / 超出范围）
 """
 
@@ -28,7 +29,7 @@ from pathlib import Path
 # ChatResponse 在 main.py 中也有定义，这里重新定义一个兼容类型以避免循环导入
 from pydantic import BaseModel
 
-from server.edges import after_classify, after_query_ir, after_share_link
+from server.edges import after_classify, after_guide, after_query_ir, after_share_link
 from server.fallback import sse_event
 from server.graph import END, PipelineState, StateGraph
 from server.graph.checkpointer import SqliteCheckpointer
@@ -60,7 +61,8 @@ def _build_graph(*, streaming: bool) -> StateGraph:
     g.add_conditional_edge("classify", after_classify)
     g.add_conditional_edge("query_ir", after_query_ir)
     g.add_conditional_edge("share_link", after_share_link)
-    for terminal in ("guide", "generate", "clarify", "template_fallback"):
+    g.add_conditional_edge("guide", after_guide)  # 攻略库查不到 → 查询中间语言
+    for terminal in ("generate", "clarify", "template_fallback"):
         g.add_edge(terminal, END)
     return g
 

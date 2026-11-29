@@ -69,3 +69,37 @@ async def test_data_question_streams_generated_answer(monkeypatch):
     types = [e for e, _ in events]
     assert "error" not in types and types[-1] == "done"
     assert "".join(d.get("text", "") for e, d in events if e == "delta") == "千子村正的技能如下"
+
+
+@pytest.mark.asyncio
+async def test_guide_miss_falls_back_to_query_ir_in_stream():
+    """攻略库查不到时，流式图继续走查询中间语言并生成回答，而不是回复「未找到」。"""
+    from server.graph.results import ExecutionResult
+    from server.nodes import query_ir as qi
+
+    async def fake_classifier(**kwargs):
+        return {"pipeline": "C", "confidence": 0.9, "turn_type": "MAJOR", "fallback_code": None}
+
+    async def fake_query_ir(state):
+        state.extras["query_ir"] = {"对象": "从者"}
+        state.extras["executor_result"] = ExecutionResult(
+            total_found=1, response_skill=qi.IRResponse(), custom_context={"状态": "结果"}
+        )
+        return state
+
+    async def fake_stream(**kwargs):
+        yield "共享队伍如下"
+
+    with (
+        patch("server.nodes.classify.chat_completion", side_effect=fake_classifier),
+        patch("server.nodes.guide._prepare_guide_context", return_value=None),
+        patch("server.pipeline.query_ir_node", side_effect=fake_query_ir),
+        patch("server.nodes.generate.chat_completion_stream", side_effect=fake_stream),
+    ):
+        from server import pipeline
+
+        pipeline._GRAPHS.clear()
+        events = await _collect("术阶戴冠战怎么打")
+        pipeline._GRAPHS.clear()
+    text = "".join(d.get("text", "") for e, d in events if e == "delta")
+    assert text == "共享队伍如下" and "未找到" not in text
