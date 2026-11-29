@@ -25,6 +25,10 @@ cd /Users/laplacetong/Laplace && source .venv/bin/activate
 # 日常增量（只报新增）
 python3 scripts/bilibili_feedback/collect.py --mode daily
 
+# 动态流被风控时，用仓库里的种子清单补上 Laplace 时期的 12 条动态
+python3 scripts/bilibili_feedback/collect.py --mode daily \
+  --discovery docs/feedback/bilibili/seed-dynamics.json
+
 # 全量回补历史（首次纳管窗口内的投稿 + 全部已知动态）
 python3 scripts/bilibili_feedback/collect.py --mode backfill --discovery docs/feedback/bilibili/.state/discovery.json
 
@@ -42,6 +46,9 @@ python3 scripts/bilibili_feedback/collect.py --mode backfill --bvid BV1k7RrBWEPv
 | `state.json` | 已知视频/动态、评论弹幕计数、已见条目 id —— 增量靠它，删掉等于重新全量 |
 | `digest-<时间>.md` | 给 Agent 读的素材：按视频/动态分组的新增评论与弹幕 |
 | `raw-<时间>.json` | 同一批数据的结构化版本，含作者、时间、赞数、楼中楼 |
+
+`docs/feedback/bilibili/seed-dynamics.json`（进 Git）是手头上已知的 12 条 Laplace 时期动态清单，
+动态流接口被风控时拿它当 `--discovery` 种子；新发现的动态靠接口或浏览器配方补。
 
 常用参数：`--mid`（默认 3125055）、`--recheck-days`（30 天内的老内容仍会回看）、
 `--backfill-days`（首次纳管只看最近 N 天的投稿，默认 220；**已纳管的老视频不会因此脱管**，

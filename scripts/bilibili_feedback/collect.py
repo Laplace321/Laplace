@@ -952,7 +952,11 @@ def collect(args) -> dict:
         horizon = now - args.recheck_days * 86400
         for dyn_id, meta in known_d.items():
             if dyn_id not in dyn_targets and (
-                meta.get("fetch_failed") or _as_ts(meta.get("pub_ts")) >= horizon or args.mode == "backfill"
+                # 从未成功取过的动态不能因为发布得早就永远不进范围
+                "comment" not in meta
+                or meta.get("fetch_failed")
+                or _as_ts(meta.get("pub_ts")) >= horizon
+                or args.mode == "backfill"
             ):
                 dyn_targets[dyn_id] = meta
 
