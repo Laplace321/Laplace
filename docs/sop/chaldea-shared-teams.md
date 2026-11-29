@@ -59,7 +59,7 @@
 
 JSON 中**不含上传者信息**；👍/👎 与队伍编号只在列表卡片上，需按截图记录。
 
-入库命令（**待实现**）：`python -m server.gamedata.chaldea_teams add --quest <关卡ID> --phase <阶段> --team-no <编号> --likes <👍> --dislikes <👎>`（读取剪贴板，解码后写入 JSONL）。试点期间用一次性脚本写入，每行字段：`source`、`collected_at`、`region`、`quest_id`、`phase`、`share_team_no`、`likes`、`dislikes`、`upload_time`（恒为 null）、`share_data`、`decoded`。
+入库命令：`python -m server.gamedata.chaldea_teams add --quest <关卡ID> --phase <阶段> --no <编号> --likes <👍> --dislikes <👎>`（不给 `--link` 时读剪贴板；校验分享数据中的关卡与目标一致、按队伍编号去重；写入 `server/data/raw/chaldea_teams/<关卡ID>.jsonl`）。每行字段：`source`、`collected_at`、`region`、`quest_id`、`phase`、`share_team_no`、`likes`、`dislikes`、`upload_time`（恒为 null）、`share_data`、`decoded`。
 
 ## 3. 耗时与批量策略（试点实测）
 
@@ -71,21 +71,25 @@ JSON 中**不含上传者信息**；👍/👎 与队伍编号只在列表卡片�
   3. 以队伍编号去重。
 - 列表顺序规则未确认（试点前 5 支编号 104992 / 105200 / 104952 / 104964 / 105385，👍 16 / 12 / 14 / 15 / 7），批量前再观察一页确认。
 
-## 4. 目标清单
+## 4. 目标清单（ADR-042）
 
-- 90++：`python -m server.calc.farm_plans` 白名单中的「90++ 周回本」与「活动最终本」中推荐等级为 90++ 的关卡（日服），按活动时间倒序优先。
-- 冠位戴冠战：日服各职阶冠位研鑽戦 / 解放戦关卡。
-- 清单与进度记录在 `server/data/raw/chaldea_teams/progress.json`（关卡 ID → 条数、收集时间），可中断续做。
+- 范围：「最终本」= 除高难本、讨伐本外等级最高的周回本。
+  - 冠位戴冠战：每个职阶的最终本（当前为 100★★★，部分职阶有属性或两个版本）。
+  - 活动：自「最終物資補給作戦」（日服 2025-12-03，国服下一个到来）起，日服每个活动的最终本。
+- 每关取共享队伍列表**前 30 支**。
+- 清单与进度：`python -m server.gamedata.chaldea_teams targets --pending`（列出待收关卡、日文活动名与关卡名，便于在 Chaldea 中查找；已收条数按原始样本自动统计，可中断续做）。
+- **每周检查一次**：先更新日服事实库（`python -m server.gamedata build --region JP --fetch`），再运行 `targets --pending`，新开的活动会自动出现在清单中。
 
 ## 5. 收集后
 
-1. `python -m server.gamedata.chaldea_teams stats`（待实现）：各关卡条数、去重（同一队伍多次上传）。
-2. `python -m server.gamedata.chaldea_teams verify`（待实现）：用 3T 模拟器回放每支队伍，输出「成立 / 不成立 + 原因」报告到 `docs/audits/`；不成立的样本归类到模拟器缺口（如普通指令卡、敌方被动、冠位强化）。
-3. 通过验证的队伍作为配队推荐的优先候选（排序仍按 ADR-040 规则）。
+1. `python -m server.gamedata.chaldea_teams stats`：目标关卡数、已完成关卡、已收队伍数。
+2. `python -m server.gamedata.chaldea_teams build` 构建数据包 `server/data/shared_teams.sqlite`（去重），`publish --host <ssh 主机别名>` 经 SSH 原子上传服务器（需 Laplace 确认）。
+3. （待实现）`verify`：用 3T 模拟器回放每支队伍，输出「成立 / 不成立 + 原因」报告到 `docs/audits/`；不成立的样本归类到模拟器缺口（如普通指令卡、敌方被动、冠位强化）。
+4. 在线：配队推荐先检索共享队伍（不需要开场充能礼装的优先，其次按点赞；「指定打手 / 辅助」= 过滤），没有时再用预算与现场模拟兜底（ADR-042）。
 
 ## 6. 试点发现的下层问题（待各自归层修复）
 
-- **L3 命名**：日服独有实体缺中文名时显示为「未收录的礼装」/ 技能无名称（如活动礼装 9409530 在日服事实库中存在，但 `explain_share` 显示「未收录」；所罗门的技能、宝具名缺失）。应在命名层提供日文名兜底，而不是在讲解层打补丁。
+- ✅ 已修（2026-11-29）：日服独有实体显示「未收录」——分享讲解改为本服找不到时查日服事实库，无中文名时用日文原名（所罗门、「ピース・オブ・メモリー」等）。
 
 ## 7. 频率
 

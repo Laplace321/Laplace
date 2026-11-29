@@ -171,8 +171,12 @@ def farming_quests(stores: list, ref: EventRef) -> list:
 
 
 def _lv_key(lv: str) -> tuple:
+    """推荐等级排序：数字优先，后缀「★」高于「+」（100★★★ > 100★ > 100+++ > 100）。"""
     m = re.match(r"(\d+)(.*)", lv or "")
-    return (int(m.group(1)), len(m.group(2))) if m else (0, 0)
+    if not m:
+        return (0, 0, 0)
+    suffix = m.group(2)
+    return (int(m.group(1)), suffix.count("★"), suffix.count("+"))
 
 
 def resolve_event(store, text: str, *, jp_store=None, now: int | None = None) -> tuple[EventRef | None, list[EventRef]]:
