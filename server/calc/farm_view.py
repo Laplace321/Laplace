@@ -263,9 +263,13 @@ def farm_recommend_view(
     phase: int | None = None,
     enemy_store: FactStore | None = None,
     limit: int = 3,
+    sources: list[str] | None = None,
 ) -> dict:
-    """给定关卡 → 推荐能稳定 3T 的编队（每个主力一种配法），附每回合操作。"""
+    """给定关卡 → 推荐编队。来源按 config/shared_team_scope.json「推荐来源」依次尝试（1.0 只用共享队伍）。"""
     from server.calc.farm_recommend import recommend
+    from server.gamedata.chaldea_teams import scope
+
+    sources = sources if sources is not None else scope().get("推荐来源", ["共享队伍"])
 
     q, ph = resolve_battle_quest(store, quest, phase, enemy_store)
     waves_map = quest_waves(store, q.id, ph)
@@ -293,10 +297,19 @@ def farm_recommend_view(
     shared = _shared_teams_view(store, naming, q, required, limit, enemy_store)
     if shared is not None:
         return header | shared
-    # 2. 预算结果（ADR-040）：命中白名单时直接检索
-    precomputed = _precomputed_view(store, q, required, limit, enemy_store)
+    if "预算" not in sources and "现场模拟" not in sources:
+        return header | {
+            "推荐编队": [],
+            "结论": "这个关卡暂时没有收录社区共享队伍。目前收录的是冠位戴冠战和各活动最终本（90++）"
+            + ("中包含指定从者的队伍" if required else ""),
+            "说明": ["可以把你的编队或 Chaldea 分享链接发给我，我来验证能否 3T"],
+        }
+    # 2. 预算结果（ADR-040，2.x）：命中白名单时直接检索
+    precomputed = _precomputed_view(store, q, required, limit, enemy_store) if "预算" in sources else None
     if precomputed is not None:
         return header | precomputed
+    if "现场模拟" not in sources:
+        return header | {"推荐编队": [], "结论": "这个关卡的配队方案尚未预算", "说明": []}
     # 3. 难关不做现场计算
     from server.calc.farm_plans import is_hard_quest
 

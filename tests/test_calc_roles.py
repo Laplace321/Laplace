@@ -43,7 +43,12 @@ def test_designated_support_finds_attackers(ctx):
     from server.calc.farm_view import farm_recommend_view
 
     v = farm_recommend_view(
-        ctx.stores["CN"], ctx.namings["CN"], quest="月球购物", must_use=["术呆"], enemy_store=ctx.stores["JP"]
+        ctx.stores["CN"],
+        ctx.namings["CN"],
+        quest="月球购物",
+        must_use=["术呆"],
+        enemy_store=ctx.stores["JP"],
+        sources=["现场模拟"],
     )
     assert v["推荐编队"], v["结论"]
     for plan in v["推荐编队"]:
@@ -58,7 +63,12 @@ def test_designated_attacker_explains_shortfall(ctx, monkeypatch):
 
     monkeypatch.setattr(farm_recommend, "HEADROOM", 0.01)
     v = farm_recommend_view(
-        ctx.stores["CN"], ctx.namings["CN"], quest="采集星辰", must_use=["千子村正"], enemy_store=ctx.stores["JP"]
+        ctx.stores["CN"],
+        ctx.namings["CN"],
+        quest="采集星辰",
+        must_use=["千子村正"],
+        enemy_store=ctx.stores["JP"],
+        sources=["现场模拟"],
     )
     assert not v["推荐编队"] and "最难一波" in v["结论"]
 
@@ -78,3 +88,11 @@ def test_default_attacker_ce_is_bond_ce_at_max_level(ctx):
     d = st.detail(ce)
     assert f.ce_id == ce and f"礼装 {d.lv_max} 级 +{d.atk_growth[d.lv_max - 1]}" in attacker_atk(st, f)[1]
     assert _fighter(st, 1, 504500).ce_id is None  # 辅助不影响模拟，不配礼装
+
+
+def test_v1_recommend_only_shared_teams(ctx):
+    """Laplace 2026-11-29：1.0 配队推荐只用共享队伍；未收录的关卡说明范围并引导验证，不现场模拟。"""
+    from server.calc.farm_view import farm_recommend_view
+
+    v = farm_recommend_view(ctx.stores["CN"], ctx.namings["CN"], quest="月球购物", enemy_store=ctx.stores["JP"])
+    assert not v["推荐编队"] and "共享队伍" in v["结论"] and "验证" in v["说明"][0]
