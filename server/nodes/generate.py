@@ -112,7 +112,7 @@ async def _final_trace(state: PipelineState, gen_model: str, total_found: int, f
     )
     await log_trace_event(
         state.trace_id,
-        "final",
+        Phase.FINAL,
         {
             "total_time_ms": total_time_ms,
             "total_found": total_found,
@@ -135,8 +135,8 @@ async def generate_node(state: PipelineState) -> PipelineState:
 
     total_found = result.total_found
     gen_prompt, context_data = _prompt(state, result)
-    await log_trace_event(state.trace_id, "context_build", {"context_data": context_data})
-    await log_trace_event(state.trace_id, "generation_input", {"generation_prompt": gen_prompt})
+    await log_trace_event(state.trace_id, Phase.CONTEXT_BUILD, {"context_data": context_data})
+    await log_trace_event(state.trace_id, Phase.GENERATION_INPUT, {"generation_prompt": gen_prompt})
 
     gen_model, final_result = "unknown", "success"
     try:
@@ -151,10 +151,10 @@ async def generate_node(state: PipelineState) -> PipelineState:
             raise ValueError("Empty response from LLM")
     except Exception as gen_err:  # noqa: BLE001
         final_result, final_reply = "generation_error", GENERATION_FAILED
-        await log_trace_event(state.trace_id, "generation_output", {"reply": final_reply}, error=str(gen_err))
+        await log_trace_event(state.trace_id, Phase.GENERATION_OUTPUT, {"reply": final_reply}, error=str(gen_err))
     else:
         await log_trace_event(
-            state.trace_id, "generation_output", {"reply": final_reply, "generation_usage": gen_usage}
+            state.trace_id, Phase.GENERATION_OUTPUT, {"reply": final_reply, "generation_usage": gen_usage}
         )
 
     await _final_trace(state, gen_model, total_found, final_result)
@@ -169,7 +169,7 @@ async def generate_node(state: PipelineState) -> PipelineState:
         try:
             session_store.save_turn(_snapshot(state, final_reply, total_found, query_info))
         except Exception as save_err:  # noqa: BLE001 — 写快照失败不影响本轮回复
-            await log_trace_event(state.trace_id, "session_save_turn_failed", {"error": str(save_err)})
+            await log_trace_event(state.trace_id, Phase.SESSION_SAVE_TURN_FAILED, {"error": str(save_err)})
     return state
 
 
@@ -191,8 +191,8 @@ async def generate_stream_node(state: PipelineState) -> AsyncGenerator:
 
         total_found = result.total_found
         gen_prompt, context_data = _prompt(state, result)
-        await log_trace_event(state.trace_id, "context_build", {"context_data": context_data})
-        await log_trace_event(state.trace_id, "generation_input", {"generation_prompt": gen_prompt})
+        await log_trace_event(state.trace_id, Phase.CONTEXT_BUILD, {"context_data": context_data})
+        await log_trace_event(state.trace_id, Phase.GENERATION_INPUT, {"generation_prompt": gen_prompt})
         yield {"type": "thinking", "data": {"phase": "generating", "message": "正在生成分析..."}}
 
         parts: list[str] = []
@@ -232,9 +232,9 @@ async def generate_stream_node(state: PipelineState) -> AsyncGenerator:
             try:
                 pending_snapshot = _snapshot(state, final_reply, total_found, query_info)
             except Exception as build_err:  # noqa: BLE001
-                log_trace_event_sync(state.trace_id, "session_save_turn_failed", {"error": f"build:{build_err}"})
+                log_trace_event_sync(state.trace_id, Phase.SESSION_SAVE_TURN_FAILED, {"error": f"build:{build_err}"})
 
-        await log_trace_event(state.trace_id, "generation_output", gen_log_data, error=gen_log_error)
+        await log_trace_event(state.trace_id, Phase.GENERATION_OUTPUT, gen_log_data, error=gen_log_error)
         await _final_trace(state, gen_model, total_found, final_result)
         yield state
     finally:
@@ -242,4 +242,4 @@ async def generate_stream_node(state: PipelineState) -> AsyncGenerator:
             try:
                 session_store.save_turn(pending_snapshot)
             except Exception as save_err:  # noqa: BLE001
-                log_trace_event_sync(state.trace_id, "session_save_turn_failed", {"error": str(save_err)})
+                log_trace_event_sync(state.trace_id, Phase.SESSION_SAVE_TURN_FAILED, {"error": str(save_err)})

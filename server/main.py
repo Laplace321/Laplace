@@ -34,7 +34,7 @@ from server.rate_limiter import RateLimitMiddleware
 app = FastAPI(
     title="Laplace API",
     description="AI Native FGO 数据助手",
-    version="0.2.0",
+    version="1.0.0",
 )
 
 # ── Admin 路由挂载 ──

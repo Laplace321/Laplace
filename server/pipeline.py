@@ -33,7 +33,7 @@ from server.fallback import sse_event
 from server.graph import END, PipelineState, StateGraph
 from server.graph.checkpointer import SqliteCheckpointer
 from server.graph.session import SessionStore
-from server.logger import bind_trace_id, log_trace_event
+from server.logger import Phase, bind_trace_id, log_trace_event
 from server.nodes.clarify import clarify_node
 from server.nodes.classify import classify_node
 from server.nodes.fallback import template_fallback_node
@@ -136,7 +136,7 @@ def _new_state(
 async def _log_routing_input(trace_id: str, message: str, client_ip: str, confirmation_context: str | None) -> None:
     await log_trace_event(
         trace_id,
-        "routing_input",
+        Phase.ROUTING_INPUT,
         {
             "query": message,
             "mode": "query_ir",
@@ -151,7 +151,7 @@ async def _log_error_final(state: PipelineState, trace_id: str, start: float, re
     state.metric_labels["error_reason"] = result
     await log_trace_event(
         trace_id,
-        "final",
+        Phase.FINAL,
         {
             "total_time_ms": (time.monotonic() - start) * 1000,
             "result": result,
@@ -216,7 +216,7 @@ async def resume_skill_mode(
     store.clear_pending(session_id)
     await log_trace_event(
         trace_id,
-        "resume_loaded",
+        Phase.RESUME_LOADED,
         {
             "session_id": session_id,
             "original_message_preview": original_message[:200],

@@ -41,7 +41,7 @@
 | R5 | Agent 工具层（范围按审计扩大：L2 字段、L3 语义、属性筛选、跨区服、出处） | ✅ 完成（新链路开关默认关闭，R8 切换） |
 | R6 | 计算器与智能推荐（NP/伤害验算、配队推荐、分析问答） | ✅ 1.0 范围完成（R6.0–R6.5、R6.7–R6.9；预算 / 现场模拟 / 多核留到 2.x） |
 | R7 | 评测体系（回放题集、指标、成本） | 🗓 移到 2.x（Laplace 2026-11-29） |
-| R8 | 切换上线（本机仿线上全面测试 → 下线旧链路 → 架构文档与 1.0 更新日志经 Laplace 确认 → 部署） | ⏭ 下一步 |
+| R8 | 切换上线（本机仿线上全面测试 → 下线旧链路 → 架构文档与 1.0 更新日志经 Laplace 确认 → 部署） | 🚧 测试与下线完成，待确认与部署 |
 
 ## 阶段详情
 
@@ -189,12 +189,10 @@
 
 ### R8 · 切换上线
 
-- 合并 `config/effect_semantics.json` 的新增效果到 `effect_overrides.json`（当前仅新数据层读取，避免旧链路误用），并修订 AGENTS.md §5（按维度拆分 Skill）与 §6.5（overlay 唯一入口）。
-
-- 下线 `servants_db.json`、`data_loader.py` 中旧烘焙逻辑、按效果拆分的查询 Skill 与对应 Prompt 规则。
-- Docker / entrypoint 改为构建事实库；部署前回放评测通过。
-- 生成玩家可见的 v0.6 更新日志（`demo/changelog-data.json`，需 Laplace 确认）。
-- `develop → main` 合并与线上部署需 Laplace 明确授权。
+- ✅ 本机仿线上环境全面测试（2026-11-29）：`deploy/local/` 三轮 E2E（32 + 23 + 15 题）发现并在根因层修复 22 个问题，旧链路下线前后各全量回归 43 题（43 / 43）；报告 [`docs/audits/2026-11-29-v1.0-e2e-test-report.md`](audits/2026-11-29-v1.0-e2e-test-report.md)。
+- ✅ 下线旧链路（2026-11-29）：删除 route / merge_filters / execute / atlas / agent 节点、查询 Skill 与执行器、`data_loader.py`（`servants_db.json` / `atlas_index.json`）、头像代理与下载、旧路由 Prompt 与契约、`LAPLACE_QUERY_PATH` 开关；`ExecutionResult` 移到 `server/graph/results.py`，效果 overlay 移到 `server/gamedata/effect_schema.py`；容器启动不再构建数据；后台配置编辑改为别名表；前端使用说明改为 1.0 能力。`config/effect_semantics.json` 继续由新数据层读取（overlay 合并留到 2.x 评估）。
+- ⏳ 完整技术架构文档（`docs/architecture.html` / `.json` v1.0）、1.0 更新日志草稿（`docs/release/v1.0-draft.json`）与 AGENTS.md 修订：**待 Laplace 确认**。
+- ⏳ `develop → main` 合并与线上部署：需 Laplace 明确授权；部署前先把服务器同步服务更新到同一提交并运行一次同步（解析器 r6k），再按 AGENTS.md §11 部署应用。
 
 ## 1.0 范围（Laplace 2026-11-29）
 
@@ -211,4 +209,4 @@
 ## 当前进展与下一步
 
 - 已完成：R0–R5；R6（1.0 范围：R6.0–R6.5、R6.7–R6.9，共享队伍 660 支已发布）。新链路全部在开关后面，线上仍运行 main 旧版本。
-- 下一步：R8 切换上线——本机仿线上环境全面测试 → 下线旧链路 → 完整技术架构文档与 1.0 更新日志（经 Laplace 确认）→ 合并 main 与部署（需授权）。
+- 下一步：Laplace 确认架构文档、更新日志与 AGENTS.md 修订 → develop 合并 main → 更新同步服务并同步 → 部署应用（均需授权）。
