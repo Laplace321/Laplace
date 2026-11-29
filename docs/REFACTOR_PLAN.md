@@ -192,7 +192,7 @@
 - ✅ 本机仿线上环境全面测试（2026-11-29）：`deploy/local/` 三轮 E2E（32 + 23 + 15 题）发现并在根因层修复 22 个问题，旧链路下线前后各全量回归 43 题（43 / 43）；报告 [`docs/audits/2026-11-29-v1.0-e2e-test-report.md`](audits/2026-11-29-v1.0-e2e-test-report.md)。
 - ✅ 下线旧链路（2026-11-29）：删除 route / merge_filters / execute / atlas / agent 节点、查询 Skill 与执行器、`data_loader.py`（`servants_db.json` / `atlas_index.json`）、头像代理与下载、旧路由 Prompt 与契约、`LAPLACE_QUERY_PATH` 开关；`ExecutionResult` 移到 `server/graph/results.py`，效果 overlay 移到 `server/gamedata/effect_schema.py`；容器启动不再构建数据；后台配置编辑改为别名表；前端使用说明改为 1.0 能力。`config/effect_semantics.json` 继续由新数据层读取（overlay 合并留到 2.x 评估）。
 - ✅ 完整技术架构文档、1.0 更新日志（已写入 `demo/changelog-data.json`）与 AGENTS.md 修订：Laplace 2026-11-29 确认；冠位强化盘按全部满额计算（确认）。
-- ✅ 上线（2026-11-29，Laplace 授权）：main `8458b52`；同步服务更新到同一提交并同步一次（CN / JP 均 updated；JP 有明细的关卡阶段 6296 → 6162，警告级，待查）；应用按 §11 标准流程部署，健康检查 200，线上冒烟 4 题通过；回滚镜像 `laplace:pre-v1.0`，线上会话库备份 `/opt/laplace/backup-checkpoints-v1.0/`。CI 依赖检查改用 Python 标准库清单（修复 fcntl / gc / zlib 误报）。
+- ✅ 上线（2026-11-29，Laplace 授权）：main `8458b52`；同步服务更新到同一提交并同步一次（CN / JP 均 updated；JP 有明细的关卡阶段 6296 → 6162，为周回本排除「只有首次掉落」关卡的预期结果，Laplace 确认可接受）；应用按 §11 标准流程部署，健康检查 200，线上冒烟 4 题通过；回滚镜像 `laplace:pre-v1.0`，线上会话库备份 `/opt/laplace/backup-checkpoints-v1.0/`。CI 依赖检查改用 Python 标准库清单（修复 fcntl / gc / zlib 误报）。
 
 ## 1.0 范围（Laplace 2026-11-29）
 
