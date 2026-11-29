@@ -1267,32 +1267,33 @@ function createHelpModal() {
     </div>
     <div class="help-modal-body">
       <div class="help-welcome">
-        Laplace 是一个 FGO 智能数据助手，你可以用日常语言向它提问，它会理解你的意图并从数据库中检索、分析从者信息。就像和一个熟悉 FGO 的朋友聊天一样。
+        Laplace 是一个 FGO 智能数据助手，你可以用日常语言向它提问。它会查游戏数据并写明依据（技能等级、版本、数值来源），就像和一个熟悉 FGO 的朋友聊天一样。
       </div>
 
       <div class="help-section">
         <div class="help-section-title">我能帮你做什么</div>
         <ul>
-          <li><strong>条件筛选</strong> — 按职阶、星级、配卡、属性、特性等条件筛选从者</li>
-          <li><strong>效果搜索</strong> — 搜索拥有特定效果的从者（如充能、增伤、无敌、闪避等）</li>
-          <li><strong>从者详情</strong> — 查看某个从者的完整数据和技能信息</li>
-          <li><strong>从者对比</strong> — 把几个从者放在一起比较，分析各自优劣</li>
-          <li><strong>辅助推荐</strong> — 根据需求推荐合适的辅助从者搭配</li>
-          <li><strong>戴冠战攻略</strong> — 查询戴冠战 Boss 机制、配队推荐、通关思路</li>
+          <li><strong>从者 / 礼装</strong> — 详情、按效果或职阶 / 属性 / 特性筛选、对比，国服与日服都能查</li>
+          <li><strong>活动 / 卡池 / 素材</strong> — 当前活动、UP 卡池、素材去哪刷、满练要多少 QP</li>
+          <li><strong>关卡与敌人</strong> — 冠位戴冠战、活动 90++ 等关卡的敌人与血量</li>
+          <li><strong>计算</strong> — 宝具伤害能否打穿、首回合能否开宝具、编队能否 3T、羁绊与挂羁绊配队</li>
+          <li><strong>配队推荐</strong> — 冠位戴冠战与活动最终本的社区通关队伍（Chaldea 共享队伍）</li>
+          <li><strong>分享链接讲解</strong> — 贴一条 Chaldea 分享链接，按回合讲清楚怎么打</li>
+          <li><strong>攻略与机制</strong> — 戴冠战打法思路、伤害公式等攻略问答</li>
         </ul>
       </div>
 
       <div class="help-section">
         <div class="help-section-title">试试这样问</div>
         <div class="help-examples">
-          <span class="help-example-chip" data-query="30自充以上的五星Caster">30自充五星Caster</span>
-          <span class="help-example-chip" data-query="有增伤技能的从者">有增伤技能的从者</span>
-          <span class="help-example-chip" data-query="能挡伤害的从者">能挡伤害的从者</span>
-          <span class="help-example-chip" data-query="对比梅林和斯卡蒂">对比梅林和斯卡蒂</span>
-          <span class="help-example-chip" data-query="查一下村正">查一下村正</span>
-          <span class="help-example-chip" data-query="宝具带即死效果的从者">宝具带即死的从者</span>
-          <span class="help-example-chip" data-query="剑阶戴冠配队推荐">剑阶戴冠配队</span>
-          <span class="help-example-chip" data-query="剑阶戴冠战攻略">戴冠战攻略</span>
+          <span class="help-example-chip" data-query="30自充以上的五星术阶">30自充五星术阶</span>
+          <span class="help-example-chip" data-query="千子村正的技能">千子村正的技能</span>
+          <span class="help-example-chip" data-query="村正加两个术阶斯卡蒂，首回合能开宝具吗">首回合能开宝具吗</span>
+          <span class="help-example-chip" data-query="千子村正宝具对剑阶能打多少">宝具能打多少</span>
+          <span class="help-example-chip" data-query="冠位戴冠战剑阶怎么配队">戴冠战剑阶配队</span>
+          <span class="help-example-chip" data-query="冠位戴冠战狂阶最终本的敌人">戴冠战狂阶敌人</span>
+          <span class="help-example-chip" data-query="凤凰羽毛去哪刷">凤凰羽毛去哪刷</span>
+          <span class="help-example-chip" data-query="戴冠战剑阶有什么打法思路">戴冠战打法思路</span>
         </div>
       </div>
 
@@ -1301,8 +1302,8 @@ function createHelpModal() {
           <strong>小贴士</strong><br>
           · 用自然语言提问即可，不需要记住任何指令<br>
           · 可以同时组合多个条件，比如"五星 Caster 有自充"<br>
-          · 点击输入框上方的快捷标签可以快速开始常见查询<br>
-          · 说"技能"或"宝具"可以精确限定搜索范围
+          · 可以接着上一句追问，比如「如果满树呢」「换成 5 宝呢」「有没有不用梅林的」<br>
+          · 说"技能"或"宝具"可以精确限定搜索范围；默认按国服数据，说"日服"可查日服
         </div>
       </div>
     </div>
