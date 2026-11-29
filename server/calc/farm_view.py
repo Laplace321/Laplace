@@ -184,6 +184,46 @@ def farm_view(
     return view
 
 
+def _shared_teams_view(
+    store: FactStore, naming: Naming, q, required: set[int], limit: int, enemy_store: FactStore | None
+) -> dict | None:
+    """该关卡的 Chaldea 共享队伍：不需要开场充能礼装的优先，其次点赞多者；逐回合操作复用分享队伍讲解。"""
+    from server.gamedata.chaldea_teams import SOURCE, lookup
+    from server.gamedata.share_link import decode_share_link, explain_share, parse_share_team
+
+    teams = lookup(q.id, must_use=required or None)
+    if not teams:
+        return None
+    stores = [store, *([enemy_store] if enemy_store is not None else [])]
+
+    def needs_np_ce(team: dict) -> bool:
+        return any(
+            f.func_type == "gainNp" and f.source == "equip"
+            for ce in team["ce_ids"]
+            for st in stores
+            if ce in st.entities
+            for f, _ in st.facts_of_entity(ce)
+        )
+
+    teams.sort(key=lambda t: (needs_np_ce(t), -t["likes"], t["dislikes"]))
+    others = {"JP": enemy_store} if enemy_store is not None else {}
+    plans = []
+    for t in teams[:limit]:
+        detail = explain_share(parse_share_team(decode_share_link(t["share_data"])), store, naming, others)
+        detail.pop("关卡", None)
+        plans.append({"来源": f"{SOURCE}（编号 {t['team_no']}，👍 {t['likes']}）"} | detail)
+    return {
+        "推荐编队": plans,
+        "结论": f"该关卡收录了 {len(teams)} 支 Chaldea 共享队伍"
+        + ("（已按指定从者筛选）" if required else "")
+        + f"，以下为其中 {len(plans)} 支（不需要开场充能礼装的优先，其次按点赞）",
+        "说明": [
+            "共享队伍来自 Chaldea 玩家上传、经其战斗模拟器回放通关，练度与礼装以队伍原样为准",
+            "职阶星图按队伍自带设定；国服未实装的从者或礼装会注明",
+        ],
+    }
+
+
 def _precomputed_view(
     store: FactStore, q, required: set[int], limit: int, enemy_store: FactStore | None
 ) -> dict | None:
@@ -249,11 +289,15 @@ def farm_recommend_view(
             for i, wave in enumerate(waves)
         ],
     }
-    # 1. 预算结果（ADR-040）：命中白名单时直接检索
+    # 1. Chaldea 共享队伍（ADR-042）：社区真实通关的队伍优先
+    shared = _shared_teams_view(store, naming, q, required, limit, enemy_store)
+    if shared is not None:
+        return header | shared
+    # 2. 预算结果（ADR-040）：命中白名单时直接检索
     precomputed = _precomputed_view(store, q, required, limit, enemy_store)
     if precomputed is not None:
         return header | precomputed
-    # 2. 难关不做现场计算
+    # 3. 难关不做现场计算
     from server.calc.farm_plans import is_hard_quest
 
     if is_hard_quest(q):
@@ -262,7 +306,7 @@ def farm_recommend_view(
             "结论": "这个关卡属于难关（90++ / 高难 / 冠位戴冠战），配队方案尚未预算；可以告诉我你的编队，我来验证能否 3T",
             "说明": ["难关的配队方案由离线批量计算后发布，暂未覆盖这个关卡"],
         }
-    # 3. 简单关卡：限时现场计算
+    # 4. 简单关卡：限时现场计算
     stats: dict = {}
     found, tried, timed_out = recommend(
         store, waves, must_use=required or None, limit=limit, quest_traits=traits, stats=stats

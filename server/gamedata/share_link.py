@@ -16,7 +16,7 @@ import binascii
 import json
 import re
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from urllib.parse import parse_qs, urlparse
 
 from server.gamedata.entity_view import entity_label
@@ -251,37 +251,59 @@ def parse_share_team(data: dict) -> ShareTeam:
 
 
 class _Names:
-    """按 ID 查名称（技能 / 宝具版本、从者、礼装），找不到时给中文占位，绝不输出 ID。"""
+    """按 ID 查名称（技能 / 宝具版本、从者、礼装），绝不输出 ID。
 
-    def __init__(self, store: FactStore, naming: Naming):
+    本服没有的实体（日服已实装、国服未实装）依次到其他区服的事实库查；没有中文名时用日文原名。
+    """
+
+    def __init__(self, store: FactStore, naming: Naming, others: list[FactStore] | None = None):
         self.store, self.naming = store, naming
-        self.variants: dict[tuple[str, int], SkillVariant] = {
-            (src, oid): v for (_, src, oid), v in store.variants.items()
-        }
+        self.stores = [store, *(others or [])]
+        self.variants: dict[tuple[str, int], SkillVariant] = {}
+        for st in reversed(self.stores):  # 本服优先：最后写入覆盖
+            self.variants.update({(src, oid): v for (_, src, oid), v in st.variants.items()})
+
+    def _find(self, entity_id: int | None):
+        for st in self.stores:
+            e = st.entities.get(entity_id) if entity_id else None
+            if e is not None:
+                return e
+        return None
 
     def entity(self, entity_id: int | None, fallback: str) -> str:
-        e = self.store.entities.get(entity_id) if entity_id else None
-        return entity_label(e, self.naming) if e else fallback
+        e = self._find(entity_id)
+        if e is None:
+            return fallback
+        if e.name_cn:
+            return entity_label(e, self.naming)
+        return entity_label(replace(e, name_cn=e.name), self.naming)  # 无中文名：用日文原名
 
     def short(self, entity_id: int | None, fallback: str = "未知从者") -> str:
-        e = self.store.entities.get(entity_id) if entity_id else None
-        return (e.name_cn or fallback) if e else fallback
+        e = self._find(entity_id)
+        return (e.name_cn or e.name or fallback) if e else fallback
+
+    def _all_variants(self, svt_id: int, source: str, num: int | None = None) -> list[SkillVariant]:
+        for st in self.stores:
+            found = [
+                v
+                for (eid, src, _), v in st.variants.items()
+                if eid == svt_id and src == source and (num is None or v.num == num)
+            ]
+            if found:
+                return found
+        return []
 
     def skill(self, member: ShareMember, index: int) -> SkillVariant | None:
         sid = member.skill_ids[index] if index < len(member.skill_ids) else None
         if sid and ("active", sid) in self.variants:
             return self.variants[("active", sid)]
-        candidates = [
-            v
-            for (eid, src, _), v in self.store.variants.items()
-            if eid == member.svt_id and src == "active" and v.num == index + 1
-        ]
+        candidates = self._all_variants(member.svt_id, "active", index + 1)
         return max(candidates, key=lambda v: v.priority) if candidates else None
 
     def td(self, member: ShareMember) -> SkillVariant | None:
         if member.td_id and ("np", member.td_id) in self.variants:
             return self.variants[("np", member.td_id)]
-        candidates = [v for (eid, src, _), v in self.store.variants.items() if eid == member.svt_id and src == "np"]
+        candidates = self._all_variants(member.svt_id, "np")
         return max(candidates, key=lambda v: v.priority) if candidates else None
 
 
@@ -306,8 +328,8 @@ def _member_view(m: ShareMember, names: _Names) -> dict:
     view["练度"] = "，".join(x for x in level if x)
     if any(m.append_levels):
         view["附加技能"] = "/".join(str(v) for v in m.append_levels)
-    if td is not None and td.name_cn:
-        view["宝具"] = td.name_cn
+    if td is not None and (td.name_cn or td.name):
+        view["宝具"] = td.name_cn or td.name  # 无中文名时用日文原名
     if m.ce_id:
         ce = names.short(m.ce_id, "未收录的礼装")
         view["礼装"] = f"{ce}（{'满破' if m.ce_limit_break else '未满破'}" + (
@@ -320,7 +342,7 @@ def _member_view(m: ShareMember, names: _Names) -> dict:
 
 def explain_share(team: ShareTeam, store: FactStore, naming: Naming, other_stores: dict | None = None) -> dict:
     """分享队伍 → 全中文讲解数据（关卡、魔术礼装、编队、逐回合操作、条件与区服提示）。"""
-    names = _Names(store, naming)
+    names = _Names(store, naming, list((other_stores or {}).values()))
     region = store.snapshot().get("region")
     view: dict = {}
     quest = store.quest(team.quest_id) if team.quest_id else None
@@ -430,8 +452,8 @@ def _turns(team: ShareTeam, store: FactStore, names: _Names, mc) -> list[dict]:
                 continue
             variant = names.skill(m, act.skill)
             text = f"{tag(m)}：技能{act.skill + 1}"
-            if variant is not None and variant.name_cn:
-                text += f"「{variant.name_cn}」"
+            if variant is not None and (variant.name_cn or variant.name):
+                text += f"「{variant.name_cn or variant.name}」"
             if _skill_selectable(store, variant) and act.player_target in (0, 1, 2):
                 text += f"（目标：{who(act.player_target)}）"
             ops.append(text)

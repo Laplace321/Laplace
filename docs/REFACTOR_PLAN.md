@@ -158,6 +158,7 @@
   - ✅ R6.5 指定打手 / 辅助：`server/calc/roles.py`（按技能数据判定角色、按卡色给辅助打分，兼有两种角色时都试）、`farm_recommend.role_candidates`；排序规则写入 `config/farm_supports.json`；无解时说明单发宝具最多能打掉最难一波的比例
   - ✅ R6.7 本机预算白名单 + 发布 + 在线检索：`server/calc/farm_plans.py`、`config/farm_whitelist.json`、`deploy/farm-plans/README.md`；冠位戴冠战规则暂停（待 R6.8 编队限制）
   - 🗓 R6.6 配队思路知识入库：列为后续建设计划（Laplace 决定）
+  - ✅ R6.9a 共享队伍工具与在线优先：`server/gamedata/chaldea_teams.py`（add / targets / stats / build / publish）、`config/shared_team_scope.json`（最终本：冠位戴冠战每职阶 100★★★ + 「最終物資補給作戦」起日服每个活动，38 关）、推荐先检索共享队伍；分享讲解跨区服名称兜底
   - ⏳ R6.9 共享队伍优先（ADR-042，Laplace 决定）：收集工具（入库、去重、校验、目标清单、每周检查）→ 数据包与发布 → 在线优先检索共享队伍、预算与现场模拟兜底；增益口径：职阶星图默认不满树（可按满树规划并说明）、冠位强化盘默认点满、试炼以共享队伍 Buff 为准
   - 📋 R6.8 增益来源补齐（优先级降到 R6.9 之后）（Laplace 2026-11-29 补充，数据源已定位）：
     - 职介星图（「树」）：Atlas `nice_class_board.json`，按职阶的格子技能（如狂阶满树宝具威力 +10%），区分无树 / 满树

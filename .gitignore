@@ -81,3 +81,6 @@ server/data/gamedata_sync_status.tmp
 server/data/farm_plans_*.sqlite
 server/data/farm_plans_*.building.sqlite*
 server/data/farm_plans_*.sqlite-journal
+
+# Chaldea 共享队伍数据包（ADR-042）：本机构建、经发布命令上传，不进仓库
+server/data/shared_teams*.sqlite*
