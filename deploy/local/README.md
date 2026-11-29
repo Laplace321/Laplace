@@ -23,4 +23,5 @@ docker compose -f deploy/local/docker-compose.yml down   # 停止
 - 端口：页面 / 接口 8088（经 nginx），后端直连 127.0.0.1:8001；本机 8000 留给开发服务。
 - 数据：`up.sh` 每次把开发目录的运行时数据（事实库、配队预算、共享队伍、`raw/` 规则表等）同步到 `~/LaplaceLocal/data`，不含体积大的关卡明细缓存与会话检查点。
 - 首次启动容器会按版本号重建旧版数据（约 4 分钟，与线上一致）；之后同版本不再重建。
+- 会话检查点（多轮追问的上一轮）存放在 Docker 卷 `laplace-local-state`：macOS 目录挂载不支持 SQLite WAL 模式。
 - 前端需通过流式接口 `/api/chat/stream` 测试（新查询链路接在流式链路上）。
