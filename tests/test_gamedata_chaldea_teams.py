@@ -63,7 +63,16 @@ def test_targets_use_final_quests_for_events_and_coronation():
     try:
         rows = ct.targets(st)
         cor = [r for r in rows if r["类别"] == "冠位戴冠战"]
-        assert cor and all(r["推荐等级"] == "100★★★" or "解放戦" in r["关卡（日文）"] for r in cor)
+        assert cor and all(r["推荐等级"] == "100★★★" for r in cor)
+        # Laplace 2026-11-29：每个职阶只有一个关卡（Extra 职阶 2 个）；限时版与常驻版是同一关卡，不重复收集
+        per_war: dict[str, int] = {}
+        for r in cor:
+            per_war[r["活动"]] = per_war.get(r["活动"], 0) + 1
+        assert all(n <= 2 for n in per_war.values())
+        assert len({(r["活动"], r["关卡（日文）"]) for r in cor}) == len(cor)
+        sab = [r for r in cor if r["关卡ID"] in (94145407, 94145437)]
+        assert len(sab) == 1 and sab[0]["关卡ID"] == 94145437 and sab[0]["同关卡其他ID"] == [94145407]
+        assert ct.same_quest_ids([st], st.quest(94145407)) == [94145407, 94145437]
         events = [r for r in rows if r["类别"] == "活动最终本"]
         assert any(r["关卡ID"] == 94161108 for r in events)
         assert not any("最大ダメージ" in r["关卡（日文）"] for r in events)  # 伤害挑战不是周回本
@@ -92,3 +101,27 @@ def test_add_decodes_url_encoded_padding(tmp_path):
     assert not ok and "链接中的关卡" in msg
     ok, msg = ct.add(link.replace("phase=1", "phase=3"), quest_id=5, phase=1, team_no=3, raw=tmp_path)
     assert not ok and "链接中的阶段" in msg
+
+
+def test_lookup_merges_same_quest_ids(tmp_path, monkeypatch):
+    """同一关卡的限时版 / 常驻版 ID 共享队伍合并，按分享内容去重。"""
+    import sqlite3
+
+    pkg = tmp_path / "teams.sqlite"
+    conn = sqlite3.connect(pkg)
+    conn.executescript(ct._SCHEMA)
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(team)")]
+    base = dict.fromkeys(cols)
+    rows = [
+        {**base, "quest_id": 1, "team_no": 10, "likes": 5, "members": "[1]", "ce_ids": "[]", "share_data": "A"},
+        {**base, "quest_id": 2, "team_no": 11, "likes": 3, "members": "[1]", "ce_ids": "[]", "share_data": "A"},
+        {**base, "quest_id": 2, "team_no": 12, "likes": 1, "members": "[2]", "ce_ids": "[]", "share_data": "B"},
+    ]
+    for r in rows:
+        conn.execute(f"INSERT INTO team ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", [r[c] for c in cols])
+    conn.commit()
+    conn.close()
+    ct._open.cache_clear() if hasattr(ct._open, "cache_clear") else None
+    assert len(ct.lookup(1, package=pkg)) == 1
+    merged = ct.lookup([1, 2], package=pkg)
+    assert sorted(t["share_data"] for t in merged) == ["A", "B"]

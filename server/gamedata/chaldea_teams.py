@@ -152,17 +152,41 @@ def targets(jp_store) -> list[dict]:
         ):
             q = jp_store.quest(qid)
             by_war.setdefault(q.war_id, []).append(q)
-        for quests in by_war.values():  # 每个职阶的最终本：等级最高（可能有并列的多个）
+        for quests in by_war.values():  # 每个职阶的最终本：等级最高（Extra 职阶有 2 个不同关卡）
             top = max(_lv_key(q.recommend_lv) for q in quests)
+            groups: dict[tuple, list] = {}
             for q in quests:
-                if _lv_key(q.recommend_lv) == top:
-                    out.append(_target(q, "冠位戴冠战", q.war_name, q.war_name, 0, counts, per_quest))
+                if _lv_key(q.recommend_lv) == top and "★★★" in (q.recommend_lv or ""):  # 只收 100★★★
+                    groups.setdefault(_quest_identity(q), []).append(q)
+            for same in groups.values():  # 限时版与常驻版是同一关卡：取常驻（结束最晚）的那个，其余并入
+                q = max(same, key=lambda x: (x.closed_at or 0, x.id))
+                others = sorted(x.id for x in same if x.id != q.id)
+                row = _target(q, "冠位戴冠战", q.war_name, q.war_name, 0, counts, per_quest, others)
+                out.append(row)
     return out
 
 
-def _target(q, kind: str, event: str, event_jp: str, started: int, counts: dict, per_quest: int) -> dict:
+def _quest_identity(q) -> tuple:
+    """同一关卡的不同 ID（限时版 / 常驻版）：同一战役、同名、同推荐等级。"""
+    return (q.war_id, q.original_name or q.name, q.recommend_lv)
+
+
+def same_quest_ids(stores, quest) -> list[int]:
+    """与该关卡本质相同的所有关卡 ID（含自身），用于跨 ID 合并共享队伍。"""
+    ids = {quest.id}
+    name = quest.original_name or quest.name
+    for st in stores:
+        for (qid,) in st._conn.execute(
+            "SELECT id FROM quest WHERE war_id=? AND COALESCE(NULLIF(original_name, ''), name)=? AND recommend_lv=?",
+            (quest.war_id, name, quest.recommend_lv),
+        ):
+            ids.add(qid)
+    return sorted(ids)
+
+
+def _target(q, kind: str, event: str, event_jp: str, started: int, counts: dict, per_quest: int, others=()) -> dict:
     phase = max(q.phases_with_enemies or q.phases or (1,))
-    got = counts.get(q.id, 0)
+    got = sum(counts.get(i, 0) for i in (q.id, *others))
     return {
         "类别": kind,
         "活动": event,
@@ -174,6 +198,7 @@ def _target(q, kind: str, event: str, event_jp: str, started: int, counts: dict,
         "日服开始": datetime.fromtimestamp(started, UTC).date().isoformat() if started else "",
         "已收集": got,
         "待收集": max(0, per_quest - got),
+        "同关卡其他ID": list(others),
     }
 
 
@@ -241,16 +266,23 @@ def _open(package: Path = PACKAGE) -> sqlite3.Connection | None:
     return conn
 
 
-def lookup(quest_id: int, *, must_use: set[int] | None = None, package: Path = PACKAGE) -> list[dict]:
-    """某关卡的共享队伍（已按指定从者过滤），未排序。"""
+def lookup(quest_id, *, must_use: set[int] | None = None, package: Path = PACKAGE) -> list[dict]:
+    """某关卡的共享队伍（已按指定从者过滤），未排序。quest_id 可为多个同关卡 ID，队伍按分享内容去重。"""
     conn = _open(package)
     if conn is None:
         return []
+    ids = [quest_id] if isinstance(quest_id, int) else list(quest_id)
+    marks = ",".join("?" * len(ids))
     out = []
+    seen: set[str] = set()
     for row in conn.execute(
-        "SELECT team_no, likes, dislikes, members, ce_ids, share_data, collected_at FROM team WHERE quest_id=?",
-        (quest_id,),
+        "SELECT team_no, likes, dislikes, members, ce_ids, share_data, collected_at FROM team "
+        f"WHERE quest_id IN ({marks})",
+        ids,
     ):
+        if row[5] in seen:
+            continue
+        seen.add(row[5])
         members = json.loads(row[3])
         if must_use and not must_use <= set(members):
             continue

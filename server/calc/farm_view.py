@@ -188,13 +188,13 @@ def _shared_teams_view(
     store: FactStore, naming: Naming, q, required: set[int], limit: int, enemy_store: FactStore | None
 ) -> dict | None:
     """该关卡的 Chaldea 共享队伍：不需要开场充能礼装的优先，其次点赞多者；逐回合操作复用分享队伍讲解。"""
-    from server.gamedata.chaldea_teams import SOURCE, lookup
+    from server.gamedata.chaldea_teams import SOURCE, lookup, same_quest_ids
     from server.gamedata.share_link import decode_share_link, explain_share, parse_share_team
 
-    teams = lookup(q.id, must_use=required or None)
+    stores = [store, *([enemy_store] if enemy_store is not None else [])]
+    teams = lookup(same_quest_ids(stores, q), must_use=required or None)
     if not teams:
         return None
-    stores = [store, *([enemy_store] if enemy_store is not None else [])]
 
     def needs_np_ce(team: dict) -> bool:
         return any(
