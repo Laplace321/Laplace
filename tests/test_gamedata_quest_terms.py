@@ -34,6 +34,8 @@ def test_farming_definition_follows_mooncell():
     assert "周回本" not in categories_of(_q(6, "第七特異点 メモリアルクエスト"))
     assert "周回本" not in categories_of(_q(7, "スーパーリコレクションクエスト", flags=("recollection",)))
     assert "90++" in categories_of(_q(8, "常夏の休暇", "free", lv="90++"))
+    # 只有首次通关有掉落的关卡不能反复刷掉落（如 11 周年「爆走！世紀末物販」、冠位名代戦）
+    assert "周回本" not in categories_of(_q(9, "爆走！世紀末物販", flags=("dropFirstTimeOnly", "notRetrievable")))
 
 
 def test_terms_resolve_aliases():
