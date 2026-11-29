@@ -166,3 +166,39 @@ def test_real_progress_matches_community_table():
             assert rel and not rel[0].conditional  # 每根柱子都有「異聞編纂」
     finally:
         st.close()
+
+
+# ── 终章柱子战共享队伍（2026-11-30）：决断战没有共享队伍，队伍在同一根柱子的追忆战 α ──
+
+
+def test_team_tier_and_quest_mapping():
+    from server.gamedata.progress import team_tier, teams_quest
+
+    assert team_tier("终章决断战") == "α"
+    quest_id, note = teams_quest(4000754)  # 第 4 柱决断战
+    assert quest_id == 4000824 and "追忆战α" in note and "没有共享队伍" in note
+    assert teams_quest(4000824) == (4000824, None)  # 已经是追忆战
+    assert teams_quest(94150537) == (94150537, None)  # 其他关卡原样
+
+
+def test_each_pillar_maps_to_a_distinct_top_tier_quest():
+    from server.gamedata.progress import group_config, teams_quest
+
+    ids = [teams_quest(int(p["决断战"]))[0] for p in group_config("终章决断战")["据点"]]
+    assert len(set(ids)) == 8 and all(
+        i == int(p["追忆战"]["α"]) for i, p in zip(ids, group_config("终章决断战")["据点"])
+    )
+
+
+@pytest.mark.skipif(not REAL_DB.exists(), reason="未构建本地事实库")
+def test_pillar_targets_are_top_tier_replays():
+    from server.gamedata.chaldea_teams import targets
+    from server.gamedata.store import FactStore
+
+    st = FactStore(REAL_DB)
+    try:
+        rows = [r for r in targets(st) if r["类别"] == "终章决断战"]
+        assert [r["关卡ID"] for r in rows] == [4000806 + 6 * i for i in range(8)]
+        assert all("追忆战" in r["据点"] and "α" in r["据点"] for r in rows)
+    finally:
+        st.close()

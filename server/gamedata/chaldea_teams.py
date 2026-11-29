@@ -166,6 +166,25 @@ def targets(jp_store) -> list[dict]:
                 others = sorted(x.id for x in same if x.id != q.id)
                 row = _target(q, "冠位戴冠战", q.war_name, q.war_name, 0, counts, per_quest, others)
                 out.append(row)
+    out += _progress_targets(jp_store, counts, per_quest)
+    return out
+
+
+def _progress_targets(jp_store, counts: dict, per_quest: int) -> list[dict]:
+    """活动进度关卡（第二部终章「支柱七树战」，每根柱子不同职阶）：决断战是活动期的团体战（Chaldea 没有共享队伍），
+    社区队伍都在常驻复刻的最高难度（追忆战 α）上，所以收那一档；关卡清单取自 server/config/progress_effects.json。"""
+    from server.gamedata.progress import load_config, team_tier
+
+    out = []
+    for group, cfg in load_config().items():
+        tier = team_tier(group)
+        for p in cfg.get("据点") or []:
+            q = jp_store.quest(int((p.get("追忆战") or {}).get(tier) or 0))
+            if q is None or not (q.phases_with_enemies or q.phases):
+                continue
+            row = _target(q, group, cfg.get("所属", group), q.war_name, q.opened_at or 0, counts, per_quest)
+            row["据点"] = f"第{p['编号']}柱 {p.get('敌人', '')}（追忆战{tier}）"
+            out.append(row)
     return out
 
 
