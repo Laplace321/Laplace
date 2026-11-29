@@ -173,3 +173,30 @@ def test_grand_servant_start_np(st):
     from server.calc.farm_view import start_np
 
     assert start_np(st, Fighter(0, KRIEMHILD, grand=True)) - start_np(st, Fighter(0, KRIEMHILD)) == 1000
+
+
+def test_board_value_for_partial_squares_and_progress():
+    """分享队伍自带星图设定：只计点亮的格子，追加值按养成进度（与 Chaldea 公式一致）。"""
+    from server.gamedata.battle_field import BoardBuff
+
+    b = BoardBuff(10007, True, ("grandBerserker",), 1, "毎ターンNP獲得", "gainNp", "self", 1000, (), (), (),
+                  squares=((6, 1),), level_values=(0,) * 10, cond_type=2, cond_max_count=200, cond_max_value=1000)  # fmt: skip
+    assert b.value_for() == 1000  # 点满
+    assert b.value_for({6}, {2: 180}) == 900  # 总羁绊 180 → 9%
+    assert b.value_for({1, 2}, {2: 200}) is None  # 没点这一格
+
+
+@needs_db
+def test_shared_team_counts_grand_extra_ces_and_board_np(st):
+    """缺陷（E2E 2026-11-29）：戴冠战共享队伍的首回合 NP 只看第一礼装，漏了冠位从者的第二 / 第三礼装与冠位强化盘开场充能，
+    真实通关的队伍被标成「NP 不足」。"""
+    from server.gamedata import chaldea_teams as ct
+    from server.gamedata.share_link import _board_start_np, decode_share_link, parse_share_team
+
+    teams = ct.lookup([94146537, 94146507])
+    if not teams:
+        pytest.skip("未收集共享队伍")
+    members = [m for t in teams for m in parse_share_team(decode_share_link(t["share_data"])).members if m]
+    grand = [m for m in members if m.grand and m.grand_board_squares]
+    assert grand and any(m.extra_ces for m in grand)
+    assert any(_board_start_np(st, m) for m in grand)

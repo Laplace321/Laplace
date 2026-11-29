@@ -36,7 +36,7 @@ from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
 # 解析/建模逻辑变化时递增：同步发现现有库版本不同会强制重建（代码与数据一致）
-PARSER_VERSION = "2026.11.29-r6j"
+PARSER_VERSION = "2026.11.29-r6k"
 
 _SCHEMA = """
 CREATE TABLE snapshot (
@@ -127,7 +127,7 @@ CREATE TABLE item (
 );
 CREATE TABLE board_buff (
     board_id INTEGER, grand INTEGER, classes TEXT, skill_id INTEGER, name TEXT, buff_type TEXT, target TEXT,
-    value INTEGER, ck_self TEXT, ck_op TEXT, functvals TEXT
+    value INTEGER, ck_self TEXT, ck_op TEXT, functvals TEXT, progress TEXT
 );
 CREATE TABLE grand_graph (
     base_class TEXT, grand_class TEXT PRIMARY KEY, adjust_atk INTEGER, adjust_hp INTEGER, traits TEXT
@@ -292,10 +292,12 @@ def _insert_content(conn: sqlite3.Connection, content: ContentIngestResult, drop
     )
     j = json.dumps
     conn.executemany(
-        "INSERT INTO board_buff VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO board_buff VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
         [
             (b.board_id, int(b.grand), j(b.classes), b.skill_id, b.name, b.buff_type, b.target, b.value,
-             j(b.ck_self), j(b.ck_op), j(b.functvals))
+             j(b.ck_self), j(b.ck_op), j(b.functvals),
+             j({"squares": b.squares, "level_values": b.level_values, "cond_type": b.cond_type,
+                "cond_max_count": b.cond_max_count, "cond_max_value": b.cond_max_value}))
             for b in content.board_buffs
         ],
     )  # fmt: skip
@@ -689,11 +691,16 @@ class FactStore:
             classes = tuple(json.loads(r["classes"]))
             if class_name not in classes:
                 continue
+            prog = json.loads(r["progress"] or "{}")
             out.append(
                 BoardBuff(
                     r["board_id"], bool(r["grand"]), classes, r["skill_id"], r["name"], r["buff_type"], r["target"],
                     r["value"], tuple(json.loads(r["ck_self"])), tuple(json.loads(r["ck_op"])),
                     tuple(json.loads(r["functvals"])),
+                    squares=tuple(tuple(x) for x in prog.get("squares", [])),
+                    level_values=tuple(prog.get("level_values", [])),
+                    cond_type=prog.get("cond_type", 0), cond_max_count=prog.get("cond_max_count", 0),
+                    cond_max_value=prog.get("cond_max_value", 0),
                 )
             )  # fmt: skip
         return out

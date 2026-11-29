@@ -162,6 +162,10 @@ async def classify_node(state: PipelineState) -> PipelineState:
         if prev_turn is not None:
             state.extras["prev_turn"] = prev_turn
             prev_summary = prev_turn.truncated_summary()
+            # 上一轮的查询中间语言单独保留：即使本轮被判为 MAJOR 而清空会话，规划器仍可据此判断是否为追问
+            prev_query = getattr(prev_turn, "query", None) or {}
+            if isinstance(prev_query, dict) and isinstance(prev_query.get("query_ir"), dict):
+                state.extras["prev_query_ir"] = prev_query["query_ir"]
 
     classifier_prompt = build_classifier_prompt(prev_summary=prev_summary, calc_enabled=query_ir_enabled())
     classifier_result = None
@@ -286,6 +290,13 @@ async def classify_node(state: PipelineState) -> PipelineState:
             "他们",
             "她们",
             "它们",
+            # 省略式追问（只改一个条件）
+            "呢",
+            "如果",
+            "换成",
+            "换个",
+            "的话",
+            "有没有不",
             # 序列词
             "第一",
             "第二",

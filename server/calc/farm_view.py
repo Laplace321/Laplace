@@ -13,7 +13,7 @@ from server.calc.np import MemberNp, NpMember, _start_np
 from server.calc.np_view import POSITIONS, resolve_mystic_code
 from server.gamedata.entity_view import entity_label, resolve_entity
 from server.gamedata.naming import Naming
-from server.gamedata.query import QueryError
+from server.gamedata.query import AmbiguousQuery, QueryError
 from server.gamedata.store import FactStore
 
 FULL_APPENDS = (10, 10, 10, 10, 10)
@@ -198,7 +198,13 @@ def farm_view(
 
 
 def _shared_teams_view(
-    store: FactStore, naming: Naming, q, required: set[int], limit: int, enemy_store: FactStore | None
+    store: FactStore,
+    naming: Naming,
+    q,
+    required: set[int],
+    limit: int,
+    enemy_store: FactStore | None,
+    excluded: set[int] | None = None,
 ) -> dict | None:
     """该关卡的 Chaldea 共享队伍：不需要开场充能礼装的优先，其次点赞多者；逐回合操作复用分享队伍讲解。"""
     from server.gamedata.chaldea_teams import SOURCE, lookup, same_quest_ids
@@ -206,6 +212,8 @@ def _shared_teams_view(
 
     stores = [store, *([enemy_store] if enemy_store is not None else [])]
     teams = lookup(same_quest_ids(stores, q), must_use=required or None)
+    if excluded:
+        teams = [t for t in teams if not excluded & set(t["members"])]
     if not teams:
         return None
 
@@ -229,6 +237,7 @@ def _shared_teams_view(
         "推荐编队": plans,
         "结论": f"该关卡收录了 {len(teams)} 支 Chaldea 共享队伍"
         + ("（已按指定从者筛选）" if required else "")
+        + ("（已排除不想用的从者）" if excluded else "")
         + f"，以下为其中 {len(plans)} 支（不需要开场充能礼装的优先，其次按点赞）",
         "说明": [
             "共享队伍来自 Chaldea 玩家上传、经其战斗模拟器回放通关，练度与礼装以队伍原样为准",
@@ -273,6 +282,7 @@ def farm_recommend_view(
     *,
     quest: str | int,
     must_use: list[str] | None = None,
+    exclude: list[str] | None = None,
     phase: int | None = None,
     enemy_store: FactStore | None = None,
     limit: int = 3,
@@ -293,6 +303,13 @@ def farm_recommend_view(
     waves = [waves_map[w] for w in sorted(waves_map)]
     traits = quest_field_traits(store, q.id, ph, enemy_store)
     required = {resolve_entity(store, n, kind="servant", naming=naming).id for n in must_use or []}
+    # 排除：同名不同职阶的都排除（「不用梅林」不追问是哪个梅林）
+    excluded: set[int] = set()
+    for n in exclude or []:
+        try:
+            excluded.add(resolve_entity(store, n, kind="servant", naming=naming).id)
+        except AmbiguousQuery as exc:
+            excluded |= {int(k) for k, _ in exc.candidates if str(k).isdigit()}
     header: dict = {
         "关卡": {"名称": q.name or q.spot_name, "所属": q.war_name, "阶段": ph}
         | ({"波数": len(waves)} if waves else {})
@@ -307,7 +324,7 @@ def farm_recommend_view(
             for i, wave in enumerate(waves)
         ]
     # 1. Chaldea 共享队伍（ADR-042）：社区真实通关的队伍优先
-    shared = _shared_teams_view(store, naming, q, required, limit, enemy_store)
+    shared = _shared_teams_view(store, naming, q, required, limit, enemy_store, excluded)
     if shared is not None:
         return header | shared
     if "预算" not in sources and "现场模拟" not in sources:

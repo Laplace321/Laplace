@@ -36,6 +36,8 @@ class NpMember:
     ce_id: int | None = None
     ce_limit_break: bool = True
     support: bool = False
+    extra_ces: tuple[tuple[int, bool], ...] = ()  # 冠位从者的第二 / 第三礼装 (礼装, 是否满破)
+    extra_sources: tuple[tuple[str, float], ...] = ()  # 其他开场充能（职阶星图 / 冠位强化盘），百分比
 
 
 @dataclass(frozen=True)
@@ -152,13 +154,17 @@ def _use_skills(
 
 
 def _start_np(store: FactStore, m: NpMember, target: MemberNp) -> None:
-    if m.ce_id and m.ce_id in store.entities:
-        allowed = _selected_variants(store, "latest", None if m.ce_limit_break else 0)
-        owners = {oid for (eid, src, oid) in allowed if eid == m.ce_id and src == "equip"}
-        for fact in _immediate_np_facts(store, m.ce_id, "equip", owners):
+    for ce_id, limit_break in ((m.ce_id, m.ce_limit_break), *m.extra_ces):
+        if not ce_id or ce_id not in store.entities:
+            continue
+        allowed = _selected_variants(store, "latest", None if limit_break else 0)
+        owners = {oid for (eid, src, oid) in allowed if eid == ce_id and src == "equip"}
+        for fact in _immediate_np_facts(store, ce_id, "equip", owners):
             if fact.target.raw == "self":
-                name = store.entities[m.ce_id].name_cn or "礼装"
+                name = store.entities[ce_id].name_cn or "礼装"
                 target.sources.append(NpSource(f"礼装「{name}」开场", _pct(fact.value_at(level=1))))
+    for label, pct in m.extra_sources:
+        target.sources.append(NpSource(label, pct))
     if m.append2_level > 0:
         for (eid, src, oid), v in store.variants.items():
             if eid == m.entity_id and src == "append" and v.num == APPEND_MANA_LOADING:

@@ -54,3 +54,17 @@ def test_borrowed_enemy_names_are_chinese(ctx):
     o = run({"对象": "从者", "意图": "推荐", "推荐": {"目标": "通关", "关卡": "冠位戴冠战术阶"}}, ctx)
     names = " ".join(o.body["敌人"][0]["敌人"])
     assert "领主洛格雷斯" in names and "Lord Logres" not in names
+
+
+def test_recommend_excludes_servants(ctx):
+    """「有没有不用梅林的」：共享队伍中含不想用的从者的不推荐。"""
+    import json
+
+    from server.gamedata.ir_exec import run
+
+    base = run({"对象": "从者", "意图": "推荐", "推荐": {"目标": "通关", "关卡": "冠位戴冠战术阶"}}, ctx)
+    o = run(
+        {"对象": "从者", "意图": "推荐", "推荐": {"目标": "通关", "关卡": "冠位戴冠战术阶", "不使用": ["梅林"]}}, ctx
+    )
+    assert "排除" in o.body["结论"] and "梅林" not in json.dumps(o.body["推荐编队"], ensure_ascii=False)
+    assert base.body["结论"] != o.body["结论"]

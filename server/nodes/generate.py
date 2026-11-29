@@ -79,7 +79,18 @@ def _ir_brief(state: PipelineState) -> str:
     ctx = getattr(result, "custom_context", None)
     if not isinstance(ctx, dict):
         return ""
-    return str(ctx.get("查询") or ctx.get("名称") or ctx.get("活动") or ctx.get("道具") or ctx.get("关卡") or "")
+    brief = ctx.get("查询") or ctx.get("名称") or ctx.get("活动") or ctx.get("道具") or ctx.get("关卡")
+    if brief:
+        return str(brief) if not isinstance(brief, dict) else str(brief.get("名称") or brief)
+    ir = state.extras.get("query_ir") or {}
+    calc = ir.get("计算") if isinstance(ir, dict) else None
+    if isinstance(calc, dict):  # 计算类：写明算的是什么，便于下一轮判断追问
+        who = "、".join(calc.get("从者") or [])
+        return f"计算·{calc.get('类型', '')}：{who}" + (f"，关卡 {calc['关卡']}" if calc.get("关卡") else "")
+    rec = ir.get("推荐") if isinstance(ir, dict) else None
+    if isinstance(rec, dict):
+        return f"推荐·{rec.get('目标', '')}：{rec.get('关卡') or rec.get('活动') or ''}"
+    return ""
 
 
 @with_trace(Phase.NODE_GENERATE)

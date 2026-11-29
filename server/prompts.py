@@ -856,7 +856,10 @@ def build_query_ir_user_message(
 ) -> str:
     parts = [f"玩家的问题：{user_message}"]
     if prev_ir:
-        parts.append("上一轮查询：" + json.dumps(prev_ir, ensure_ascii=False))
+        parts.append(
+            "上一轮查询（本轮若是在追问上一轮，如只改一个条件的「满树呢」「换成 5 宝呢」「其中五星的」，"
+            "就在它的基础上修改后输出完整查询；若是新问题则忽略它）：" + json.dumps(prev_ir, ensure_ascii=False)
+        )
     if failed_ir is not None:
         parts.append("你上次写的查询：" + json.dumps(failed_ir, ensure_ascii=False))
     if problems:

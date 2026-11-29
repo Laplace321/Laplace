@@ -63,11 +63,13 @@ def _parse_json(content: str | dict) -> dict:
 
 
 def _prev_ir(state: PipelineState) -> dict | None:
-    if state.turn_type not in ("MINOR", "CORRECTION"):
-        return None
+    """上一轮查询：追问（MINOR / CORRECTION）时来自上一轮快照；判为新问题时仍提供分类前保留的上一轮查询，
+    由规划器判断本轮是否在追问（「满树呢」「换成 5 宝呢」这类省略说法分类器常判为新问题）。"""
     prev = state.extras.get("prev_turn")
     query = getattr(prev, "query", None) or {}
     ir = query.get("query_ir") if isinstance(query, dict) else None
+    if not isinstance(ir, dict):
+        ir = state.extras.get("prev_query_ir")
     return ir if isinstance(ir, dict) else None
 
 

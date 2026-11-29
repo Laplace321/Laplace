@@ -834,6 +834,7 @@ def _farm_recommend(q: Query, ctx: QueryContext, region: str, store, naming, reg
         naming,
         quest=quest,
         must_use=rec.must_use,
+        exclude=rec.exclude,
         phase=q.phase,
         enemy_store=ctx.stores.get("JP") if region != "JP" else None,
     )

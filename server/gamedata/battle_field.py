@@ -36,6 +36,27 @@ class BoardBuff:
     ck_self: tuple[int, ...]
     ck_op: tuple[int, ...]
     functvals: tuple[int, ...]
+    # 按实际点亮格子与养成进度计算（分享队伍自带星图设定时用）：(格子编号, 提升等级)、各等级基础数值、进度追加参数
+    squares: tuple[tuple[int, int], ...] = ()
+    level_values: tuple[int, ...] = ()
+    cond_type: int = 0
+    cond_max_count: int = 0
+    cond_max_value: int = 0
+
+    def value_for(self, enhanced: set[int] | None = None, stats: dict[int, int] | None = None) -> int | None:
+        """按点亮的格子与养成进度（类型 → 数值，如 1 = 职阶星图点亮格数、2 = 职阶总羁绊）计算数值；
+        enhanced 为 None 时按点满。没有点亮相关格子时返回 None。公式与 Chaldea 一致：
+        基础 + floor(min(进度, 上限) / 上限 × 最大追加)。"""
+        if enhanced is None or not self.squares or not self.level_values:
+            return self.value
+        level = sum(up for sid, up in self.squares if sid in enhanced)
+        if level <= 0:
+            return None
+        value = self.level_values[min(level, len(self.level_values)) - 1]
+        if self.cond_type and self.cond_max_count:
+            stat = (stats or {}).get(self.cond_type, 0)
+            value += min(stat, self.cond_max_count) * self.cond_max_value // self.cond_max_count
+        return value
 
 
 @dataclass(frozen=True)
@@ -107,13 +128,16 @@ def parse_class_boards(boards: Iterable[dict]) -> list[BoardBuff]:
         classes = tuple(c.get("className", "") for c in board.get("classes") or [] if c.get("className"))
         levels: dict[int, int] = {}
         skills: dict[int, dict] = {}
+        squares: dict[int, list[tuple[int, int]]] = {}
         for sq in board.get("squares") or []:
             sk = sq.get("targetSkill")
             if not sk:
                 continue  # 令咒格等
             sid = int(sk["id"])
             skills[sid] = sk
-            levels[sid] = levels.get(sid, 0) + max(int(sq.get("upSkillLv") or 0), 1)
+            up = max(int(sq.get("upSkillLv") or 0), 1)
+            levels[sid] = levels.get(sid, 0) + up
+            squares.setdefault(sid, []).append((int(sq.get("id") or 0), up))
         for sid, sk in skills.items():
             for f in sk.get("functions") or []:  # 开场充能（冠位强化盘「每回合 NP」附带的开场部分、「高速咏唱」）
                 if f.get("funcType") == "gainNp":
@@ -123,6 +147,7 @@ def parse_class_boards(boards: Iterable[dict]) -> list[BoardBuff]:
                             BoardBuff(
                                 bid, bid >= GRAND_BOARD_MIN_ID, classes, sid, sk.get("name") or "", "gainNp",
                                 f.get("funcTargetType") or "", value, (), (), _traits(f.get("functvals")),
+                                **_progress(f, squares[sid]),
                             )
                         )  # fmt: skip
             for f, b, value in _skill_buffs(sk, levels[sid], progress_full=True):
@@ -139,9 +164,22 @@ def parse_class_boards(boards: Iterable[dict]) -> list[BoardBuff]:
                         _traits(b.get("ckSelfIndv")),
                         _traits(b.get("ckOpIndv")),
                         _traits(f.get("functvals")),
+                        **_progress(f, squares[sid]),
                     )
                 )
     return out
+
+
+def _progress(func: dict, squares: list[tuple[int, int]]) -> dict:
+    svals = func.get("svals") or [{}]
+    first = svals[0]
+    return {
+        "squares": tuple(squares),
+        "level_values": tuple(int(sv.get("Value") or 0) for sv in svals),
+        "cond_type": int(first.get("CondParamRangeType") or 0),
+        "cond_max_count": int(first.get("CondParamRangeMaxCount") or 0),
+        "cond_max_value": int(first.get("CondParamRangeMaxValue") or 0),
+    }
 
 
 def parse_grand_graphs(graphs: Iterable[dict]) -> list[GrandGraph]:

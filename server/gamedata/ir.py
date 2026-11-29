@@ -155,6 +155,11 @@ class Recommend(_M):
     )
     turns: int | None = Field(None, alias="回合数", ge=1, le=10)
     must_use: list[str] = Field(default_factory=list, alias="必须使用")
+    exclude: list[str] = Field(
+        default_factory=list,
+        alias="不使用",
+        description="通关推荐：不想用的从者（如「不用梅林」）；共享队伍中含这些从者的不推荐",
+    )
     owned_only: bool = Field(False, alias="仅持有")
     cost_cap: int | None = Field(None, alias="COST上限", ge=1, le=200)
     teapot: bool = Field(False, alias="茶壶")

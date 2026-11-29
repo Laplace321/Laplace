@@ -181,13 +181,14 @@ async def test_follow_up_uses_previous_query(ir_ctx):
     assert "上一轮查询" in calls[0] and json.dumps(prev_ir, ensure_ascii=False) in calls[0]
     assert state.extras["executor_result"].custom_context["总数"] == 1
 
-    # 新话题（MAJOR）不带上一轮查询
+    # 新话题（MAJOR）：上一轮查询仍作参考提供给规划器，并注明「若是新问题则忽略」
+    # （E2E 2026-11-29：「满树呢」「换成 5 宝呢」常被分类器判为新问题，丢掉上一轮会让追问无法执行）
     planner, calls = _planner(new_ir)
     state = PipelineState(user_message="枪阶有哪些", trace_id="t-ir", turn_type="MAJOR")
     state.extras["prev_turn"] = TurnSnapshot(session_id="s", query={"query_ir": prev_ir})
     with patch("server.nodes.query_ir.chat_completion", side_effect=planner):
         await query_ir_node(state)
-    assert "上一轮查询" not in calls[0]
+    assert "若是新问题则忽略它" in calls[0]
 
 
 @pytest.mark.asyncio
@@ -202,3 +203,18 @@ async def test_streaming_thinking_steps_are_player_language(ir_ctx):
     messages = [e["data"]["message"] for e in state.pending_events if e["type"] == "thinking"]
     assert messages[0] == "正在理解你的问题..." and messages[1].startswith("查询：")
     assert all(INTERNAL.search(m) is None and "IR" not in m for m in messages)
+
+
+@pytest.mark.asyncio
+async def test_major_turn_still_offers_previous_query_from_classify(ir_ctx):
+    """缺陷（E2E 2026-11-29）：「如果职阶星图满树呢」被判为新问题后会话被清空，规划器拿不到上一轮查询。"""
+    prev_ir = {"对象": "从者", "意图": "计算", "计算": {"类型": "伤害", "从者": ["千子村正"], "敌人职阶": "剑阶"}}
+    new_ir = {**prev_ir, "计算": {**prev_ir["计算"], "职阶星图满树": True}}
+    planner, calls = _planner(new_ir)
+    state = PipelineState(user_message="如果职阶星图满树呢", trace_id="t-ir", turn_type="MAJOR")
+    state.extras["prev_query_ir"] = prev_ir  # classify 在清空会话前保留
+    from server.nodes.query_ir import query_ir_node
+
+    with patch("server.nodes.query_ir.chat_completion", side_effect=planner):
+        await query_ir_node(state)
+    assert json.dumps(prev_ir, ensure_ascii=False) in calls[0]

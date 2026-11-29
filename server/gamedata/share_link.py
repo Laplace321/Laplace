@@ -119,6 +119,12 @@ class ShareMember:
     ce_limit_break: bool
     ce_level: int
     support: str
+    # 冠位戴冠战（R6.8）：冠位从者、第二 / 第三礼装、职阶星图 / 冠位强化盘点亮的格子与养成进度
+    grand: bool = False
+    extra_ces: tuple[tuple[int, bool], ...] = ()
+    class_board_squares: frozenset[int] = frozenset()
+    grand_board_squares: frozenset[int] = frozenset()
+    class_stats: tuple[tuple[int, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -169,6 +175,7 @@ def _member(slot: int, raw) -> ShareMember | None:
         return None
     equip = raw.get("equip1") if isinstance(raw.get("equip1"), dict) else {}
     ce_id = _opt_int(equip.get("id")) or _opt_int(raw.get("ceId"))
+    board = raw.get("classBoardData") if isinstance(raw.get("classBoardData"), dict) else {}
     return ShareMember(
         slot=slot,
         svt_id=_int(raw["svtId"]),
@@ -184,6 +191,19 @@ def _member(slot: int, raw) -> ShareMember | None:
         ce_limit_break=bool(equip.get("limitBreak", raw.get("ceLimitBreak", False))),
         ce_level=_int(equip.get("lv", raw.get("ceLv"))),
         support=str(raw.get("supportType") or "none"),
+        grand=bool(raw.get("grandSvt")),
+        extra_ces=tuple(
+            (_int(e["id"]), bool(e.get("limitBreak")))
+            for e in (raw.get("equip2"), raw.get("equip3"))
+            if isinstance(e, dict) and _opt_int(e.get("id"))
+        ),
+        class_board_squares=frozenset(_int(x) for x in (board.get("classBoardSquares") or [])),
+        grand_board_squares=frozenset(_int(x) for x in (board.get("grandClassBoardSquares") or [])),
+        class_stats=tuple(
+            (_int(x.get("type")), _int(x.get("typeVal")))
+            for x in (board.get("classStatistics") or [])
+            if isinstance(x, dict)
+        ),
     )
 
 
@@ -516,6 +536,30 @@ def _share_bond(team: ShareTeam, store: FactStore, names: _Names, quest) -> dict
     }
 
 
+def _board_start_np(store: FactStore, m: ShareMember) -> tuple[tuple[str, float], ...]:
+    """队伍自带的职阶星图 / 冠位强化盘设定中的开场充能（按点亮的格子与养成进度，R6.8）。"""
+    e = store.entities.get(m.svt_id)
+    if e is None:
+        return ()
+    stats = dict(m.class_stats)
+    out = []
+    boards = [(e.class_name, False, m.class_board_squares, "职阶星图")]
+    if m.grand and m.grand_board_squares:
+        g = store.grand_graph(e.class_name)
+        if g is not None:
+            boards.append((g.grand_class, True, m.grand_board_squares, "冠位强化盘"))
+    for cls, grand, squares, label in boards:
+        if not squares:
+            continue
+        for b in store.board_buffs(cls, grand=grand):
+            if b.buff_type != "gainNp":
+                continue
+            value = b.value_for(set(squares), stats)
+            if value:
+                out.append((f"{label}「{b.name}」开场", value / 100))
+    return tuple(out)
+
+
 def _share_first_turn_np(team: ShareTeam, store: FactStore, names: _Names) -> list[dict] | None:
     """按记录的首回合操作重放充能（R6.2），核对第一次出卡时宝具是否攒够 NP。"""
     from server.calc.np import NpMember, ReplayAction, replay_first_turn
@@ -532,6 +576,8 @@ def _share_first_turn_np(team: ShareTeam, store: FactStore, names: _Names) -> li
             ce_id=m.ce_id,
             ce_limit_break=m.ce_limit_break,
             support=m.support in SUPPORT_TYPES,
+            extra_ces=m.extra_ces if m.grand else (),
+            extra_sources=_board_start_np(store, m),
         )
         for m in team.members
         if m is not None
@@ -552,13 +598,16 @@ def _share_first_turn_np(team: ShareTeam, store: FactStore, names: _Names) -> li
     attack = team.actions[first_attack]
     # 出卡记录中的位置是当时的前排位置；重放结果按编队位置给出，按前排顺序对应
     field_order = list(result)
-    td_positions = {field_order[a.slot] for a in attack.attacks if a.is_td and 0 <= a.slot < len(field_order)}
+    td_order = [field_order[a.slot] for a in attack.attacks if a.is_td and 0 <= a.slot < len(field_order)]
     rows = []
     for pos, mb in result.items():
         row = {"从者": names.short(mb.entity_id), "NP": f"{mb.total:g}%"}
-        if pos in td_positions:
-            row["本回合宝具"] = (
-                "够" if mb.total >= 100 else "按记录 NP 不足 100%（可能依赖未计入的充能来源，如条件触发或活动加成）"
-            )
+        if pos in td_order:
+            if mb.total >= 100:
+                row["本回合宝具"] = "够"
+            elif td_order.index(pos) > 0:  # 同一回合后出的宝具：前面宝具的充能或回收可能补足（这里只核对出卡前）
+                row["本回合宝具"] = "出卡前不足 100%，由同回合前面的宝具充能或回收补足"
+            else:
+                row["本回合宝具"] = "按记录 NP 不足 100%（可能依赖未计入的充能来源，如条件触发或活动加成）"
         rows.append(row)
     return rows
