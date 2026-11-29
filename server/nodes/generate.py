@@ -173,9 +173,9 @@ async def generate_node(state: PipelineState) -> PipelineState:
     return state
 
 
-@with_trace(Phase.NODE_GENERATE)
 async def generate_stream_node(state: PipelineState) -> AsyncGenerator:
-    """流式生成：yield thinking / delta 事件，最后 yield 更新后的 state。"""
+    """流式生成：yield thinking / delta 事件，最后 yield 更新后的 state。
+    （流式节点必须是 async generator，不能套 with_trace；埋点在函数内显式完成。）"""
     pending_snapshot: TurnSnapshot | None = None
     session_store: SessionStore | None = state.extras.get("session_store")
     save_enabled = session_store is not None and bool(state.session_id)
