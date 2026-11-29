@@ -43,7 +43,7 @@ class CeClass:
     key: tuple  # (效果向量, COST)
     team_rate: int
     team_add: int
-    targets: tuple[int, ...]  # 接收者特性条件（空 = 全员）
+    targets: tuple[tuple[int, ...], ...]  # 接收者特性条件（空 = 全员；多组满足其一，组内全部满足）
     cost: int
     capacity: int  # 本次最多可用几件
     ids: tuple[tuple[int, bool], ...]  # 可用卡面 (礼装 ID, 是否满破)，按受限身份去重后的代表
@@ -80,13 +80,13 @@ class Box:
         return lv is not None and lv >= self.bond_limits.get(svt_id, 10)
 
 
-def _matches(targets: tuple[int, ...], traits: frozenset[int]) -> bool:
-    if not targets:
-        return True
-    return any((t > 0 and t in traits) or (t < 0 and -t not in traits) for t in targets)
+def _matches(targets: tuple[tuple[int, ...], ...], traits: frozenset[int]) -> bool:
+    from server.calc.bond import _traits_match
+
+    return _traits_match(targets, traits)
 
 
-def _identity(ce_id: int, targets: tuple[int, ...], rules: BondRules) -> tuple | None:
+def _identity(ce_id: int, targets: tuple[tuple[int, ...], ...], rules: BondRules) -> tuple | None:
     """受限身份：同身份全队最多一张；None 表示可重复的通用礼装。"""
     for name, group in rules.unique_groups.items():
         if ce_id in group:
@@ -96,7 +96,9 @@ def _identity(ce_id: int, targets: tuple[int, ...], rules: BondRules) -> tuple |
     return None
 
 
-def _free_effects(effects: tuple[BondEffect, ...], event_id: int) -> tuple[int, int, tuple[int, ...]] | None:
+def _free_effects(
+    effects: tuple[BondEffect, ...], event_id: int
+) -> tuple[int, int, tuple[tuple[int, ...], ...]] | None:
     """礼装能否作为自由候选：全部有效效果都是全队、无佩戴者条件，且目标条件一致。返回 (倍率, 加值, 目标条件)。"""
     active = [e for e in effects if not e.event_id or e.event_id == event_id]
     if not active or any(not e.team or e.wearer_trait for e in active):

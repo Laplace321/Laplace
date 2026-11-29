@@ -36,7 +36,7 @@ from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
 # 解析/建模逻辑变化时递增：同步发现现有库版本不同会强制重建（代码与数据一致）
-PARSER_VERSION = "2026.11.30-r6m"
+PARSER_VERSION = "2026.11.30-r6n"
 
 _SCHEMA = """
 CREATE TABLE snapshot (
@@ -79,7 +79,7 @@ CREATE TABLE func_fact (
     trigger_depth INTEGER, trigger_window TEXT,
     func_id INTEGER, func_type TEXT, target_type TEXT, team TEXT,
     player_visible INTEGER, buff_id INTEGER, buff_type TEXT, buff_ck_self TEXT,
-    buff_ck_op TEXT, buff_vals TEXT, functvals TEXT, trait_vals TEXT, value_matrix TEXT,
+    buff_ck_op TEXT, buff_vals TEXT, functvals TEXT, trait_vals TEXT, target_groups TEXT, value_matrix TEXT,
     turn_matrix TEXT, count_matrix TEXT, svals_raw TEXT, follower_svals TEXT, quest_traits TEXT,
     UNIQUE (entity_id, source, owner_id, position, trigger_skill_id, sub_position)
 );
@@ -408,7 +408,7 @@ def build_store(
                 unknown_targets[f.target.raw] += 1
             b = f.buff
             conn.execute(
-                "INSERT INTO func_fact VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO func_fact VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     fact_id,
                     f.entity_id,
@@ -432,6 +432,7 @@ def build_store(
                     json.dumps(b.vals) if b else "[]",
                     json.dumps(f.functvals),
                     json.dumps(f.trait_vals),
+                    json.dumps(f.target_groups),
                     json.dumps(f.values),
                     json.dumps(f.turns),
                     json.dumps(f.counts),
@@ -1014,6 +1015,9 @@ def _row_to_fact(r: sqlite3.Row) -> FuncFact:
         buff=buff,
         functvals=tuple(json.loads(r["functvals"])),
         trait_vals=tuple(json.loads(r["trait_vals"])),
+        target_groups=tuple(
+            tuple(g) for g in json.loads((r["target_groups"] if "target_groups" in r.keys() else None) or "[]")
+        ),
         values=tuple(tuple(row) for row in json.loads(r["value_matrix"])),
         turns=tuple(tuple(row) for row in json.loads(r["turn_matrix"] or "[]")),
         svals_raw=tuple(tuple(row) for row in json.loads(r["svals_raw"] or "[]")),

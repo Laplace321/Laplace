@@ -145,6 +145,8 @@ class FuncFact:
     functvals: tuple[int, ...]
     trait_vals: tuple[int, ...]
     values: tuple[tuple[int | None, ...], ...]
+    # 作用对象须满足「某一组全部特性」（Atlas overWriteTvalsList，如「秩序且善」「秩序的女性」）；组与组之间满足其一
+    target_groups: tuple[tuple[int, ...], ...] = ()
     trigger: TriggerRef | None = None
     turns: tuple[tuple[int | None, ...], ...] = ()  # 与 values 同形：各等级持续回合（-1 = 不限）
     counts: tuple[tuple[int | None, ...], ...] = ()  # 与 values 同形：各等级生效次数（-1 = 不限）

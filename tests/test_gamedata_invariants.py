@@ -141,3 +141,43 @@ def test_audit_detects_each_defect_class(tmp_path):
     assert ["强化解除", ["pierceDefence", "subState"]] in found["D11"].examples
     assert found["D6a"].count == 1 and found["D6b"].count == 2  # 无中文名；技能与宝具名为英文
     assert found["D14"].count == 0 and found["D15"].count == 0
+
+
+# ── 礼装「A 且 B」条件不能丢（2026-11-30：检查报告 = 秩序且善，曾被当成对全员生效） ──
+
+
+def _raw_and_conditions(path: Path) -> dict[int, tuple[tuple[int, ...], ...]]:
+    """原始导出中带「同时具有」条件的函数：函数编号 → 特性组。日服在 overWriteTvalsList，国服在 script.overwriteTvals。"""
+    out: dict[int, tuple[tuple[int, ...], ...]] = {}
+    for e in json.loads(path.read_text(encoding="utf-8")):
+        for sk in e.get("skills") or []:
+            for f in sk.get("functions") or []:
+                raw = f.get("overWriteTvalsList") or (f.get("script") or {}).get("overwriteTvals") or []
+                groups = tuple(tuple(int(t["id"]) for t in g) for g in raw if g)
+                if groups:
+                    out[int(f["funcId"])] = groups
+    return out
+
+
+@pytest.mark.parametrize(("region", "raw_name"), [("JP", "nice_equip_lang_en.json"), ("CN", "nice_equip.json")])
+def test_and_conditions_are_kept(region, raw_name):
+    db = ROOT / "server" / "data" / f"gamedata_{region}.sqlite"
+    raw = ROOT / "server" / "data" / "raw" / region / raw_name
+    if not (db.exists() and raw.exists()):
+        pytest.skip("未构建本地事实库")
+    expected = _raw_and_conditions(raw)
+    store = FactStore(db)
+    try:
+        kept = {}
+        for ce_id in {
+            r[0] for r in store._conn.execute("SELECT DISTINCT entity_id FROM func_fact WHERE source='equip'")
+        }:
+            for fact, _tags in store.facts_of_entity(ce_id):
+                if fact.func_id in expected:
+                    kept[fact.func_id] = fact.target_groups
+        if not kept:
+            pytest.skip("本地事实库尚未包含「且」条件（需重新构建）")
+        lost = {fid: groups for fid, groups in expected.items() if fid in kept and kept[fid] != groups}
+        assert not lost, f"丢了「且」条件的函数：{lost}"
+    finally:
+        store.close()
