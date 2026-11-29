@@ -323,8 +323,34 @@ def evidence_line(ev: Evidence, catalog: EffectCatalog, naming: Naming) -> str:
     return "，".join(parts)
 
 
-def _entity_row(entity: Entity, score, evidence, ctx: QueryContext, naming: Naming) -> dict:
+def _servant_facts(entity: Entity, store, naming: Naming) -> dict:
+    """列表中从者的客观定位：宝具卡色与范围、打手 / 辅助、在共享队伍中的出场支数（不含主观评价）。"""
+    from server.calc.roles import SUPPORT_MIN_SCORE, profile
+    from server.gamedata.chaldea_teams import usage_counts
+
+    out: dict = {}
+    try:
+        prof = profile(store, entity.id)
+    except Exception:  # noqa: BLE001 — 资料不全时只少这几项
+        prof = None
+    if prof is not None and prof.np_card:
+        card = naming.card(prof.np_card) or ""
+        out["宝具"] = f"{card}{'全体' if prof.aoe else '单体'}" if prof.deals_damage else f"{card}辅助"
+        helps = bool(prof.support) and max(prof.support.values()) >= SUPPORT_MIN_SCORE
+        if prof.is_attacker:
+            out["定位"] = "打手（兼有队友增益）" if helps else "打手"
+        elif helps:
+            out["定位"] = "辅助"
+    used = usage_counts().get(entity.id)
+    if used:
+        out["共享队伍出场"] = f"{used} 支"
+    return out
+
+
+def _entity_row(entity: Entity, score, evidence, ctx: QueryContext, naming: Naming, store=None) -> dict:
     row: dict = {"名称": entity_label(entity, naming), "稀有度": f"{entity.rarity}星"}
+    if store is not None and entity.kind == "servant":
+        row |= _servant_facts(entity, store, naming)
     if score is not None and evidence:
         row["数值"] = _value_text(score, evidence[0].is_percent)
     if evidence:
@@ -442,6 +468,14 @@ def _entity_detail(q: Query, ctx: QueryContext, region, store, naming, kind, reg
             "QP": {"合计": qp, "其中灵基再临": qp_asc, "其中三个技能 1→10 级": qp_skill},
             "范围": "灵基再临全部 + 三个技能 1→10 级",
         }
+    if kind == "servant":
+        from server.gamedata.chaldea_teams import team_total, usage_counts
+
+        used, total = usage_counts().get(entity.id, 0), team_total()
+        if total:
+            view["社区共享队伍出场"] = (
+                f"在已收录的 {total} 支 Chaldea 共享队伍（冠位戴冠战与活动最终本）中出现 {used} 支"
+            )
     view["数据说明"] = note
     return Outcome("结果", view)
 
@@ -478,7 +512,15 @@ def _entity_list(q: Query, ctx: QueryContext, store, naming, kind, region_note) 
         "总数": len(rows),
     }
     if q.intent == "列表":
-        body["结果"] = [_entity_row(e, s, ev, ctx, naming) for e, s, ev in rows[: q.limit]]
+        body["结果"] = [_entity_row(e, s, ev, ctx, naming, store) for e, s, ev in rows[: q.limit]]
+        if kind == "servant":
+            from server.gamedata.chaldea_teams import team_total
+
+            total = team_total()
+            if total:
+                body["共享队伍出场说明"] = (
+                    f"在已收录的 {total} 支 Chaldea 共享队伍（冠位戴冠战与活动最终本）中出现的支数"
+                )
         if len(rows) > q.limit:
             body["说明"] = f"共{len(rows)}个，按{by}{'降序' if desc else '升序'}列出前{q.limit}个"
     else:
