@@ -23,6 +23,7 @@ from server.gamedata.store import FactStore
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "farm_supports.json"
 LOW_RARITY_NP5 = 3
 PER_CANDIDATE_SECONDS = 1.5  # 推荐时每个候选的搜索时限：成立的方案多在 2 秒内找到，失败的组合要穷尽搜索、耗时长
+TOP_ATTACKERS_FOR_SUPPORT = 8
 HEADROOM = 1.8  # 预筛上界：后排换人与御主技能可追加的增益、宝具 OC 提升的余量
 
 
@@ -112,6 +113,104 @@ def candidates(
     return pool[:top]
 
 
+def role_candidates(
+    store: FactStore,
+    waves: list[list[EnemyTarget]],
+    required: list[int],
+    *,
+    top: int = 12,
+    quest_traits: frozenset[int] | None = None,
+) -> list[Candidate]:
+    """指定从者时的候选（R6.5，ADR-040）：按数据判断其角色——
+
+    - 打手（全体伤害宝具）：辅助从「同卡色模板 + 辅助池前若干名 + 其他指定辅助」两两组合（允许同名双辅助）
+    - 辅助：打手为其增益卡色的全体宝具从者；第二辅助取辅助池前若干名或它自己（双同名）
+    团队须包含全部指定从者；后排取辅助池中未上场的最高分者。
+    """
+    from itertools import combinations_with_replacement
+
+    from server.calc.roles import SUPPORT_MIN_SCORE, profiles, support_pool
+
+    cfg = load_templates()
+    profs = profiles(store)
+    by_card = aoe_attackers(store)
+    req_attackers = [r for r in required if profs.get(r) and profs[r].is_attacker and profs[r].aoe]
+    req_supports = [
+        r for r in required if profs.get(r) and max(profs[r].support.values(), default=0) >= SUPPORT_MIN_SCORE
+    ]
+    teams: dict[tuple, tuple[int, str]] = {}
+
+    def add(attacker: int, s1: int, s2: int, label: str) -> None:
+        front = (attacker, *sorted((s1, s2)))
+        if not set(required) <= set(front) | set(support_pool(store, card_of(attacker), top=3)):
+            return
+        teams.setdefault(front, (attacker, label))
+
+    def card_of(eid: int) -> str:
+        return profs[eid].np_card or "2"
+
+    for a in req_attackers:
+        card = card_of(a)
+        seeds = [tuple(t["前排"]) for t in cfg["templates"] if t["卡色"] == card]
+        pool = [*dict.fromkeys([*support_pool(store, card, top=6, exclude={a}), *req_supports])]
+        for s1, s2 in [*seeds, *combinations_with_replacement(pool, 2)]:
+            if a not in (s1, s2):
+                add(a, s1, s2, "指定打手")
+    for sup in req_supports:
+        prof = profs[sup]
+        best = max(prof.support.values())
+        for card, score in prof.support.items():
+            if score < max(SUPPORT_MIN_SCORE, best * 0.85):
+                continue  # 只看它最擅长的卡色
+            # 先用「打手 + 双同名辅助」粗排打手，取前若干名再展开第二辅助
+            ranked = sorted(
+                (a for a in by_card.get(card, []) if a != sup),
+                key=lambda a: (
+                    -_margin(
+                        store,
+                        [_fighter(store, 0, a), _fighter(store, 1, sup), _fighter(store, 2, sup)],
+                        waves,
+                        quest_traits,
+                    )
+                ),
+            )[:TOP_ATTACKERS_FOR_SUPPORT]
+            partners = [sup, *support_pool(store, card, top=4, exclude={sup})]
+            for a in ranked:
+                for s2 in partners:
+                    add(a, sup, s2, "指定辅助")
+    out: list[Candidate] = []
+    for front, (attacker, label) in teams.items():
+        others = [x for x in front if x != attacker]
+        if attacker not in front or len(others) != 2:
+            continue
+        back = next((b for b in support_pool(store, card_of(attacker), top=8) if b not in front), None)
+        team = [_fighter(store, 0, attacker), _fighter(store, 1, others[0]), _fighter(store, 2, others[1])]
+        if back is not None:
+            team.append(_fighter(store, 3, back))
+        if not set(required) <= {f.entity_id for f in team}:
+            continue
+        names = "＋".join(sorted({store.entities[x].name_cn or "从者" for x in others}))
+        out.append(Candidate(attacker, f"{label}：{names}", team, _margin(store, team, waves, quest_traits)))
+    out.sort(key=lambda c: -c.margin)
+    return out[:top]
+
+
+def rank_key(store: FactStore, rec: Recommendation, order: list[str]) -> tuple:
+    """ADR-040 排序：不需要初始 NP 礼装优先 → 宝具等级低 → 稀有度低 → 不依赖助战 → 余量大。"""
+    team = rec.candidate.team
+    attacker = team[0]
+    needs_np_ce = any(f.ce_id for f in team)  # 推荐编队默认不带礼装；带开场充能礼装的方案排后
+    ids = [f.entity_id for f in team[1:3]]
+    values = {
+        "初始NP礼装": int(needs_np_ce),
+        "宝具等级": attacker.np_level,
+        "稀有度": store.entities[attacker.entity_id].rarity,
+        "助战": int(len(ids) != len(set(ids))),  # 同名双辅助需要借用助战
+        "余量": -rec.candidate.margin,
+    }
+    return tuple(values[k] for k in order if k in values)
+
+
 def recommend(
     store: FactStore,
     waves: list[list[EnemyTarget]],
@@ -120,13 +219,20 @@ def recommend(
     limit: int = 3,
     budget_seconds: float = 25.0,
     quest_traits: frozenset[int] | None = None,
+    stats: dict | None = None,
 ) -> tuple[list[Recommendation], int, bool]:
-    """返回 (成立的编队, 验证的候选数, 是否因时间预算提前结束)。"""
+    """返回 (成立的编队, 验证的候选数, 是否因时间预算提前结束)；stats 可选，写入候选数与最高预筛比值。"""
     cfg = load_templates()
     deadline = time.monotonic() + budget_seconds
     found: list[Recommendation] = []
     tried = 0
-    pool = candidates(store, waves, must_use=must_use, quest_traits=quest_traits)
+    if must_use:
+        pool = role_candidates(store, waves, sorted(must_use), quest_traits=quest_traits)
+    else:
+        pool = candidates(store, waves, quest_traits=quest_traits)
+    if stats is not None:
+        stats["candidates"] = len(pool)
+        stats["best_margin"] = max((c.margin for c in pool), default=0.0)
     for cand in pool:
         if len(found) >= limit:
             break
@@ -135,6 +241,7 @@ def recommend(
         if cand.margin * HEADROOM < 1:
             continue  # 前排技能全开单发宝具都打不到一半以上：后排与御主技能也补不回来，不必模拟
         if time.monotonic() > deadline:
+            found.sort(key=lambda r: rank_key(store, r, cfg.get("排序", [])))
             return found, tried, True
         tried += 1
         for mc_id in cfg.get("mysticCodes", []):
@@ -157,4 +264,6 @@ def recommend(
             if result.success:
                 found.append(Recommendation(cand, mc_id, result))
                 break
+    order = cfg.get("排序", ["初始NP礼装", "宝具等级", "稀有度", "助战", "余量"])
+    found.sort(key=lambda r: rank_key(store, r, order))
     return found, tried, False

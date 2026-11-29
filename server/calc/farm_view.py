@@ -208,7 +208,10 @@ def farm_recommend_view(
     waves = [waves_map[w] for w in sorted(waves_map)]
     traits = quest_field_traits(store, q.id, ph, enemy_store)
     required = {resolve_entity(store, n, kind="servant", naming=naming).id for n in must_use or []}
-    found, tried, timed_out = recommend(store, waves, must_use=required or None, limit=limit, quest_traits=traits)
+    stats: dict = {}
+    found, tried, timed_out = recommend(
+        store, waves, must_use=required or None, limit=limit, quest_traits=traits, stats=stats
+    )
     view: dict = {
         "关卡": {"名称": q.name, "所属": q.war_name, "阶段": ph, "波数": len(waves)}
         | ({"敌人数据": "取自日服同一关卡（国服数据不含敌人明细）"} if borrowed else {}),
@@ -239,7 +242,12 @@ def farm_recommend_view(
             plan["活动特攻"] = "已计入"
         plans.append(plan)
     view["推荐编队"] = plans
-    if not plans:
+    if not plans and stats.get("candidates") and stats["best_margin"] * 1.8 < 1:
+        view["结论"] = (
+            f"没有找到能稳定 3T 的单核编队：技能全开时单发宝具最多只能打掉最难一波敌人血量的 {stats['best_margin']:.0%}"
+            "，需要更高宝具等级或多名输出"
+        )
+    elif not plans:
         view["结论"] = (
             "在默认练度下没有找到能稳定 3T 的单核编队"
             + ("（搜索时间用尽，可能还有未验证的组合）" if timed_out else "")
