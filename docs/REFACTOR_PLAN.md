@@ -158,6 +158,11 @@
   - ✅ R6.5 指定打手 / 辅助：`server/calc/roles.py`（按技能数据判定角色、按卡色给辅助打分，兼有两种角色时都试）、`farm_recommend.role_candidates`；排序规则写入 `config/farm_supports.json`；无解时说明单发宝具最多能打掉最难一波的比例
   - ✅ R6.7 本机预算白名单 + 发布 + 在线检索：`server/calc/farm_plans.py`、`config/farm_whitelist.json`、`deploy/farm-plans/README.md`；冠位戴冠战规则暂停（待 R6.8 编队限制）
   - 🗓 R6.6 配队思路知识入库：列为后续建设计划（Laplace 决定）
+  - 📋 R6.8 增益来源补齐（Laplace 2026-11-29 补充，数据源已定位）：
+    - 职介星图（「树」）：Atlas `nice_class_board.json`，按职阶的格子技能（如狂阶满树宝具威力 +10%），区分无树 / 满树
+    - 冠位强化盘：同一导出中的冠位职阶盘（仅冠位从者、`isUseGrandBoard` 关卡），另含冠位从者 ATK / HP 加成（GrandGraph）
+    - 戴冠战试炼（如「狂戦士の試練」特殊威力 +50%）：关卡每波的场地 AI（`fieldAis` → `/nice/{区服}/ai/field/{id}`）开场对我方全体施放，属通用机制（其他关卡的场地效果同源）；特殊威力并入 C 区
+    - 编队限制（职阶限定、冠位从者固定出击）与多核编队
   - ⏳ 配队推荐 ADR-040（Laplace 决定）： R6.6 配队思路知识入库（可为不完整配队，如「双娄希」）→ R6.7 本机预算白名单 + 发布到服务器 + 在线检索（排序：不需初始 NP 礼装优先 > 宝具等级低 > 易获取 > 不依赖助战 > 余量大）→ R6.8 难关多核（同回合多宝具或分波打手）；暴击队第二版
   - ⏳ 知识检索 ADR-041：黑话 llm-wiki + BM25 → 剧情 RAG（排在 R6.5–R6.8 之后）
   - ⏳ 之后：R7 评测与本机 MCP
