@@ -142,6 +142,12 @@ class Recommend(_M):
         None, alias="目标", description="「羁绊最大」：挂羁绊配队；「通关」：给关卡推荐能 3T（一回合一面）的编队"
     )
     quest: str | None = Field(None, alias="关卡")
+    event: str | None = Field(
+        None, alias="活动", description="活动名或简称（玩家原话）；不给关卡时取该活动的最终周回本（等级最高的周回本）"
+    )
+    quest_level: str | None = Field(
+        None, alias="关卡等级", description="与「活动」连用：如 90++、90+，取该活动对应等级的周回本"
+    )
     turns: int | None = Field(None, alias="回合数", ge=1, le=10)
     must_use: list[str] = Field(default_factory=list, alias="必须使用")
     owned_only: bool = Field(False, alias="仅持有")
@@ -154,7 +160,10 @@ class Calc(_M):
     伤害（R6.3）——主力宝具的伤害，给了关卡则逐波判断能否打穿；周回（ADR-039）——给定编队能否在关卡 3T。"""
 
     kind: Literal["羁绊", "首回合NP", "伤害", "周回"] = Field(alias="类型")
-    quest: str | None = Field(None, alias="关卡", description="羁绊、周回计算必填；伤害计算可选（逐波判断能否打穿）")
+    quest: str | None = Field(
+        None, alias="关卡", description="羁绊、周回计算必填（周回也可用「活动」代替）；伤害计算可选（逐波判断能否打穿）"
+    )
+    event: str | None = Field(None, alias="活动", description="周回：活动名或简称，取该活动的最终周回本")
     servants: list[str] = Field(
         alias="从者",
         min_length=1,
@@ -180,8 +189,10 @@ class Calc(_M):
 
     @model_validator(mode="after")
     def _check(self) -> Calc:
-        if self.kind in ("羁绊", "周回") and not self.quest:
-            raise ValueError(f"{self.kind}计算需要填写「关卡」")
+        if self.kind == "羁绊" and not self.quest:
+            raise ValueError("羁绊计算需要填写「关卡」")
+        if self.kind == "周回" and not (self.quest or self.event):
+            raise ValueError("周回计算需要填写「关卡」或「活动」")
         return self
 
 

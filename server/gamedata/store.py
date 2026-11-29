@@ -36,7 +36,7 @@ from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
 # 解析/建模逻辑变化时递增：同步发现现有库版本不同会强制重建（代码与数据一致）
-PARSER_VERSION = "2026.11.29-r6g"
+PARSER_VERSION = "2026.11.29-r6h"
 
 _SCHEMA = """
 CREATE TABLE snapshot (
@@ -62,6 +62,11 @@ CREATE TABLE entity_detail (
     star_gen INTEGER, star_absorb INTEGER, instant_death_chance INTEGER, hits_distribution TEXT,
     bond_growth TEXT, atk_growth TEXT
 );
+CREATE TABLE event_ref (
+    event_id INTEGER PRIMARY KEY, name TEXT, name_jp TEXT, type TEXT, war_ids TEXT, started_jp INTEGER
+);
+CREATE TABLE event_alias (event_id INTEGER, alias TEXT, norm TEXT, source TEXT);
+CREATE INDEX idx_event_alias_norm ON event_alias (norm);
 CREATE TABLE event_bonus (
     entity_id INTEGER, skill_id INTEGER, name TEXT, event_id INTEGER, func_type TEXT, buff_type TEXT,
     value INTEGER, quest_traits TEXT, ck_op TEXT, started_at INTEGER, ended_at INTEGER
@@ -261,6 +266,11 @@ def _insert_content(conn: sqlite3.Connection, content: ContentIngestResult, drop
             for i in content.items
         ],
     )
+    conn.executemany(
+        "INSERT OR REPLACE INTO event_ref VALUES (?,?,?,?,?,?)",
+        [(r.event_id, r.name, r.name_jp, r.type, json.dumps(r.war_ids), r.started_jp) for r in content.event_refs],
+    )
+    conn.executemany("INSERT INTO event_alias VALUES (?,?,?,?)", content.event_aliases)
     conn.executemany(
         "INSERT OR REPLACE INTO mystic_code VALUES (?,?,?,?,?)",
         [

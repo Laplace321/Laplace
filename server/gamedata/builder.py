@@ -9,8 +9,15 @@ from pathlib import Path
 from server.gamedata.catalog import EffectCatalog
 from server.gamedata.constants import CONSTANT_FILES, ingest_constants
 from server.gamedata.content import ingest_content
+from server.gamedata.event_names import build_event_names
 from server.gamedata.ingest import add_manual_aliases, cn_name_map, ingest_equips, ingest_servants
-from server.gamedata.mooncell import fetch_mooncell_names, fetch_servant_page_nicknames, load_mooncell_names
+from server.gamedata.mooncell import (
+    event_pages_path,
+    fetch_event_pages,
+    fetch_mooncell_names,
+    fetch_servant_page_nicknames,
+    load_mooncell_names,
+)
 from server.gamedata.quests import ingest_quests, select_detail_phases
 from server.gamedata.snapshot import (
     RAW_DIR,
@@ -110,6 +117,7 @@ CATALOG_INPUTS = (
     CONFIG_DIR / "quest_sync.json",
     CONFIG_DIR / "entity_aliases.json",
     CONFIG_DIR / "quest_terms.json",
+    CONFIG_DIR / "event_aliases.json",
 )
 
 
@@ -199,6 +207,7 @@ def build_region(region: str, fetch: bool, force: bool, refresh_triggers: bool =
         try:
             mooncell_changed = any(fetch_mooncell_names(RAW_DIR, force=force).values())
             mooncell_changed = fetch_servant_page_nicknames(RAW_DIR, force=force) or mooncell_changed
+            mooncell_changed = fetch_event_pages(RAW_DIR, force=force) or mooncell_changed
         except Exception as exc:  # Mooncell 不可用不阻塞构建，沿用缓存并在统计中上报
             mooncell_error = f"{type(exc).__name__}: {exc}"
             print(f"Mooncell 同步失败，沿用缓存: {mooncell_error}")
@@ -252,6 +261,11 @@ def build_region(region: str, fetch: bool, force: bool, refresh_triggers: bool =
     ):
         ingest_content(**{key: load_content_file(region, name)}, result=content)
         gc.collect()
+    pages_path = event_pages_path(RAW_DIR)
+    pages = json.loads(pages_path.read_text(encoding="utf-8")).get("pages", {}) if pages_path.exists() else {}
+    content.event_refs, content.event_aliases = build_event_names(region, RAW_DIR, pages)
+    del pages
+    gc.collect()
     content.constants = ingest_constants({name: load_content_file(region, name) for name in CONSTANT_FILES})
     drop_details, drop_region = _drop_details(region, pairs)
     ingest_content(phase_details=drop_details, result=content)

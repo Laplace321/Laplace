@@ -396,7 +396,7 @@ def _dispatch(q: Query, ctx: QueryContext, box=None) -> Outcome:
         rec = q.recommend
         if rec is not None and rec.goal == "羁绊最大":
             return _bond_max(q, store, naming, region_note, box)
-        if rec is not None and rec.quest and (rec.goal == "通关" or rec.turns):
+        if rec is not None and (rec.quest or rec.event) and (rec.goal == "通关" or rec.turns):
             return _farm_recommend(q, ctx, region, store, naming, region_note)
         raise Unsupported("请告诉我要在哪个关卡通关（周回本），我会推荐能 3T 的编队；也可以给出你的编队让我验证")
     if q.target_kind in KIND_KEY:
@@ -743,11 +743,16 @@ def _farm_calc(q: Query, ctx: QueryContext, region: str, store, naming, region_n
     from server.calc.farm_view import farm_view
 
     c = q.calc
+    jp = ctx.stores.get("JP") if region != "JP" else None
+    if c.event and not c.quest:
+        quest, event_note = _event_quest(store, jp, c.event, None)
+    else:
+        quest, event_note = c.quest, None
     view = farm_view(
         store,
         naming,
         servants=c.servants,
-        quest=c.quest,
+        quest=quest,
         ces=c.ces,
         mystic_code=c.mystic_code,
         mystic_code_level=c.mystic_code_level,
@@ -756,22 +761,54 @@ def _farm_calc(q: Query, ctx: QueryContext, region: str, store, naming, region_n
         fou=c.fou,
         enemy_store=ctx.stores.get("JP") if region != "JP" else None,
     )
+    if event_note:
+        view["活动"] = event_note
     view["数据说明"] = region_note
     return Outcome("结果", view)
+
+
+def _event_quest(store, jp_store, event_text: str, level: str | None) -> tuple[int, dict]:
+    """活动名 / 简称 → 该活动的周回本（默认最终本：等级最高者）。多个活动对应时追问。"""
+    from server.gamedata.event_names import farming_quests, resolve_event
+
+    event, others = resolve_event(store, event_text, jp_store=jp_store)
+    if event is None:
+        if others:
+            raise AmbiguousQuery(f"「{event_text}」对应多个活动", [(str(o.event_id), o.name) for o in others])
+        raise NotFound(f"没有找到活动「{event_text}」，或该活动没有周回本")
+    quests = farming_quests([store, jp_store], event)
+    chosen = next((x for x in quests if x.recommend_lv == level), None) if level else quests[0]
+    if chosen is None:
+        raise NotFound(f"活动「{event.name}」没有推荐等级为 {level} 的周回本", [x.recommend_lv for x in quests][:6])
+    note = {
+        "名称": event.name,
+        "关卡": f"{chosen.name or chosen.spot_name}（推荐等级 {chosen.recommend_lv}）"
+        + ("" if level else "，活动最终本"),
+    }
+    if store.quest(chosen.id) is None:
+        note["说明"] = "本服尚未开放这个活动，关卡与敌人按日服数据"
+    return chosen.id, note
 
 
 def _farm_recommend(q: Query, ctx: QueryContext, region: str, store, naming, region_note: str) -> Outcome:
     from server.calc.farm_view import farm_recommend_view
 
     rec = q.recommend
+    jp = ctx.stores.get("JP") if region != "JP" else None
+    if rec.event and not rec.quest:
+        quest, event_note = _event_quest(store, jp, rec.event, rec.quest_level)
+    else:
+        quest, event_note = rec.quest, None
     view = farm_recommend_view(
         store,
         naming,
-        quest=rec.quest,
+        quest=quest,
         must_use=rec.must_use,
         phase=q.phase,
         enemy_store=ctx.stores.get("JP") if region != "JP" else None,
     )
+    if event_note:
+        view["活动"] = event_note
     if rec.turns and rec.turns != view["关卡"]["波数"]:
         view["说明"].append(f"目前按「一回合一面」模拟（{view['关卡']['波数']} 回合），暂不支持指定 {rec.turns} 回合")
     view["数据说明"] = region_note

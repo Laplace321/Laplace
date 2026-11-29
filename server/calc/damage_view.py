@@ -25,8 +25,23 @@ DEFAULT_FOU = 1000
 NEUTRAL = EnemyTarget("无克制关系的敌人", "", "", frozenset())
 
 
-def resolve_battle_quest(store: FactStore, name: str, phase: int | None = None) -> tuple[Quest, int]:
-    """关卡名 → (关卡, 阶段)；取有敌人明细的最后一个阶段（或指定阶段）。"""
+def resolve_battle_quest(
+    store: FactStore, name: str | int, phase: int | None = None, fallback: FactStore | None = None
+) -> tuple[Quest, int]:
+    """关卡名或关卡 ID → (关卡, 阶段)；取有敌人明细的最后一个阶段（或指定阶段）。
+
+    按 ID 时本服没有该关卡（日服已实装、国服未开放）则用 fallback（日服库）的关卡信息。
+    """
+    if isinstance(name, int):
+        q = store.quest(name) or (fallback.quest(name) if fallback else None)
+        if q is None:
+            raise NotFound(f"没有找到关卡 {name}")
+        phases = q.phases_with_enemies or (
+            fallback.quest(name).phases_with_enemies if fallback and fallback.quest(name) else ()
+        )
+        if not phases:
+            raise QueryError(f"关卡「{q.name or q.spot_name}」没有敌人明细（数据源未收录）")
+        return q, phase or max(phases)
     quests = find_quests(store, name_contains=name, limit=30)
     if not quests:
         raise NotFound(f"没有找到关卡「{name}」")

@@ -33,4 +33,5 @@
 - 2026-11-29 R6.5 指定打手 / 辅助：`server/calc/roles.py`、`farm_recommend.role_candidates`，排序规则在 `config/farm_supports.json`。
 - 2026-11-29 R6.7 本机预算与发布：`server/calc/farm_plans.py`（build / publish / status）、白名单 `config/farm_whitelist.json`，流程见 `deploy/farm-plans/README.md`；在线先检索结果包，难关不做现场计算。冠位戴冠战规则暂停（编队限制与冠位强化未模拟）。
 - 2026-11-29 主力默认礼装（Laplace）：带羁绊加成的礼装，满级、攻击力按礼装满级计算；自动选取不带开场充能、无条件生效、满级攻击力最高者（当前为「名侦探芙尔摩斯」，满级 ATK 2000），规则在 `config/farm_supports.json`。
+- 2026-11-29 活动名查询与全量预算（Laplace）：玩家可用活动名或简称提问（「万圣节2025」「泳装四期」「GUNMA」）。L1 同步 Mooncell 活动页（活动信息模板 + 重定向）；L2 `event_ref` / `event_alias`（国服库同时收录日服活动，国服玩家可查未来活动）；L3 `gamedata/event_names.py` 解析（泛称追问，首次开放与复刻视为同一活动）与「活动最终本」（每个活动等级最高的周回本，不含讨伐本）。白名单改为日服已实装的全部活动最终本 + 全部 90++（国服预算同样覆盖），解析器 r6h。
 - R6.6 配队思路知识入库：Laplace 决定列为后续建设计划（2026-11-29）。
