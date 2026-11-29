@@ -306,6 +306,8 @@ def event_bonuses(entity_id: int, svt: dict) -> list[EventBonus]:
             continue
         started = min((int(c.get("startedAt") or 0) for c in conds), default=0)
         ended = max((int(c.get("endedAt") or 0) for c in conds), default=0)
+        slot = next((int(c.get("num") or 0) for c in conds if c.get("eventId")), 0)
+        rank = min((int(c.get("condFriendshipRank") or 0) for c in conds if c.get("eventId")), default=0)
         for f in sk.get("functions") or []:
             if f.get("funcType") not in EVENT_BONUS_FUNCS:
                 continue
@@ -326,6 +328,8 @@ def event_bonuses(entity_id: int, svt: dict) -> list[EventBonus]:
                     ck_op=trait_ids(buffs[0].get("ckOpIndv")) if f["funcType"] != "gainNp" else (),
                     started_at=started,
                     ended_at=ended,
+                    slot=slot,
+                    friendship_rank=rank,
                 )
             )
     return out

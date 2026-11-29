@@ -150,6 +150,9 @@ class ContentIngestResult:
     board_buffs: list = field(default_factory=list)
     grand_graphs: list = field(default_factory=list)
     field_buffs: list = field(default_factory=list)
+    # 活动进度效果（终章决断战）：battle_field.ProgressBuff 与 (组名, 关卡 ID, 据点标签)
+    progress_buffs: list = field(default_factory=list)
+    progress_quests: list = field(default_factory=list)
 
 
 def _signed_traits(items) -> tuple[int, ...]:

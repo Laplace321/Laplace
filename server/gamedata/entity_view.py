@@ -16,7 +16,7 @@ from server.gamedata.catalog import EffectCatalog
 from server.gamedata.model import Entity, EntityDetail, FuncFact, SkillVariant
 from server.gamedata.naming import Naming
 from server.gamedata.query import AmbiguousQuery, NotFound, QueryError, VariantMode, _selected_variants
-from server.gamedata.store import FactStore
+from server.gamedata.store import FactStore, normalize_alias
 
 CARD_LETTER = {"1": "A", "2": "B", "3": "Q", "4": "E"}
 STRENGTHENED = 99  # Atlas strengthStatus：强化后版本
@@ -44,14 +44,15 @@ def resolve_entity(
         hits = [e for e in entities if e.id == number] or [e for e in entities if e.collection_no == number]
     else:
         text = str(query).strip()
-        labelled = [e for e in entities if entity_label(e, naming) == text]
+        key = normalize_alias(text)  # 全半角、括号、空格不影响匹配：「BB 迪拜」「贞德Alter」「坂田金时(狂阶)」
+        labelled = [e for e in entities if normalize_alias(entity_label(e, naming)) == key]
         if labelled:  # 澄清候选的完整标签（如「女王梅芙（骑阶）」）可直接回传
             return _single(labelled, query, naming)
-        hits = [e for e in entities if text in (e.name_cn, e.name)]
+        hits = [e for e in entities if key in (normalize_alias(e.name_cn or ""), normalize_alias(e.name or ""))]
         if not hits:
             # 昵称与名称片段都算候选：「梅芙」既是诺克娜蕾的昵称，也是两位「女王梅芙」名字的一部分，须追问而非任取其一
             by_alias = [e for e in store.entities_by_alias(text) if kind is None or e.kind == kind]
-            partial = [e for e in entities if len(text) >= 2 and text in (e.name_cn or "")]
+            partial = [e for e in entities if len(key) >= 2 and key in normalize_alias(e.name_cn or "")]
             hits = list({e.id: e for e in [*by_alias, *partial]}.values())
         if not hits and naming is not None:
             hits = _by_class_phrase(store, text, entities, naming, kind)
@@ -77,10 +78,11 @@ def _by_class_phrase(
             if not rest or len(rest) < 2:
                 continue
             same_class = [e for e in entities if e.class_name == key]
-            hits = [e for e in same_class if rest in (e.name_cn, e.name)]
+            rkey = normalize_alias(rest)
+            hits = [e for e in same_class if rkey in (normalize_alias(e.name_cn or ""), normalize_alias(e.name or ""))]
             if not hits:
                 alias_ids = {e.id for e in store.entities_by_alias(rest)}
-                hits = [e for e in same_class if e.id in alias_ids or rest in (e.name_cn or "")]
+                hits = [e for e in same_class if e.id in alias_ids or rkey in normalize_alias(e.name_cn or "")]
             if hits:
                 return hits
     return []

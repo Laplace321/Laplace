@@ -264,7 +264,9 @@
     "classBoard": "默认不满树（不计入）；IR 计算.职阶星图满树=true 时按点满计算并在说明中写明",
     "grandBoard": "冠位从者默认点满（含追加数值），加冠位 ATK 与冠位特性，开场充能计入；御主技能效果提升（数值取自数据）作用于魔术礼装；…Function 类 Buff 不计入",
     "grandServant": "IR 冠位从者 指定；或关卡要求冠位从者（myGrandSvt 限制）时自动认定编队中第一个符合职阶者",
-    "questField": "关卡场地 AI（如冠位戴冠战试炼）：开场无条件我方 Buff 计入，有条件的只列出",
+    "questField": "关卡场地 AI（如冠位戴冠战试炼）：开场无条件我方 Buff 计入，有条件的只列出；带 raid 的场地 AI（第一部魔神柱战）记为有条件；「改写职阶相性」（终章「異聞編纂」）改写敌方被攻击相性",
+    "progressEffects": "第二部终章决断战（「终章柱子战」默认指此）：server/config/progress_effects.json 记进度技能编号与说法，数值取自技能「空想別離」（已击破 n 柱：特殊耐性下降 10%×n；3 柱起对全体宝具防御力下降 20%，4 柱起再 30%）；IR 计算.已击破柱数，不填对比 0 / 4 / 7 柱，没说哪根柱子时逐根计算；server/gamedata/progress.py 解析说法",
+    "eventBonusTiers": "活动加成按羁绊分档（如终章「流星之绊」E–EX = 羁绊 5–10）：同槽位只取最高档，默认羁绊 10 级",
     "npReady": "NP ≥ 99% 即视为可开宝具（server/calc/battle.py NP_READY = 9900）"
   },
   "teamRecommendation": {
@@ -498,7 +500,9 @@
       "增益": [
         "board_buff",
         "grand_graph",
-        "field_buff"
+        "field_buff",
+        "progress_buff",
+        "progress_quest"
       ]
     },
     "notes": "国服库同时收录日服活动；国服无敌人明细时借用日服同 ID 关卡并注明"
@@ -684,7 +688,8 @@
     "server/config/trait_aliases.json": "特性玩家说法 → 特性",
     "server/config/translations.json": "职阶、卡色、宝具范围、触发类型中文名",
     "server/config/quest_terms.json": "关卡类别玩家用语 → 判定规则",
-    "server/config/quest_sync.json": "敌人明细同步范围",
+    "server/config/quest_sync.json": "敌人明细同步范围（questIds 含第二部终章决断战）",
+    "server/config/progress_effects.json": "活动进度效果：终章决断战的进度技能编号、柱子说法、规则说明与来源",
     "server/config/bond_rules.json": "羁绊计算规则",
     "server/config/shared_team_scope.json": "共享队伍收集范围、Chaldea 接口与版本、推荐来源",
     "server/config/farm_supports.json": "配队辅助模板与排序（1.x）",

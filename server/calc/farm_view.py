@@ -27,9 +27,15 @@ def start_np(store: FactStore, f: Fighter, quest_traits: frozenset[int] | None =
     _start_np(store, NpMember(f.position, f.entity_id, append2_level=append2, ce_id=f.ce_id), target)
     total = int(round(target.total * 100))
     if quest_traits:
-        for b in store.event_bonuses(f.entity_id):
-            if b.func_type == "gainNp" and event_bonus_applies(b, quest_traits):
-                total += b.value
+        from server.calc.attack import pick_bond_tiers
+
+        np_bonuses = [
+            b
+            for b in store.event_bonuses(f.entity_id)
+            if b.func_type == "gainNp" and event_bonus_applies(b, quest_traits)
+        ]
+        for b in pick_bond_tiers(np_bonuses):
+            total += b.value
     from server.calc.boards import board_start_np
 
     total += board_start_np(store, f)[0]  # 职阶星图 / 冠位强化盘开场充能（R6.8）

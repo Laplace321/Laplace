@@ -36,7 +36,7 @@ from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
 # 解析/建模逻辑变化时递增：同步发现现有库版本不同会强制重建（代码与数据一致）
-PARSER_VERSION = "2026.11.29-r6l"
+PARSER_VERSION = "2026.11.30-r6m"
 
 _SCHEMA = """
 CREATE TABLE snapshot (
@@ -69,7 +69,8 @@ CREATE TABLE event_alias (event_id INTEGER, alias TEXT, norm TEXT, source TEXT);
 CREATE INDEX idx_event_alias_norm ON event_alias (norm);
 CREATE TABLE event_bonus (
     entity_id INTEGER, skill_id INTEGER, name TEXT, event_id INTEGER, func_type TEXT, buff_type TEXT,
-    value INTEGER, quest_traits TEXT, ck_op TEXT, started_at INTEGER, ended_at INTEGER
+    value INTEGER, quest_traits TEXT, ck_op TEXT, started_at INTEGER, ended_at INTEGER,
+    slot INTEGER, friendship_rank INTEGER
 );
 CREATE INDEX idx_event_bonus_entity ON event_bonus (entity_id);
 CREATE TABLE func_fact (
@@ -134,9 +135,15 @@ CREATE TABLE grand_graph (
 );
 CREATE TABLE field_buff (
     quest_id INTEGER, phase INTEGER, ai_id INTEGER, name TEXT, buff_type TEXT, target TEXT, team TEXT,
-    value INTEGER, functvals TEXT, ck_self TEXT, ck_op TEXT, conditional INTEGER
+    value INTEGER, functvals TEXT, ck_self TEXT, ck_op TEXT, conditional INTEGER, relation TEXT
 );
 CREATE INDEX idx_field_buff_quest ON field_buff (quest_id, phase);
+CREATE TABLE progress_buff (
+    grp TEXT, count INTEGER, name TEXT, buff_type TEXT, value INTEGER, ck_op TEXT
+);
+CREATE TABLE progress_quest (
+    grp TEXT, quest_id INTEGER PRIMARY KEY, label TEXT
+);
 CREATE TABLE mystic_code (
     id INTEGER PRIMARY KEY, name TEXT, name_cn TEXT, max_lv INTEGER, skills TEXT
 );
@@ -306,13 +313,21 @@ def _insert_content(conn: sqlite3.Connection, content: ContentIngestResult, drop
         [(g.base_class, g.grand_class, g.adjust_atk, g.adjust_hp, j(g.traits)) for g in content.grand_graphs],
     )
     conn.executemany(
-        "INSERT INTO field_buff VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO field_buff VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [
             (f.quest_id, f.phase, f.ai_id, f.name, f.buff_type, f.target, f.team, f.value, j(f.functvals),
-             j(f.ck_self), j(f.ck_op), int(f.conditional))
+             j(f.ck_self), j(f.ck_op), int(f.conditional), j(f.relation))
             for f in content.field_buffs
         ],
     )  # fmt: skip
+    conn.executemany(
+        "INSERT INTO progress_buff VALUES (?,?,?,?,?,?)",
+        [(b.group, b.count, b.name, b.buff_type, b.value, j(b.ck_op)) for b in content.progress_buffs],
+    )
+    conn.executemany(
+        "INSERT OR REPLACE INTO progress_quest VALUES (?,?,?)",
+        [(g, qid, label) for g, qid, label in content.progress_quests],
+    )
     consts = content.constants
     if consts is not None:
         conn.executemany("INSERT INTO game_constant VALUES (?,?)", sorted(consts.values.items()))
@@ -367,7 +382,7 @@ def build_store(
         )
         conn.executemany("INSERT OR IGNORE INTO entity_alias VALUES (?,?,?)", data.aliases)
         conn.executemany(
-            "INSERT INTO event_bonus VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO event_bonus VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             [
                 (
                     b.entity_id,
@@ -381,6 +396,8 @@ def build_store(
                     json.dumps(b.ck_op),
                     b.started_at,
                     b.ended_at,
+                    b.slot,
+                    b.friendship_rank,
                 )
                 for b in data.event_bonuses
             ],
@@ -547,6 +564,8 @@ class FactStore:
                 tuple(json.loads(r["ck_op"])),
                 r["started_at"],
                 r["ended_at"],
+                r["slot"] if "slot" in r.keys() else 0,
+                r["friendship_rank"] if "friendship_rank" in r.keys() else 0,
             )
             for r in rows
         ]
@@ -736,9 +755,40 @@ class FactStore:
                 r["quest_id"], r["phase"], r["ai_id"], r["name"], r["buff_type"], r["target"], r["team"], r["value"],
                 tuple(json.loads(r["functvals"])), tuple(json.loads(r["ck_self"])), tuple(json.loads(r["ck_op"])),
                 bool(r["conditional"]),
+                tuple(tuple(x) for x in json.loads(r["relation"] or "[]")) if "relation" in r.keys() else (),
             )
             for r in rows
         ]  # fmt: skip
+
+    def progress_group(self, quest_id: int) -> tuple[str, str] | None:
+        """关卡所属的活动进度组（组名, 据点标签），如终章决断战；不属于时为 None。"""
+        try:
+            row = self._conn.execute("SELECT grp, label FROM progress_quest WHERE quest_id=?", (quest_id,)).fetchone()
+        except sqlite3.OperationalError:
+            return None
+        return (row[0], row[1]) if row else None
+
+    def progress_quests(self, group: str) -> list[tuple[int, str]]:
+        try:
+            rows = self._conn.execute(
+                "SELECT quest_id, label FROM progress_quest WHERE grp=? ORDER BY quest_id", (group,)
+            )
+        except sqlite3.OperationalError:
+            return []
+        return [(r[0], r[1]) for r in rows]
+
+    def progress_buffs(self, group: str, count: int) -> list:
+        """已击破 count 个据点时施加在敌方的 Buff。"""
+        from server.gamedata.battle_field import ProgressBuff
+
+        try:
+            rows = self._conn.execute("SELECT * FROM progress_buff WHERE grp=? AND count=?", (group, count)).fetchall()
+        except sqlite3.OperationalError:
+            return []
+        return [
+            ProgressBuff(r["grp"], r["count"], r["name"], r["buff_type"], r["value"], tuple(json.loads(r["ck_op"])))
+            for r in rows
+        ]
 
     def mystic_codes(self) -> list:
         """全部魔术礼装（名称解析用）。"""

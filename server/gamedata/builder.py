@@ -118,6 +118,7 @@ CATALOG_INPUTS = (
     CONFIG_DIR / "entity_aliases.json",
     CONFIG_DIR / "quest_terms.json",
     CONFIG_DIR / "event_aliases.json",
+    CONFIG_DIR / "progress_effects.json",
 )
 
 
@@ -198,18 +199,40 @@ def _drop_details(region: str, pairs: list[tuple[int, int]]) -> tuple[dict, str]
 
 def _battle_field(region: str, fetch: bool, force: bool, pairs, content) -> None:
     """R6.8 战斗外增益：职阶星图 / 冠位强化盘、冠位从者加成、关卡场地效果（按需拉取场地 AI）。"""
-    from server.gamedata.battle_field import field_ai_ids, parse_class_boards, parse_field_buffs, parse_grand_graphs
+    from server.gamedata.battle_field import field_ai_refs, parse_class_boards, parse_field_buffs, parse_grand_graphs
     from server.gamedata.snapshot import fetch_field_ais, load_field_ais
 
     content.board_buffs = parse_class_boards(load_content_file(region, "nice_class_board.json"))
     content.grand_graphs = parse_grand_graphs(load_content_file(region, "nice_grand_graph.json"))
-    phase_ais = field_ai_ids(load_quest_phases(pairs or [], region, RAW_DIR))
-    ids = {i for v in phase_ais.values() for i in v}
+    phase_ais = field_ai_refs(load_quest_phases(pairs or [], region, RAW_DIR))
+    ids = {i for v in phase_ais.values() for i, _raid in v}
     if fetch and ids:
         fetched, failed = fetch_field_ais(ids, region, RAW_DIR, force=force)
         print(f"场地效果：{len(ids)} 个，本次拉取 {fetched}，失败 {len(failed)}")
     content.field_buffs = parse_field_buffs(phase_ais, load_field_ais(ids, region, RAW_DIR))
     _grand_bond_np(region, fetch, force, content)
+    _progress_effects(region, fetch, force, content)
+
+
+def _progress_effects(region: str, fetch: bool, force: bool, content) -> None:
+    """活动进度效果（终章决断战）：按配置中的进度技能编号拉取技能，解析施加在敌方的 Buff。"""
+    from server.gamedata.battle_field import parse_progress_skill
+    from server.gamedata.snapshot import fetch_skill_cached, load_skill_cached
+
+    path = CONFIG_DIR / "progress_effects.json"
+    if not path.exists():
+        return
+    for group, cfg in json.loads(path.read_text(encoding="utf-8")).items():
+        if group.startswith("_") or not isinstance(cfg, dict):
+            continue
+        for count, skill_id in (cfg.get("进度技能") or {}).items():
+            skill = fetch_skill_cached(int(skill_id), region, RAW_DIR, force=force) if fetch else None
+            buffs = parse_progress_skill(group, int(count), skill or load_skill_cached(int(skill_id), region, RAW_DIR))
+            if not buffs:
+                print(f"{group} 进度技能 {skill_id} 未取得，已击破 {count} 时的效果缺失")
+            content.progress_buffs.extend(buffs)
+        for p in cfg.get("据点") or []:
+            content.progress_quests.append((group, int(p["决断战"]), f"第{p['编号']}柱"))
 
 
 def _grand_bond_np(region: str, fetch: bool, force: bool, content) -> None:
