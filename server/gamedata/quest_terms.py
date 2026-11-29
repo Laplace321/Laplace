@@ -49,9 +49,10 @@ def _fields(quest) -> dict:
     }
 
 
-def matches(quest, category: str) -> bool:
+def matches(quest, category: str, ignore_flags: frozenset[str] = frozenset()) -> bool:
+    """quest 是否属于该类别。ignore_flags：判断时不计这些排除标记（如同步敌人明细时不排除「只有首次掉落」的关卡）。"""
     rule = quest_terms()[category]
-    if rule.get("base") and not matches(quest, rule["base"]):
+    if rule.get("base") and not matches(quest, rule["base"], ignore_flags):
         return False
     f = _fields(quest)
     name_text = " ".join(f["names"])
@@ -61,7 +62,7 @@ def matches(quest, category: str) -> bool:
         ("consumeTypes", lambda v: f["consumeType"] in v),
         ("recommendLv", lambda v: f["recommendLv"] in v),
         ("flags", lambda v: bool(f["flags"] & set(v))),
-        ("excludeFlags", lambda v: not f["flags"] & set(v)),
+        ("excludeFlags", lambda v: not f["flags"] & (set(v) - ignore_flags)),
         ("excludeNameContains", lambda v: not any(w in name_text for w in v)),
     )
     if not all(test(rule[key]) for key, test in checks if key in rule):

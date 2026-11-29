@@ -45,6 +45,7 @@ def select_detail_phases(wars: Iterable[dict], config: dict, region: str | None 
     category_regions = config.get("includeCategoriesRegions")
     use_categories = region is None or category_regions is None or region in category_regions
     categories = tuple(config.get("includeCategories", [])) if use_categories else ()
+    ignore_flags = frozenset(config.get("includeCategoriesIgnoreFlags", []))
     selected: list[tuple[int, int]] = []
     for war, quest in iter_war_quests(wars):
         war_name = war.get("originalName", "") or war.get("name", "")
@@ -56,7 +57,7 @@ def select_detail_phases(wars: Iterable[dict], config: dict, region: str | None 
         )
         if hit:
             selected.extend((quest["id"], phase) for phase in battle_phases(quest))
-        elif categories and battle_phases(quest) and any(matches(quest, c) for c in categories):
+        elif categories and battle_phases(quest) and any(matches(quest, c, ignore_flags) for c in categories):
             selected.append((quest["id"], max(battle_phases(quest))))  # 周回的是最后一个阶段
     return sorted(set(selected))
 
