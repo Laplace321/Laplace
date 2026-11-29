@@ -58,6 +58,7 @@
 | 039 | [周回本 3T 模拟与配队推荐（全量周回本敌人、满练最优、验证 + 推荐、活动特攻计入）](docs/adr/ADR-039-farming-3t-simulation.md) | 2026-11-29 | 已实施 |
 | 040 | [配队推荐：指定角色、配队思路知识、本机预算 + 在线检索、多核优先](docs/adr/ADR-040-team-recommendation.md) | 2026-11-29 | 已决策 |
 | 041 | [知识检索：黑话 llm-wiki + BM25，剧情 RAG + 摘要导航](docs/adr/ADR-041-knowledge-retrieval.md) | 2026-11-29 | 已决策 |
+| 042 | [配队推荐以 Chaldea 共享队伍为主、模拟器兜底；收集范围与增益口径](docs/adr/ADR-042-shared-teams-first.md) | 2026-11-29 | 已决策 |
 
 ## 技术备忘
 

@@ -481,6 +481,15 @@
   4. **回归测试放在根因层**：修复必须附带根因层的测试；同类问题优先写成覆盖全量数据的不变量检查（见 `tests/test_gamedata_invariants.py`）。
 - **目的**：避免同一语义在多处各实现一次而产生分歧（旧架构「2 名 vs 43 名」的根因），让每层只有一个可信的实现。
 
+### 18. Chaldea 共享队伍收集 SOP (Shared Teams Collection)
+- **准则**：配队推荐以 Chaldea 共享队伍为主、模拟器为兜底（[ADR-042](docs/adr/ADR-042-shared-teams-first.md)）。收集共享队伍**必须**按 [`docs/sop/chaldea-shared-teams.md`](docs/sop/chaldea-shared-teams.md) 执行。
+- **执行**：
+  1. 只通过本机 Chaldea 的界面操作（Cindy「自动操作电脑」），不直接调用 Chaldea 服务接口、不冒充其客户端；有人正在用电脑时暂停，不抢前台。
+  2. 只保存队伍本身与界面上的队伍编号、点赞数；**不保存上传者昵称、ID 等个人信息**；样本存 `server/data/raw/chaldea_teams/`，不进 Git。
+  3. 范围：全部冠位戴冠战 + 日服自「最終物資補給作戦」起的所有活动 90++；每周检查一次新增活动；每个关卡取前 30 支。
+  4. 收集后先去重、用解码器校验，再构建数据包并经发布命令上传服务器。
+- **目的**：让配队推荐基于真实通关的社区队伍，流程可重复、可中断续做。
+
 ## 敏感信息防护 (Secret Protection)
 
 ### 1. 环境变量文件管理
