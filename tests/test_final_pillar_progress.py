@@ -101,6 +101,33 @@ def test_pillar_phrases(text, quest_id):
     assert resolve_progress_quest(text) == ("终章决断战", quest_id)
 
 
+@pytest.mark.parametrize(
+    ("text", "quest_id"),
+    [
+        ("如何打狂阶柱子", 4000751),
+        ("术阶柱子怎么配队", 4000753),
+        ("打杀阶柱子", 4000754),
+        ("弓兵柱子攻略", 4000755),
+        ("剑士柱子", 4000756),
+        ("枪阶柱子怎么过", 4000757),
+        ("伪装者柱子", 4000758),
+        ("M柱怎么打", 4000758),
+        ("骑阶柱子 追忆战 α", 4000812),
+    ],
+)
+def test_pillar_by_class_phrases(text, quest_id):
+    """玩家实际是按职阶问柱子（Laplace 2026-11-30），不会说 Lb 编号。"""
+    assert resolve_progress_quest(text) == ("终章决断战", quest_id)
+
+
+def test_class_words_never_guess_when_ambiguous():
+    for text in ("术阶和杀阶柱子", "怎么打柱子"):
+        with pytest.raises(PillarNotSpecified):
+            resolve_progress_quest(text)
+    assert resolve_progress_quest("冠位戴冠战狂阶") is None  # 戴冠战的职阶说法不能被柱子抢走
+    assert resolve_progress_quest("狂阶从者有哪些") is None
+
+
 def test_pillar_unspecified_and_non_pillar():
     with pytest.raises(PillarNotSpecified) as exc:
         resolve_progress_quest("终章柱子战用3宝金时能打吗")

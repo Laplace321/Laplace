@@ -63,7 +63,9 @@ def _pillar_number(text: str, cfg: dict) -> int | None:
         words = [p.get("敌人", "")] + [w for w in p.get("说法") or [] if not w.lower().startswith("lb")]
         if any(w and len(_norm(w)) > 1 and _norm(w) in t for w in words):
             return int(p["编号"])
-    return None
+    # 玩家实际问法：按职阶问柱子（「如何打狂阶柱子」）；一句话里提了多个职阶（如「术阶和杀阶」）时不猜
+    hits = [int(p["编号"]) for p in cfg.get("据点") or [] if any(_norm(w) in t for w in p.get("职阶说法") or [])]
+    return hits[0] if len(hits) == 1 else None
 
 
 def _tier(text: str, cfg: dict) -> str | None:
