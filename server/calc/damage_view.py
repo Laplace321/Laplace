@@ -27,7 +27,7 @@ NEUTRAL = EnemyTarget("无克制关系的敌人", "", "", frozenset())
 
 
 def resolve_battle_quest(
-    store: FactStore, name: str | int, phase: int | None = None, fallback: FactStore | None = None
+    store: FactStore, name: str | int, phase: int | None = None, fallback: FactStore | None = None, naming=None
 ) -> tuple[Quest, int]:
     """关卡名或关卡 ID → (关卡, 阶段)；取有敌人明细的最后一个阶段（或指定阶段）。
 
@@ -44,6 +44,14 @@ def resolve_battle_quest(
             raise QueryError(f"关卡「{q.name or q.spot_name}」没有敌人明细（数据源未收录）")
         return q, phase or max(phases)
     quests = find_quests(store, name_contains=name, limit=30)
+    if not quests and naming is not None:
+        from server.gamedata.coronation import resolve_coronation
+
+        cq = resolve_coronation(store, naming, name)  # 「冠位戴冠战狂阶最终本」等说法
+        if cq is None and fallback is not None:  # 本服尚未开放的职阶（如国服术阶）用日服同一关卡
+            cq = resolve_coronation(fallback, naming, name)
+        if cq is not None:
+            quests = [cq]
     if not quests:
         raise NotFound(f"没有找到关卡「{name}」")
     exact = [q for q in quests if q.name == name] or quests
@@ -140,7 +148,7 @@ def np_damage_view(
         )
     mc = resolve_mystic_code(store, mystic_code) if mystic_code else None
     mc_skills = tuple(sk.index for sk in mc.skills if not sk.order_change) if mc else ()
-    quest_info = resolve_battle_quest(store, quest, phase) if quest else None
+    quest_info = resolve_battle_quest(store, quest, phase, naming=naming) if quest else None
     traits = None
     field: tuple = ()
     grand_trait = None

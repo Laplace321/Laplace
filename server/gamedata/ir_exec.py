@@ -523,6 +523,12 @@ def _quests(q: Query, ctx: QueryContext, region, store, naming, region_note) -> 
         rows = [{"名称": x.name, "所属": x.war_name, "体力": x.consume} for x in quests]
         return Outcome("结果", {"总数": len(rows), "结果": rows[: q.limit], "条件": region_note})
     quests = find_quests(store, name_contains=keyword, limit=30)
+    if not quests and keyword:
+        from server.gamedata.coronation import resolve_coronation
+
+        cq = resolve_coronation(store, naming, keyword)  # 「冠位戴冠战狂阶最终本」等说法
+        if cq is not None:
+            quests, keyword = [cq], cq.name
     if not quests:
         raise NotFound(f"没有找到关卡「{keyword}」", _quest_suggestions(store, keyword))
     quest = _pick(keyword, quests, lambda x: f"{x.name}（{x.war_name}）", lambda x: x.name == keyword)

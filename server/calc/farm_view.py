@@ -144,7 +144,7 @@ def farm_view(
     from server.calc.boards import apply_battle_options, quest_battle_context
 
     team = build_team(store, naming, servants, ces, {i: np_level for i in range(6)}, fou)
-    q, ph = resolve_battle_quest(store, quest, phase, enemy_store)
+    q, ph = resolve_battle_quest(store, quest, phase, enemy_store, naming=naming)
     field, grand_trait = quest_battle_context(store, q.id, ph, enemy_store)
     team, option_notes = apply_battle_options(
         store, naming, team, class_board=class_board, grand=grand, grand_trait=grand_trait
@@ -284,7 +284,7 @@ def farm_recommend_view(
 
     sources = sources if sources is not None else scope().get("推荐来源", ["共享队伍"])
 
-    q, ph = resolve_battle_quest(store, quest, phase, enemy_store)
+    q, ph = resolve_battle_quest(store, quest, phase, enemy_store, naming=naming)
     waves_map = quest_waves(store, q.id, ph)
     borrowed = False
     if not waves_map and enemy_store is not None:

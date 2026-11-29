@@ -770,6 +770,18 @@ class FactStore:
             for r in rows
         ]
 
+    def enemy_display_name(self, name: str) -> str:
+        """敌人显示名：与从者同名（日服导出为英文名）时用该从者的中文名；同名对应多个中文名或没有中文名时保留原名。"""
+        cache = self.__dict__.get("_enemy_names")
+        if cache is None:
+            names: dict[str, set[str]] = {}
+            for e in self.entities.values():
+                if e.kind == "servant" and e.name and e.name_cn:
+                    names.setdefault(e.name, set()).add(e.name_cn)
+            cache = {k: next(iter(v)) for k, v in names.items() if len(v) == 1}
+            self.__dict__["_enemy_names"] = cache
+        return cache.get(name, name)
+
     def enemies(self, quest_id: int, phase: int) -> list[Enemy]:
         rows = self._conn.execute(
             "SELECT * FROM enemy WHERE quest_id=? AND phase=? ORDER BY wave, deck, deck_id", (quest_id, phase)
@@ -787,7 +799,7 @@ class FactStore:
                     deck_id=r["deck_id"],
                     npc_id=r["npc_id"],
                     svt_id=r["svt_id"],
-                    name=r["name"],
+                    name=self.enemy_display_name(r["name"]),
                     class_name=r["class_name"],
                     attribute=r["attribute"],
                     lv=r["lv"],

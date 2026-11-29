@@ -113,7 +113,10 @@ async def test_ambiguous_name_becomes_clarification(ir_ctx):
     generator, prompts = _generator()
     resp = await _run("介绍下千子村正", planner, generator)
     assert resp.query["mode"] == "clarification"
-    assert set(resp.query["clarification"]["options"]) == {"千子村正（剑阶）", "千子村正（枪阶）"}
+    opts = resp.query["clarification"]["options"]
+    assert {o["label"] for o in opts} == {"千子村正（剑阶）", "千子村正（枪阶）"}
+    # 缺陷（E2E 2026-11-29）：选项是纯字符串时前端按钮显示 undefined；id 为纯数字会误走旧链路直达
+    assert all(isinstance(o, dict) and o["id"] and not str(o["id"]).isdigit() for o in opts)
     assert prompts == []  # 未调用生成
 
 

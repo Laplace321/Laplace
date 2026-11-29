@@ -167,7 +167,8 @@ async def query_ir_node(state: PipelineState) -> PipelineState:
         state.extras["routing_result"] = {
             "clarification": {
                 "question": outcome.body.get("问题", ""),
-                "options": list(outcome.body.get("候选", [])),
+                # 前端按 {id, label} 渲染选项；id 不能是纯数字（纯数字会走旧链路的「按图鉴编号直达」）
+                "options": [{"id": f"ir-{i}", "label": str(c)} for i, c in enumerate(outcome.body.get("候选", []))],
                 "ambiguous_field": "名称",
                 "type": "query_ir",
             }
