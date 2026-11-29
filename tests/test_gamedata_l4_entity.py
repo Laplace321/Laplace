@@ -478,3 +478,11 @@ def test_resolve_class_phrase(ctx):
     assert resolve_entity(store, "枪阿尔托莉雅", kind="servant", naming=naming).class_name == "lancer"
     with pytest.raises(QueryError):
         resolve_entity(store, "枪阶千子村正", kind="servant", naming=naming)
+
+
+def test_resolve_ignores_width_brackets_and_spaces(ctx):
+    """玩家常不打全角括号、间隔号或多打空格：「阿尔托莉雅潘德拉贡(枪阶)」「阿尔托莉雅 潘德拉贡 枪」应与正式名一致（2026-11-30）。"""
+    store, naming = ctx
+    assert resolve_entity(store, "阿尔托莉雅潘德拉贡(枪阶)", kind="servant", naming=naming).class_name == "lancer"
+    assert resolve_entity(store, "枪阶 阿尔托莉雅潘德拉贡", kind="servant", naming=naming).class_name == "lancer"
+    assert resolve_entity(store, "千子 村正", kind="servant", naming=naming).id == 104900

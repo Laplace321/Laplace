@@ -213,6 +213,9 @@ class EventBonus:
     ck_op: tuple[int, ...] = ()
     started_at: int = 0
     ended_at: int = 0
+    # 同一槽位（extraPassive num）按羁绊等级互斥分档（如终章「流星之绊」E–EX = 羁绊 5–10），只取满足条件的最高档
+    slot: int = 0
+    friendship_rank: int = 0
 
 
 @dataclass(frozen=True)

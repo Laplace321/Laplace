@@ -40,6 +40,7 @@ class NpMember:
     support: bool = False
     extra_ces: tuple[tuple[int, bool], ...] = ()  # 冠位从者的第二 / 第三礼装 (礼装, 是否满破)
     extra_sources: tuple[tuple[str, float], ...] = ()  # 其他开场充能（职阶星图 / 冠位强化盘），百分比
+    skill_ids: tuple[int | None, ...] = ()  # 记录中的技能版本（分享队伍）；为空时按最新版本
 
 
 @dataclass(frozen=True)
@@ -100,6 +101,16 @@ def active_skills(store: FactStore, entity_id: int) -> dict[int, SkillVariant]:
         if v.entity_id == entity_id and v.source == "active" and key in allowed:
             out[v.num] = v
     return out
+
+
+def member_skill(store: FactStore, m: NpMember, num: int) -> SkillVariant | None:
+    """成员第 num 个技能（1–3）：优先用记录中的技能版本（如分享队伍的强化前 / 形态切换技能），否则取最新版本。"""
+    sid = m.skill_ids[num - 1] if num - 1 < len(m.skill_ids) else None
+    if sid is not None:
+        v = store.variants.get((m.entity_id, "active", sid))
+        if v is not None:
+            return v
+    return active_skills(store, m.entity_id).get(num)
 
 
 def _skill_label(store: FactStore, owner: int, v: SkillVariant) -> str:
@@ -298,7 +309,7 @@ def replay_first_turn(
         if actor is None:
             continue
         m = by_pos[actor]
-        v = active_skills(store, m.entity_id).get(act.skill + 1)
+        v = member_skill(store, m, act.skill + 1)
         if v is None:
             continue
         level = m.skill_levels[act.skill] if act.skill < len(m.skill_levels) else 10

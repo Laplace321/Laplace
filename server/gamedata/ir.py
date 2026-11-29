@@ -204,6 +204,13 @@ class Calc(_M):
         alias="冠位从者",
         description="伤害 / 周回：玩家指明作为冠位从者的从者（冠位强化盘点满并加冠位 ATK）；冠位戴冠战关卡会自动判断",
     )
+    defeated: int | None = Field(
+        None,
+        alias="已击破柱数",
+        ge=0,
+        le=7,
+        description="伤害：第二部终章决断战（「终章柱子战」）已击破的柱子数；玩家没说就不填（自动对比 0 / 4 / 7 柱）",
+    )
 
     @model_validator(mode="after")
     def _check(self) -> Calc:

@@ -276,3 +276,71 @@ def test_real_team_on_cn_store():
     finally:
         for store in ctx.stores.values():
             store.close()
+
+
+# ── 冠位从者羁绊礼装改为「冠位接续」（开场 NP，2026-11-29 修复） ──
+
+
+class _ConstStore:
+    def __init__(self, values):
+        self._values = values
+
+    def constant(self, key):
+        return self._values.get(key)
+
+
+def _grand_raw(swapped: bool, equip2=9304750):
+    raw = _svt(2, ce=9400480)
+    raw.update(
+        grandSvt=True,
+        equip2={"id": equip2, "limitBreak": True, "lv": 80} if equip2 else {},
+        equip3={"id": 9403520, "limitBreak": True, "lv": 15},
+        classBoardData={"grandBondEquipSkillChange": swapped},
+    )
+    return raw
+
+
+def test_grand_bond_ce_swap_gives_start_np_and_drops_bond_effect():
+    from server.gamedata.share_link import _grand_bond_np, _grand_extra_ces, _member
+
+    store = _ConstStore({"GRAND_FRIENDSHIP_EQUIP_NP": 5000})
+    swapped = _member(0, _grand_raw(True))
+    assert _grand_bond_np(store, swapped) == (("羁绊礼装改为「冠位接续」开场", 50.0),)
+    assert _grand_extra_ces(swapped) == ((9403520, True),)  # 羁绊礼装原效果不再计入
+
+    kept = _member(0, _grand_raw(False))
+    assert _grand_bond_np(store, kept) == ()
+    assert _grand_extra_ces(kept) == ((9304750, True), (9403520, True))
+
+    no_bond = _member(0, _grand_raw(True, equip2=None))
+    assert _grand_bond_np(store, no_bond) == ()  # 没装羁绊礼装就不能改
+
+    not_grand = _member(0, {**_grand_raw(True), "grandSvt": False})
+    assert _grand_bond_np(store, not_grand) == () and _grand_extra_ces(not_grand) == ()
+
+    assert _grand_bond_np(_ConstStore({}), swapped) == ()  # 事实库缺少该常量时不臆造数值
+
+
+def test_grand_bond_start_np_parsed_from_game_skill():
+    from server.gamedata.battle_field import grand_bond_start_np
+
+    skill = {
+        "functions": [
+            {"funcType": "gainNp", "funcTargetType": "self", "svals": [{"Value": 5000}]},
+            {"funcType": "gainNp", "funcTargetType": "ptAll", "svals": [{"Value": 1000}]},
+        ]
+    }
+    assert grand_bond_start_np(skill) == 5000
+    assert grand_bond_start_np({"functions": []}) is None
+    assert grand_bond_start_np(None) is None
+
+
+def test_grand_member_view_lists_extra_ces(share_ctx):
+    from server.gamedata.share_link import _member, _member_view, _Names
+
+    store, naming = share_ctx
+    view = _member_view(_member(0, _grand_raw(True)), _Names(store, naming))
+    assert view["冠位从者"].startswith("是")
+    assert len(view["冠位礼装"]) == 2
+    assert "冠位接续" in view["冠位礼装"][0] and "冠位接续" not in view["冠位礼装"][1]
+    assert "冠位礼装" not in _member_view(_member(0, _svt(2)), _Names(store, naming))

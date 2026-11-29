@@ -84,3 +84,7 @@ server/data/farm_plans_*.sqlite-journal
 
 # Chaldea 共享队伍数据包（ADR-042）：本机构建、经发布命令上传，不进仓库
 server/data/shared_teams*.sqlite*
+
+# B 站反馈采集：状态与每日报告留在本机，不进 Git（见 docs/feedback/bilibili/README.md）
+docs/feedback/bilibili/.state/
+docs/feedback/bilibili/daily/

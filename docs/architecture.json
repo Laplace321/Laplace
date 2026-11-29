@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "lastUpdated": "2026-11-29",
+  "lastUpdated": "2026-11-30",
   "system": {
     "name": "Laplace",
     "description": "AI Native 对话式 FGO 助手。数据问题由大模型写出中文字段的查询中间语言（Query IR），程序校验后在本地事实库上确定性执行（必要时调用计算器），再由大模型把全中文、带依据的结果转述给玩家。",
@@ -264,12 +264,14 @@
     "classBoard": "默认不满树（不计入）；IR 计算.职阶星图满树=true 时按点满计算并在说明中写明",
     "grandBoard": "冠位从者默认点满（含追加数值），加冠位 ATK 与冠位特性，开场充能计入；御主技能效果提升（数值取自数据）作用于魔术礼装；…Function 类 Buff 不计入",
     "grandServant": "IR 冠位从者 指定；或关卡要求冠位从者（myGrandSvt 限制）时自动认定编队中第一个符合职阶者",
-    "questField": "关卡场地 AI（如冠位戴冠战试炼）：开场无条件我方 Buff 计入，有条件的只列出",
+    "questField": "关卡场地 AI（如冠位戴冠战试炼）：开场无条件我方 Buff 计入，有条件的只列出；带 raid 的场地 AI（第一部魔神柱战）记为有条件；「改写职阶相性」（终章「異聞編纂」）改写敌方被攻击相性",
+    "progressEffects": "第二部终章决断战（「终章柱子战」默认指此）：server/config/progress_effects.json 记进度技能编号与说法，数值取自技能「空想別離」（已击破 n 柱：特殊耐性下降 10%×n；3 柱起对全体宝具防御力下降 20%，4 柱起再 30%）；IR 计算.已击破柱数，不填对比 0 / 4 / 7 柱，没说哪根柱子时逐根计算；server/gamedata/progress.py 解析说法",
+    "eventBonusTiers": "活动加成按羁绊分档（如终章「流星之绊」E–EX = 羁绊 5–10）：同槽位只取最高档，默认羁绊 10 级",
     "npReady": "NP ≥ 99% 即视为可开宝具（server/calc/battle.py NP_READY = 9900）"
   },
   "teamRecommendation": {
     "decision": "docs/adr/ADR-042-shared-teams-first.md",
-    "sourcesConfig": "server/config/shared_team_scope.json 推荐来源 = [\"共享队伍\"]（预算 / 现场模拟为 2.x）",
+    "sourcesConfig": "server/config/shared_team_scope.json 推荐来源 = [\"共享队伍\"]（预算 / 现场模拟为 1.x）",
     "collection": {
       "tool": "python -m server.gamedata.chaldea_teams targets|fetch|add|stats|build|publish",
       "method": "首选 Chaldea 队伍接口（客户端版本头、User-Agent LaplaceBot、每关一次请求、间隔数秒）；界面操作为备用",
@@ -350,8 +352,8 @@
         "farm_view.py",
         "boards.py",
         "roles.py",
-        "farm_recommend.py（2.x）",
-        "farm_plans.py（2.x）"
+        "farm_recommend.py（1.x）",
+        "farm_plans.py（1.x）"
       ]
     },
     "llm": {
@@ -498,7 +500,9 @@
       "增益": [
         "board_buff",
         "grand_graph",
-        "field_buff"
+        "field_buff",
+        "progress_buff",
+        "progress_quest"
       ]
     },
     "notes": "国服库同时收录日服活动；国服无敌人明细时借用日服同 ID 关卡并注明"
@@ -508,7 +512,8 @@
     "schedule": "服务器 cron 每 6 小时（deploy/gamedata-sync/laplace-gamedata-sync.cron → run.sh，一次性容器）",
     "containerStartup": "docker-entrypoint.sh 不构建数据，只检查 gamedata_*.sqlite 与 shared_teams.sqlite 并告警",
     "sharedTeams": "本机 fetch → build → publish；每周检查新增活动",
-    "schemaMirror": "python server/sync_chaldea.py 重新生成 server/knowledge/（需要 Chaldea 源码，CHALDEA_SRC_PATH）"
+    "schemaMirror": "python server/sync_chaldea.py 重新生成 server/knowledge/（需要 Chaldea 源码，CHALDEA_SRC_PATH）",
+    "playerFeedback": "Cindy 定时任务每晚 20:00（本机）：scripts/bilibili_feedback/collect.py 匿名只读采集拉皇L（UID 3125055）投稿视频的评论 / 楼中楼 / 弹幕与动态评论，增量去重、限流冷却后下轮重试；再由 Agent 判断是否在讲 Laplace，按需求 / bug / 其他反馈三段写入 docs/feedback/bilibili/daily/。手册与踩坑见 docs/feedback/bilibili/README.md"
   },
   "api": [
     {
@@ -683,11 +688,12 @@
     "server/config/trait_aliases.json": "特性玩家说法 → 特性",
     "server/config/translations.json": "职阶、卡色、宝具范围、触发类型中文名",
     "server/config/quest_terms.json": "关卡类别玩家用语 → 判定规则",
-    "server/config/quest_sync.json": "敌人明细同步范围",
+    "server/config/quest_sync.json": "敌人明细同步范围（questIds 含第二部终章决断战）",
+    "server/config/progress_effects.json": "活动进度效果：终章决断战的进度技能编号、柱子说法、规则说明与来源",
     "server/config/bond_rules.json": "羁绊计算规则",
     "server/config/shared_team_scope.json": "共享队伍收集范围、Chaldea 接口与版本、推荐来源",
-    "server/config/farm_supports.json": "配队辅助模板与排序（2.x）",
-    "server/config/farm_whitelist.json": "配队预算白名单（2.x）",
+    "server/config/farm_supports.json": "配队辅助模板与排序（1.x）",
+    "server/config/farm_whitelist.json": "配队预算白名单（1.x）",
     "server/config/uvicorn_log_config.json": "Uvicorn 日志配置",
     "server/config/coronation/": "冠位戴冠战结构化资料（1.0 代码未读取）",
     "server/knowledge/": "Schema Mirror（effect_schema / value_units / enum_names / mappings / class_mapping / class_relation / _meta），由 sync_chaldea.py 生成，禁止手改"
@@ -698,7 +704,7 @@
     "production": "nginx（deploy/nginx.conf）反代 /api/ 与 /admin 到 127.0.0.1:8000；容器 -p 8000:8000；挂载 /opt/laplace/server/{data,logs}；见 AGENTS.md §11、docs/DEPLOYMENT.md",
     "local": "deploy/local/（docker-compose.yml、nginx.conf、up.sh）：页面 127.0.0.1:8088，后端 127.0.0.1:8001，检查点在 Docker 卷",
     "dataSync": "deploy/gamedata-sync/（run.sh、cron、logrotate）",
-    "farmPlans": "deploy/farm-plans/README.md（2.x）",
+    "farmPlans": "deploy/farm-plans/README.md（1.x）",
     "authorization": "线上部署与同步任务安装需 Laplace 明确授权"
   },
   "businessFlows": [
@@ -1111,19 +1117,19 @@
       "id": "ADR-039",
       "title": "周回本 3T 模拟与配队推荐（R6.3c–R6.4）",
       "path": "docs/adr/ADR-039-farming-3t-simulation.md",
-      "status1_0": "有效（推荐部分 2.x 启用）"
+      "status1_0": "有效（推荐部分 1.x 启用）"
     },
     {
       "id": "ADR-040",
       "title": "配队推荐——指定角色、配队思路知识、难关搜索与离线预算",
       "path": "docs/adr/ADR-040-team-recommendation.md",
-      "status1_0": "部分有效（预算 2.x）"
+      "status1_0": "部分有效（预算 1.x）"
     },
     {
       "id": "ADR-041",
       "title": "知识检索——黑话用 llm-wiki + BM25，剧情与人物用 RAG + 摘要导航",
       "path": "docs/adr/ADR-041-knowledge-retrieval.md",
-      "status1_0": "已决策未实施（2.x）"
+      "status1_0": "已决策未实施（1.x）"
     },
     {
       "id": "ADR-042",
@@ -1139,6 +1145,7 @@
     "deployment": "docs/DEPLOYMENT.md",
     "sharedTeamsSop": "docs/sop/chaldea-shared-teams.md",
     "audits": "docs/audits/",
-    "discussions": "docs/architecture-discussions/（ADR-036 分享链接方案仅有讨论稿 ADR-036-team-search-from-chaldea.md）"
+    "discussions": "docs/architecture-discussions/（ADR-036 分享链接方案仅有讨论稿 ADR-036-team-search-from-chaldea.md）",
+    "feedbackBilibili": "docs/feedback/bilibili/README.md"
   }
 }

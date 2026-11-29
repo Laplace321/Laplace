@@ -35,6 +35,7 @@ from server.gamedata.entity_view import entity_label, filter_entities, get_entit
 from server.gamedata.ir import AttrCond, Clause, EffectCond, Params, Query, explain_errors, parse_query
 from server.gamedata.model import Entity
 from server.gamedata.naming import Naming
+from server.gamedata.progress import PillarNotSpecified
 from server.gamedata.query import (
     AmbiguousQuery,
     Evidence,
@@ -404,6 +405,8 @@ def run(raw: dict | str | Query, ctx: QueryContext, box=None) -> Outcome:
         return Outcome("无法执行", {"原因": [str(exc)]})
     except AmbiguousQuery as exc:
         return Outcome("澄清", {"问题": f"{exc}，想查哪一个？", "候选": [label for _, label in exc.candidates]})
+    except PillarNotSpecified as exc:
+        return Outcome("澄清", {"问题": f"{exc.group}要查哪一根柱子？", "候选": [label for _, label in exc.candidates]})
     except (QueryError, KeyError) as exc:
         return Outcome("无法执行", {"原因": [str(exc).strip("'\"")]})
 
@@ -801,6 +804,7 @@ def _damage_calc(q: Query, ctx: QueryContext, region: str, store, naming, region
         enemy_store=ctx.stores.get("JP") if region != "JP" else None,
         class_board=c.class_board,
         grand=c.grand,
+        defeated=c.defeated,
     )
     view["数据说明"] = region_note
     return Outcome("结果", view)

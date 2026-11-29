@@ -29,6 +29,7 @@ from server.gamedata.targets import target_spec
 RANDOM_MIN, RANDOM_AVG, RANDOM_MAX = 900, 1000, 1099
 CARD_TRAITS = {"1": 4001, "2": 4002, "3": 4003, "4": 4004}
 NP_CARD_TRAIT = 4007
+AOE_NP_TRAIT = 4101  # 全体宝具（「对全体攻击宝具防御力下降」等 Buff 的对方条件）
 DAMAGE_FUNCS = {"damageNp", "damageNpPierce", "damageNpIndividual", "damageNpStateIndividualFix"}
 UNSUPPORTED_DAMAGE = {
     "damageNpIndividualSum",
@@ -98,6 +99,7 @@ class EnemyTarget:
     traits: frozenset[int]
     hp: tuple[int, ...] = ()  # 多段血条
     td_rate: int = 1000  # 敌人 NP 获取补正（千分比）
+    class_overrides: tuple[tuple[str, int], ...] = ()  # 场地效果改写的被攻击相性：(攻击方职阶, 倍率‰)
 
 
 @dataclass(frozen=True)
@@ -357,14 +359,45 @@ def event_bonus_applies(b, quest_traits: frozenset[int], now: int | None = None)
     return b.started_at <= ts <= b.ended_at
 
 
-def event_bonus_buffs(store: FactStore, entity_id: int, quest_traits: frozenset[int]) -> list[BuffEntry]:
-    """活动特攻（从者活动加成）：关卡特性匹配时作为常驻 Buff 计入（R6.3f，ADR-039）。"""
+DEFAULT_BOND_RANK = 10  # 按羁绊分档的活动加成（如终章「流星之绊」）默认按羁绊 10 级取最高档
+
+
+def pick_bond_tiers(bonuses, bond_rank: int = DEFAULT_BOND_RANK) -> list:
+    """同一活动同一槽位按羁绊等级互斥分档：只保留满足羁绊条件的最高档；不分档的原样保留。"""
+    tiered: dict[tuple[int, int], object] = {}
     out = []
-    for b in store.event_bonuses(entity_id):
-        if b.func_type == "gainNp" or not b.buff_type or not event_bonus_applies(b, quest_traits):
+    for b in bonuses:
+        if not getattr(b, "friendship_rank", 0):
+            out.append(b)
             continue
+        if b.friendship_rank > bond_rank:
+            continue
+        key = (b.event_id, b.slot)
+        if key not in tiered or b.friendship_rank > tiered[key].friendship_rank:
+            tiered[key] = b
+    return out + list(tiered.values())
+
+
+def event_bonus_buffs(store: FactStore, entity_id: int, quest_traits: frozenset[int]) -> list[BuffEntry]:
+    """活动特攻（从者活动加成）：关卡特性匹配时作为常驻 Buff 计入（R6.3f，ADR-039）。
+    按羁绊分档的加成只取最高一档（默认羁绊 10 级）。"""
+    out = []
+    applicable = [
+        b
+        for b in store.event_bonuses(entity_id)
+        if b.func_type != "gainNp" and b.buff_type and event_bonus_applies(b, quest_traits)
+    ]
+    for b in pick_bond_tiers(applicable):
         out.append(
-            BuffEntry(f"{_name(store, entity_id)}：活动特攻「{b.name}」", b.buff_type, b.value, False, (), b.ck_op)
+            BuffEntry(
+                f"{_name(store, entity_id)}：活动特攻「{b.name}」"
+                + (f"（按羁绊 {DEFAULT_BOND_RANK} 级）" if getattr(b, "friendship_rank", 0) else ""),
+                b.buff_type,
+                b.value,
+                False,
+                (),
+                b.ck_op,
+            )
         )
     return out
 
@@ -479,6 +512,8 @@ def damage_input(
     me = setup.attacker
     detail = store.detail(me.entity_id)
     my_traits = fighter_traits(store, me) | {CARD_TRAITS.get(setup.np_card, 0), NP_CARD_TRAIT}
+    if "attackEnemyAll" in setup.np_variant.td_effect_flags:
+        my_traits |= {AOE_NP_TRAIT}
     actions = buff_actions()
     sums: dict[str, int] = {}
     applied, skipped = [], []
@@ -491,7 +526,8 @@ def damage_input(
             skipped.append(f"{b.label}（条件不满足）")
             continue
         if b.ck_op and not _match(b.ck_op, other_traits):
-            skipped.append(f"{b.label}（对方特性不符）")
+            only_aoe = b.enemy_side and AOE_NP_TRAIT in b.ck_op
+            skipped.append(f"{b.label}（{'只对全体宝具生效，本宝具是单体' if only_aoe else '对方特性不符'}）")
             continue
         used = False
         for bucket, action, side in NP_BUCKETS:
@@ -533,7 +569,7 @@ def damage_input(
     inp = DamageInput(
         attack=setup.atk,
         class_attack_rate=store.class_attack_rate(store.entities[me.entity_id].class_name) or 1000,
-        class_advantage=store.class_relation(store.entities[me.entity_id].class_name, enemy.class_name) or 1000,
+        class_advantage=class_advantage(store, store.entities[me.entity_id].class_name, enemy),
         attribute_advantage=store.attribute_relation(detail.attribute if detail else "", enemy.attribute) or 1000,
         is_np=True,
         np_rate=rate,
@@ -544,6 +580,14 @@ def damage_input(
         **{k: v for k, v in fields.items() if k in DamageInput.__dataclass_fields__},
     )
     return inp, applied, skipped
+
+
+def class_advantage(store: FactStore, attacker_class: str, enemy: EnemyTarget) -> int:
+    """职阶相性（‰）；关卡场地效果改写了敌方被攻击相性时以改写值为准（如终章「異聞編纂」）。"""
+    for cls, rate in enemy.class_overrides:
+        if cls == attacker_class:
+            return rate
+    return store.class_relation(attacker_class, enemy.class_name) or 1000
 
 
 def _bucket_label(bucket: str) -> str:

@@ -205,3 +205,33 @@ def test_np_ready_threshold_is_99_percent():
     from server.calc.np import NP_READY_PCT
 
     assert NP_READY_PCT == 99 and battle.NP_READY == 9900 and battle.NP_UNIT == 10000
+
+
+# ── 分享队伍重放：按记录的技能版本（2026-11-29 修复：曾一律取最新版本） ──
+
+UPGRADED = {
+    **_svt(5, []),
+    "skills": [
+        {"id": 51, "num": 1, "priority": 1, "name": "旧版", "functions": [_np("self", _lv(1000, 1000))]},
+        {"id": 52, "num": 1, "priority": 2, "name": "新版", "functions": [_np("self", _lv(3000, 3000))]},
+    ],
+}
+
+
+@pytest.fixture
+def variant_store(tmp_path):
+    data = ingest_servants([UPGRADED], cn_names_by_id={5: "多版本"})
+    path = tmp_path / "jp.sqlite"
+    build_store(path, data, _catalog(), SnapshotMeta("JP", "t", "h", 1, "now", {}), None, ContentIngestResult())
+    st = FactStore(path)
+    yield st
+    st.close()
+
+
+def test_replay_uses_recorded_skill_version(variant_store):
+    act = [ReplayAction(0, 0, 0)]
+    assert replay_first_turn(variant_store, [NpMember(0, 5)], act)[0].total == 30  # 未记录版本：取最新
+    recorded = NpMember(0, 5, skill_ids=(51, None, None))
+    assert replay_first_turn(variant_store, [recorded], act)[0].total == 10  # 按记录的旧版本
+    unknown = NpMember(0, 5, skill_ids=(999, None, None))
+    assert replay_first_turn(variant_store, [unknown], act)[0].total == 30  # 记录的版本不在库中：退回最新

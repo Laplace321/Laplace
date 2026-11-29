@@ -184,7 +184,7 @@ li { margin-bottom: 0.3rem; }
 
 <h1>LAPLACE <span class="version-badge">v1.0</span></h1>
 <p class="subtitle">系统架构与业务流转文档 — 面向开发者 &nbsp;|&nbsp; <a href="product-showcase.html" style="color:var(--green);">产品功能展示 →</a></p>
-<p style="color: var(--text-muted); font-size: 0.85rem;">版本：1.0 &nbsp;|&nbsp; 最后更新：2026-11-29 &nbsp;|&nbsp; 机器可读版本：<a href="architecture.json">architecture.json</a> &nbsp;|&nbsp; 历史演进见 <a href="CHANGELOG.md">CHANGELOG.md</a> 与 <a href="REFACTOR_PLAN.md">REFACTOR_PLAN.md</a></p>
+<p style="color: var(--text-muted); font-size: 0.85rem;">版本：1.0 &nbsp;|&nbsp; 最后更新：2026-11-30 &nbsp;|&nbsp; 机器可读版本：<a href="architecture.json">architecture.json</a> &nbsp;|&nbsp; 历史演进见 <a href="CHANGELOG.md">CHANGELOG.md</a> 与 <a href="REFACTOR_PLAN.md">REFACTOR_PLAN.md</a></p>
 
 <div class="toc">
 <div class="toc-title">目录</div>
@@ -207,7 +207,7 @@ li { margin-bottom: 0.3rem; }
   <li><a href="#file-map">16. 目录结构</a></li>
   <li><a href="#extend">17. 如何新增能力</a></li>
   <li><a href="#migration">18. 从旧版迁移（1.0 已移除）</a></li>
-  <li><a href="#roadmap">19. 2.x 路线图</a></li>
+  <li><a href="#roadmap">19. 1.x 路线图</a></li>
   <li><a href="#adr">20. ADR 索引</a></li>
 </ul>
 </div>
@@ -468,12 +468,15 @@ li { margin-bottom: 0.3rem; }
 <tr><td>冠位强化盘</td><td>冠位从者<strong>默认点满</strong>（含星图全部点亮、职阶总羁绊满额的追加数值），并加冠位 ATK 与冠位特性；开场充能计入；「御主技能效果提升」作用于魔术礼装数值；「…Function」类（连锁追加、毅力）不计入</td></tr>
 <tr><td>冠位从者认定</td><td>玩家指明（IR <code>冠位从者</code>），或关卡要求冠位从者出击（冠位戴冠战，限制 <code>myGrandSvt</code>）时自动认定编队中第一个符合职阶者</td></tr>
 <tr><td>关卡场地效果</td><td>冠位戴冠战「试炼」等来自关卡阶段的场地 AI：开场无条件生效的我方 Buff 计入；有触发条件的只列出、不计入</td></tr>
+<tr><td>改写职阶相性</td><td>第二部终章决断战「異聞編纂」：敌方被攻击时对指定职阶的相性改为 2 倍（如 Lb2 柱被复仇者 2 倍），伤害计算按改写值</td></tr>
+<tr><td>活动进度（终章柱子战）</td><td>「终章柱子战」默认指第二部终章决断战。已击破 n 柱时敌方开场被施加「空想別離」：特殊耐性下降 10%×n，3 柱起对全体宝具防御力下降 20%、4 柱起再 30%（数值取自技能，进度技能编号与说法在 <code>server/config/progress_effects.json</code>）；IR <code>计算.已击破柱数</code>，不填时对比 0 / 4 / 7 柱，没说哪根柱子时逐根计算；敌方机关（开场吸 NP、防御类 BUFF）只说明不计入。带 <code>raid</code> 的场地 AI（第一部魔神柱战）记为有条件</td></tr>
+<tr><td>按羁绊分档的活动加成</td><td>如终章「流星之绊」E–EX（羁绊 5–10）：同一槽位只取最高档，默认按羁绊 10 级并写明</td></tr>
 <tr><td>开宝具阈值</td><td><strong>NP ≥ 99% 即视为可开宝具</strong>（<code>battle.py</code> 的 <code>NP_READY = 9900</code>）</td></tr>
 </table>
 
 <!-- 8 -->
 <h2 id="teams">8. 配队推荐：Chaldea 共享队伍（ADR-042）</h2>
-<p>1.0 的「通关推荐」<strong>只使用 Chaldea 共享队伍</strong>：<code>server/config/shared_team_scope.json</code> 的 <code>"推荐来源": ["共享队伍"]</code>。<code>farm_recommend_view</code> 按该列表依次尝试「共享队伍 → 预算 → 现场模拟」；后两者代码保留，留到 2.x。</p>
+<p>1.0 的「通关推荐」<strong>只使用 Chaldea 共享队伍</strong>：<code>server/config/shared_team_scope.json</code> 的 <code>"推荐来源": ["共享队伍"]</code>。<code>farm_recommend_view</code> 按该列表依次尝试「共享队伍 → 预算 → 现场模拟」；后两者代码保留，留到 1.x。</p>
 <div class="grid-2">
   <div class="card">
     <div class="card-title">收集（本机，L1）</div>
@@ -534,7 +537,7 @@ li { margin-bottom: 0.3rem; }
 <tr><td>关卡与敌人</td><td><code>quest</code>、<code>quest_phase</code>、<code>quest_restriction</code>、<code>enemy</code>、<code>quest_drop</code></td><td><code>quests.py</code></td></tr>
 <tr><td>内容域</td><td><code>war</code>、<code>event</code>、<code>event_ref</code>、<code>event_alias</code>、<code>event_bonus</code>、<code>event_shop</code>、<code>gacha</code>、<code>gacha_featured</code>、<code>item</code>、<code>material_need</code>、<code>mystic_code</code></td><td><code>content.py</code>、<code>event_names.py</code></td></tr>
 <tr><td>计算常量</td><td><code>game_constant</code>、<code>user_level</code>、<code>class_attack_rate</code>、<code>class_relation</code>、<code>attribute_relation</code></td><td><code>constants.py</code></td></tr>
-<tr><td>战斗外增益</td><td><code>board_buff</code>、<code>grand_graph</code>、<code>field_buff</code></td><td><code>battle_field.py</code></td></tr>
+<tr><td>战斗外增益</td><td><code>board_buff</code>、<code>grand_graph</code>、<code>field_buff</code>、<code>progress_buff</code>、<code>progress_quest</code></td><td><code>battle_field.py</code></td></tr>
 </table>
 
 <h3>同步与构建（L1）</h3>
@@ -602,11 +605,12 @@ python server/sync_chaldea.py                                   # 从 Chaldea �
 <tr><td><code>trait_aliases.json</code></td><td>特性的玩家说法（如「兽科」「夏日从者」）→ 特性</td><td><code>naming.py</code></td></tr>
 <tr><td><code>translations.json</code></td><td>职阶、宝具卡色、宝具范围、触发类型的中文名</td><td><code>naming.py</code></td></tr>
 <tr><td><code>quest_terms.json</code></td><td>关卡类别玩家用语（周回本、自由本、90++、高难…）→ 关卡判定规则（依据 Mooncell 词条）</td><td><code>quest_terms.py</code></td></tr>
-<tr><td><code>quest_sync.json</code></td><td>敌人明细同步范围（战争名、关卡类型、类别、区服）</td><td><code>quests.py</code>、<code>builder.py</code></td></tr>
+<tr><td><code>quest_sync.json</code></td><td>敌人明细同步范围（战争名、关卡类型、类别、区服；含终章决断战）</td><td><code>quests.py</code>、<code>builder.py</code></td></tr>
+<tr><td><code>progress_effects.json</code></td><td>活动进度效果：终章决断战进度技能编号、柱子说法、规则说明与来源</td><td><code>builder.py</code>、<code>progress.py</code></td></tr>
 <tr><td><code>bond_rules.json</code></td><td>羁绊规则（前排 +20%、前排助战 +4%、羁绊 15 +25%、唯一组等）</td><td><code>server/calc/bond.py</code></td></tr>
 <tr><td><code>shared_team_scope.json</code></td><td>共享队伍收集范围、Chaldea 接口地址与客户端版本、<strong>推荐来源</strong>（1.0 只有「共享队伍」）</td><td><code>chaldea_teams.py</code>、<code>farm_view.py</code></td></tr>
-<tr><td><code>farm_supports.json</code></td><td>配队辅助模板、魔术礼装、排序规则、主力礼装选取（2.x 现场 / 预算推荐用）</td><td><code>farm_recommend.py</code>、<code>farm_plans.py</code></td></tr>
-<tr><td><code>farm_whitelist.json</code></td><td>配队预算白名单（2.x）</td><td><code>farm_plans.py</code></td></tr>
+<tr><td><code>farm_supports.json</code></td><td>配队辅助模板、魔术礼装、排序规则、主力礼装选取（1.x 现场 / 预算推荐用）</td><td><code>farm_recommend.py</code>、<code>farm_plans.py</code></td></tr>
+<tr><td><code>farm_whitelist.json</code></td><td>配队预算白名单（1.x）</td><td><code>farm_plans.py</code></td></tr>
 <tr><td><code>uvicorn_log_config.json</code></td><td>Uvicorn 日志配置（容器启动参数引用）</td><td><code>docker-entrypoint.sh</code></td></tr>
 <tr><td><code>coronation/</code>（<code>guide.json</code>、<code>boss/saber.json</code>、<code>team/saber.json</code>）</td><td>冠位戴冠战结构化资料；1.0 代码未读取（攻略检索使用 <code>server/data/guides/</code>）</td><td>—</td></tr>
 </table>
@@ -648,7 +652,7 @@ python server/sync_chaldea.py                                   # 从 Chaldea �
   <li><strong>启动</strong>：<code>docker-entrypoint.sh</code> 加载挂载的 <code>.env</code>、检查数据文件、启动 uvicorn（<code>UVICORN_WORKERS</code>，默认 1）。不构建数据。</li>
   <li><strong>线上</strong>：nginx 反代 <code>/api/</code>、<code>/admin</code> 到 <code>127.0.0.1:8000</code>，静态页直出 <code>demo/</code>；容器端口映射必须 <code>-p 8000:8000</code>，标准 <code>docker run</code> 与健康检查重试见 AGENTS.md §11 与 <a href="DEPLOYMENT.md">DEPLOYMENT.md</a>。</li>
   <li><strong>本机类线上</strong>：<code>deploy/local/</code>（<code>docker-compose.yml</code> + <code>nginx.conf</code> + <code>up.sh</code>），页面 <code>127.0.0.1:8088</code>，后端 <code>127.0.0.1:8001</code>；会话检查点放在 Docker 卷。</li>
-  <li><strong>数据同步</strong>：<code>deploy/gamedata-sync/</code>（<code>run.sh</code>、cron、logrotate）。配队预算发布说明 <code>deploy/farm-plans/README.md</code>（2.x）。</li>
+  <li><strong>数据同步</strong>：<code>deploy/gamedata-sync/</code>（<code>run.sh</code>、cron、logrotate）。配队预算发布说明 <code>deploy/farm-plans/README.md</code>（1.x）。</li>
   <li>任何线上部署、同步任务安装都需要 Laplace 明确授权。</li>
 </ul>
 
@@ -726,7 +730,7 @@ python server/sync_chaldea.py                                   # 从 Chaldea �
 </div>
 
 <!-- 19 -->
-<h2 id="roadmap">19. 2.x 路线图</h2>
+<h2 id="roadmap">19. 1.x 路线图</h2>
 <table>
 <tr><th>方向</th><th>现状</th><th>参考</th></tr>
 <tr><td>配队推荐扩展：本机预算发布、现场模拟兜底</td><td>代码已在（<code>server/calc/farm_plans.py</code>、<code>farm_recommend.py</code>）；在 <code>shared_team_scope.json</code>「推荐来源」加入「预算」「现场模拟」即启用</td><td><a href="adr/ADR-040-team-recommendation.md">ADR-040</a>、<a href="adr/ADR-042-shared-teams-first.md">ADR-042</a></td></tr>
@@ -778,15 +782,15 @@ python server/sync_chaldea.py                                   # 从 Chaldea �
 <tr><td><a href="adr/ADR-035-v06-layered-architecture.md">ADR-035</a></td><td>正式分层架构与分层修复纪律</td><td>有效</td></tr>
 <tr><td><a href="adr/ADR-037-query-ir.md">ADR-037</a></td><td>受约束的查询中间语言（Query IR）+ 确定性编译</td><td>有效</td></tr>
 <tr><td><a href="adr/ADR-038-bond-calculator.md">ADR-038</a></td><td>羁绊计算与最大羁绊配队</td><td>有效</td></tr>
-<tr><td><a href="adr/ADR-039-farming-3t-simulation.md">ADR-039</a></td><td>周回本 3T 模拟与配队推荐</td><td>有效（推荐部分 2.x 启用）</td></tr>
-<tr><td><a href="adr/ADR-040-team-recommendation.md">ADR-040</a></td><td>配队推荐——指定角色、配队思路知识、难关搜索与离线预算</td><td>部分有效（预算 2.x）</td></tr>
-<tr><td><a href="adr/ADR-041-knowledge-retrieval.md">ADR-041</a></td><td>知识检索——黑话 llm-wiki + BM25，剧情 RAG</td><td>已决策未实施（2.x）</td></tr>
+<tr><td><a href="adr/ADR-039-farming-3t-simulation.md">ADR-039</a></td><td>周回本 3T 模拟与配队推荐</td><td>有效（推荐部分 1.x 启用）</td></tr>
+<tr><td><a href="adr/ADR-040-team-recommendation.md">ADR-040</a></td><td>配队推荐——指定角色、配队思路知识、难关搜索与离线预算</td><td>部分有效（预算 1.x）</td></tr>
+<tr><td><a href="adr/ADR-041-knowledge-retrieval.md">ADR-041</a></td><td>知识检索——黑话 llm-wiki + BM25，剧情 RAG</td><td>已决策未实施（1.x）</td></tr>
 <tr><td><a href="adr/ADR-042-shared-teams-first.md">ADR-042</a></td><td>配队推荐以 Chaldea 共享队伍为主，模拟器为兜底</td><td>有效（1.0 只用共享队伍）</td></tr>
 </table>
 
 <h3>相关文档</h3>
 <ul>
-  <li><a href="REFACTOR_PLAN.md">REFACTOR_PLAN.md</a> — 重构计划、1.0 范围与 2.x 规划</li>
+  <li><a href="REFACTOR_PLAN.md">REFACTOR_PLAN.md</a> — 重构计划、1.0 范围与 1.x 规划</li>
   <li><a href="CHANGELOG.md">CHANGELOG.md</a> — 里程碑历史</li>
   <li><a href="DEPLOYMENT.md">DEPLOYMENT.md</a> — 部署说明</li>
   <li><a href="sop/chaldea-shared-teams.md">sop/chaldea-shared-teams.md</a> — 共享队伍收集 SOP</li>

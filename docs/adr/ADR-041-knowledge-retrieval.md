@@ -1,9 +1,9 @@
 # ADR-041: 知识检索——黑话用 llm-wiki + BM25，剧情与人物用 RAG + 摘要导航
 
-**状态**: 已决策（未实施）
+**状态**: 已决策（未实施；黑话与剧情部分由 [ADR-044](ADR-044-knowledge-base.md) 修订）
 **日期**: 2026-11-29
 **决策者**: Laplace
-**关联**: [讨论稿](../architecture-discussions/ADR-041-knowledge-retrieval.md)、ADR-022、ADR-035
+**关联**: [讨论稿](../architecture-discussions/ADR-041-knowledge-retrieval.md)、ADR-022、ADR-035；细化讨论中：[ADR-044 讨论稿](../architecture-discussions/ADR-044-mooncell-knowledge-base.md)（2026-11-29 调研：剧情来源应为官方剧本，Mooncell 无剧情梗概）
 
 ## 决策
 
