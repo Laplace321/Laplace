@@ -36,7 +36,7 @@ from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
 # 解析/建模逻辑变化时递增：同步发现现有库版本不同会强制重建（代码与数据一致）
-PARSER_VERSION = "2026.11.29-r6h"
+PARSER_VERSION = "2026.11.29-r6i"
 
 _SCHEMA = """
 CREATE TABLE snapshot (
@@ -125,6 +125,18 @@ CREATE TABLE item (
     id INTEGER PRIMARY KEY, name TEXT, type TEXT, uses TEXT, background TEXT, event_id INTEGER, detail TEXT,
     name_cn TEXT
 );
+CREATE TABLE board_buff (
+    board_id INTEGER, grand INTEGER, classes TEXT, skill_id INTEGER, name TEXT, buff_type TEXT, target TEXT,
+    value INTEGER, ck_self TEXT, ck_op TEXT, functvals TEXT
+);
+CREATE TABLE grand_graph (
+    base_class TEXT, grand_class TEXT PRIMARY KEY, adjust_atk INTEGER, adjust_hp INTEGER, traits TEXT
+);
+CREATE TABLE field_buff (
+    quest_id INTEGER, phase INTEGER, ai_id INTEGER, name TEXT, buff_type TEXT, target TEXT, team TEXT,
+    value INTEGER, functvals TEXT, ck_self TEXT, ck_op TEXT, conditional INTEGER
+);
+CREATE INDEX idx_field_buff_quest ON field_buff (quest_id, phase);
 CREATE TABLE mystic_code (
     id INTEGER PRIMARY KEY, name TEXT, name_cn TEXT, max_lv INTEGER, skills TEXT
 );
@@ -278,6 +290,27 @@ def _insert_content(conn: sqlite3.Connection, content: ContentIngestResult, drop
             for m in content.mystic_codes
         ],
     )
+    j = json.dumps
+    conn.executemany(
+        "INSERT INTO board_buff VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        [
+            (b.board_id, int(b.grand), j(b.classes), b.skill_id, b.name, b.buff_type, b.target, b.value,
+             j(b.ck_self), j(b.ck_op), j(b.functvals))
+            for b in content.board_buffs
+        ],
+    )  # fmt: skip
+    conn.executemany(
+        "INSERT OR REPLACE INTO grand_graph VALUES (?,?,?,?,?)",
+        [(g.base_class, g.grand_class, g.adjust_atk, g.adjust_hp, j(g.traits)) for g in content.grand_graphs],
+    )
+    conn.executemany(
+        "INSERT INTO field_buff VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        [
+            (f.quest_id, f.phase, f.ai_id, f.name, f.buff_type, f.target, f.team, f.value, j(f.functvals),
+             j(f.ck_self), j(f.ck_op), int(f.conditional))
+            for f in content.field_buffs
+        ],
+    )  # fmt: skip
     consts = content.constants
     if consts is not None:
         conn.executemany("INSERT INTO game_constant VALUES (?,?)", sorted(consts.values.items()))
@@ -642,6 +675,63 @@ class FactStore:
 
     def attribute_relation(self, atk: str, dfn: str) -> int | None:
         return self._scalar("SELECT rate FROM attribute_relation WHERE atk=? AND def=?", (atk, dfn))
+
+    def board_buffs(self, class_name: str, *, grand: bool) -> list:
+        """某职阶的职阶星图（grand=False）或冠位强化盘（grand=True）点满后的 Buff；旧库无此表时为空。"""
+        from server.gamedata.battle_field import BoardBuff
+
+        try:
+            rows = self._conn.execute("SELECT * FROM board_buff WHERE grand=?", (int(grand),)).fetchall()
+        except sqlite3.OperationalError:
+            return []
+        out = []
+        for r in rows:
+            classes = tuple(json.loads(r["classes"]))
+            if class_name not in classes:
+                continue
+            out.append(
+                BoardBuff(
+                    r["board_id"], bool(r["grand"]), classes, r["skill_id"], r["name"], r["buff_type"], r["target"],
+                    r["value"], tuple(json.loads(r["ck_self"])), tuple(json.loads(r["ck_op"])),
+                    tuple(json.loads(r["functvals"])),
+                )
+            )  # fmt: skip
+        return out
+
+    def grand_graph(self, class_name: str):
+        """冠位职阶加成（按基础职阶或冠位职阶查）；不存在时返回 None。"""
+        from server.gamedata.battle_field import GrandGraph
+
+        try:
+            r = self._conn.execute(
+                "SELECT * FROM grand_graph WHERE base_class=? OR grand_class=?", (class_name, class_name)
+            ).fetchone()
+        except sqlite3.OperationalError:
+            return None
+        if r is None:
+            return None
+        return GrandGraph(
+            r["base_class"], r["grand_class"], r["adjust_atk"], r["adjust_hp"], tuple(json.loads(r["traits"]))
+        )
+
+    def field_buffs(self, quest_id: int, phase: int) -> list:
+        """关卡阶段的场地效果（开场施放）；旧库无此表时为空。"""
+        from server.gamedata.battle_field import FieldBuff
+
+        try:
+            rows = self._conn.execute(
+                "SELECT * FROM field_buff WHERE quest_id=? AND phase=?", (quest_id, phase)
+            ).fetchall()
+        except sqlite3.OperationalError:
+            return []
+        return [
+            FieldBuff(
+                r["quest_id"], r["phase"], r["ai_id"], r["name"], r["buff_type"], r["target"], r["team"], r["value"],
+                tuple(json.loads(r["functvals"])), tuple(json.loads(r["ck_self"])), tuple(json.loads(r["ck_op"])),
+                bool(r["conditional"]),
+            )
+            for r in rows
+        ]  # fmt: skip
 
     def mystic_codes(self) -> list:
         """全部魔术礼装（名称解析用）。"""

@@ -38,6 +38,9 @@ CONTENT_FILES = (
     "NiceClassAttackRate.json",
     "NiceClassRelation.json",
     "NiceAttributeRelation.json",
+    # 战斗外增益（R6.8）：职阶星图 / 冠位强化盘、冠位从者加成
+    "nice_class_board.json",
+    "nice_grand_graph.json",
 )
 # 国服官方中文名（小文件），供日服快照补 name_cn；保存为 cn_<原文件名>
 CN_NAME_FILES = ("basic_servant.json", "basic_equip.json")
@@ -312,6 +315,67 @@ def fetch_quest_phases(
             else:
                 failed.append(pair)
     return fetched, failed
+
+
+def field_ai_cache_dir(region: str, root: Path = RAW_DIR) -> Path:
+    """关卡场地 AI 缓存目录（R6.8，戴冠战试炼等开场效果）。"""
+    return root / f"{region}_field_ai"
+
+
+def fetch_field_ais(
+    ids: Iterable[int],
+    region: str,
+    root: Path = RAW_DIR,
+    *,
+    force: bool = False,
+    session: requests.Session | None = None,
+    workers: int = 4,
+) -> tuple[int, list[int]]:
+    """拉取场地 AI 到缓存（压缩后只留施放技能），默认只补拉缺失的。返回 (本次拉取数, 失败列表)。"""
+    from server.gamedata.battle_field import compact_field_ai
+
+    cache = field_ai_cache_dir(region, root)
+    cache.mkdir(parents=True, exist_ok=True)
+    todo = [i for i in sorted(set(ids)) if force or not (cache / f"{i}.json").exists()]
+    http = session or requests.Session()
+    http.headers.setdefault("User-Agent", USER_AGENT)
+
+    def one(ai_id: int) -> tuple[int, bool]:
+        try:
+            resp = http.get(f"https://api.atlasacademy.io/nice/{region}/ai/field/{ai_id}", timeout=30)
+        except requests.RequestException:
+            return ai_id, False
+        if resp.status_code != 200:
+            return ai_id, False
+        try:
+            body = json.dumps(compact_field_ai(ai_id, json.loads(resp.text)), ensure_ascii=False)
+        except ValueError:
+            return ai_id, False
+        target = cache / f"{ai_id}.json"
+        tmp = target.with_suffix(".tmp")
+        tmp.write_text(body, encoding="utf-8")
+        tmp.replace(target)
+        return ai_id, True
+
+    failed: list[int] = []
+    fetched = 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for ai_id, ok in pool.map(one, todo):
+            if ok:
+                fetched += 1
+            else:
+                failed.append(ai_id)
+    return fetched, failed
+
+
+def load_field_ais(ids: Iterable[int], region: str, root: Path = RAW_DIR) -> dict[int, dict]:
+    cache = field_ai_cache_dir(region, root)
+    out = {}
+    for i in set(ids):
+        path = cache / f"{i}.json"
+        if path.exists():
+            out[i] = json.loads(path.read_text(encoding="utf-8"))
+    return out
 
 
 class LazyPhases(Mapping):

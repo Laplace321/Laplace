@@ -204,7 +204,7 @@ li { margin-bottom: 0.3rem; }
 
 <h1>LAPLACE <span class="version-badge">v0.6.0-dev</span></h1>
 <p class="subtitle">系统架构与业务流转文档 — 面向开发者 &nbsp;|&nbsp; <a href="product-showcase.html" style="color:var(--green);">产品功能展示 →</a></p>
-<p style="color: var(--text-muted); font-size: 0.85rem;">最后更新：2026-11-28 &nbsp;|&nbsp; 本文档随每次架构/流程迭代同步更新</p>
+<p style="color: var(--text-muted); font-size: 0.85rem;">最后更新：2026-11-29 &nbsp;|&nbsp; 本文档随每次架构/流程迭代同步更新</p>
 
 <!-- 目录 -->
 <div class="toc">
@@ -722,6 +722,7 @@ query.find_quests(名称, 类型, 战争) · query.get_quest_phase(关卡, 阶�
   <li><strong>效果目录</strong>：未知 validate 规则加载即报错；单位由 FuncType / BuffAction 百分比基数推导，不再在查询入口分别换算。</li>
   <li><strong>作用对象</strong>：逐个声明 FuncTargetType 语义（如 <code>ptOther</code> 不含自身），未知枚举进入构建诊断。</li>
   <li><strong>证据</strong>：每条命中附技能版本、函数位置、原始值、换算值、作用对象、触发时机。</li>
+  <li><strong>战斗外增益（R6.8）</strong>：L2 <code>server/gamedata/battle_field.py</code> 解析职阶星图 / 冠位强化盘（Atlas <code>nice_class_board.json</code>，只存点满数值）、冠位从者加成（<code>nice_grand_graph.json</code>）与关卡场地效果（<code>stages[].fieldAis</code> → 场地 AI）；L5 <code>server/calc/boards.py</code> 定口径：职阶星图默认不满树（玩家说满树才计入并注明）、冠位从者冠位强化盘默认点满并加冠位 ATK、要求冠位从者出击的关卡自动认定冠位从者、场地效果只计入开场无条件生效的我方 Buff（如「狂战士的试炼」狂阶特殊威力 +50%）；御主技能效果提升作用于魔术礼装数值。</li>
   <li><strong>伤害公式（R6.3a）</strong>：<code>server/calc/damage.py</code> 按 A/B/C/D 乘区与职阶 / 属性克制计算，单精度逐项相乘；Chaldea 测试 47 条样本逐条一致，核对报告见 <code>docs/audits/2026-11-29-damage-verification.md</code>。</li>
   <li><strong>编队 Buff 归集（R6.3b-1）</strong>：<code>server/calc/attack.py</code> 从职阶技能 / 附加技能 / 礼装 / 编队技能 / 魔术礼装 / 宝具伤害前效果收集 Buff，按游戏 Buff 规则表归入乘区并按上限截断；Chaldea 整场模拟 6 / 6 一致。</li>
   <li><strong>逐波击破（R6.3b-2）</strong>：<code>server/calc/damage_view.py</code> 对关卡每一波每个敌人给出伤害区间与「稳定击破 / 看随机数 / 打不穿」，国服关卡借用日服敌人明细；Query IR 计算类型「伤害」。</li>

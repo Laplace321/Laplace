@@ -186,6 +186,14 @@ class Calc(_M):
     fou: int | None = Field(None, alias="芙芙", ge=0, le=2000, description="伤害：主力 ATK 芙芙；不填按 1000")
     level: int | None = Field(None, alias="等级", ge=1, le=120, description="伤害：主力等级；不填按自然满级")
     enemy_class: str | None = Field(None, alias="敌人职阶", description="伤害：不给关卡时可指定敌人职阶")
+    class_board: bool = Field(
+        False, alias="职阶星图满树", description="伤害 / 周回：玩家说「满树」「星图点满」时为 true；默认不满树"
+    )
+    grand: str | None = Field(
+        None,
+        alias="冠位从者",
+        description="伤害 / 周回：玩家指明作为冠位从者的从者（冠位强化盘点满并加冠位 ATK）；冠位戴冠战关卡会自动判断",
+    )
 
     @model_validator(mode="after")
     def _check(self) -> Calc:

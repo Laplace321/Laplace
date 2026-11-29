@@ -79,6 +79,8 @@ class Fighter:
     ce_id: int | None = None
     ce_limit_break: bool = True
     ce_level: int | None = None  # None：礼装满级
+    class_board: bool = False  # 职阶星图满树（默认不满树，R6.8）
+    grand: bool = False  # 冠位从者：冠位强化盘点满 + 冠位 ATK 加成
 
 
 @dataclass(frozen=True)
@@ -163,6 +165,13 @@ def attacker_atk(store: FactStore, f: Fighter) -> tuple[int, str]:
             ce_atk = cd.atk_growth[lv - 1] if cd.atk_growth and 0 < lv <= len(cd.atk_growth) else cd.atk_max
             total += ce_atk
             parts.append(f"礼装 {lv} 级 +{ce_atk}")
+    if f.grand:
+        from server.calc.boards import grand_info
+
+        g = grand_info(store, f.entity_id)
+        if g is not None and g.adjust_atk:
+            total += g.adjust_atk
+            parts.append(f"冠位 +{g.adjust_atk}")
     return total, "，".join(parts)
 
 
@@ -243,10 +252,28 @@ def _match(required: tuple[int, ...], traits: frozenset[int]) -> bool:
     return any((t > 0 and t in traits) or (t < 0 and -t not in traits) for t in required)
 
 
+def fighter_traits(store: FactStore, f: Fighter) -> frozenset[int]:
+    """从者常驻特性；冠位从者另加冠位特性。"""
+    detail = store.detail(f.entity_id)
+    traits = frozenset(detail.traits if detail else ())
+    if f.grand:
+        from server.calc.boards import grand_info
+
+        g = grand_info(store, f.entity_id)
+        if g is not None:
+            traits |= frozenset(g.traits)
+    return traits
+
+
 def static_setup(
-    store: FactStore, me: Fighter, field_pos: list[int], notes: set[str], quest_traits: frozenset[int] | None = None
+    store: FactStore,
+    me: Fighter,
+    field_pos: list[int],
+    notes: set[str],
+    quest_traits: frozenset[int] | None = None,
+    field_buffs: tuple = (),
 ) -> AttackSetup:
-    """主力的宝具、ATK 与常驻 Buff（职阶技能、附加技能、礼装）；不含技能与宝具附带效果。"""
+    """主力的宝具、ATK 与常驻 Buff（职阶技能、附加技能、礼装、职阶星图 / 冠位强化盘、关卡场地效果）。"""
     attacker = me.position
     np_v = variant(store, me.entity_id, "np", None, me.np_rank)
     if np_v is None:
@@ -255,8 +282,7 @@ def static_setup(
     dmg = next((f for f in np_facts if f.func_type in DAMAGE_FUNCS or f.func_type in UNSUPPORTED_DAMAGE), None)
     if dmg is None:
         raise ValueError("这个宝具不造成伤害")
-    detail = store.detail(me.entity_id)
-    traits = frozenset(detail.traits if detail else ())
+    traits = fighter_traits(store, me)
     atk, atk_note = attacker_atk(store, me)
     setup = AttackSetup(me, atk, atk_note, np_v, dmg, np_v.td_card, sum(np_v.td_distribution) or 100)
     if dmg.func_type in UNSUPPORTED_DAMAGE:
@@ -314,6 +340,12 @@ def static_setup(
         for b in event_bonus_buffs(store, me.entity_id, quest_traits):
             setup.buffs.append(b)
             notes.add("含活动特攻")
+    # 4. 职阶星图 / 冠位强化盘、关卡场地效果（R6.8）
+    from server.calc.boards import board_buff_entries, field_buff_entries
+
+    for entries, extra in (board_buff_entries(store, me, traits), field_buff_entries(field_buffs, traits)):
+        setup.buffs += entries
+        notes.update(extra)
     return setup
 
 
@@ -348,6 +380,7 @@ def prepare_attack(
     mystic_code_level: int = 10,
     mystic_skills_used: tuple[int, ...] = (),
     quest_traits: frozenset[int] | None = None,
+    field_buffs: tuple = (),
 ) -> AttackSetup:
     """skills_used 为 None 时：前排全部技能都放，可选单体给主力。"""
     by_pos = {m.position: m for m in team}
@@ -356,11 +389,10 @@ def prepare_attack(
         raise ValueError("主力需要在前排")
     notes: set[str] = set()
     field_pos = [p for p in FRONT if p in by_pos]
-    setup = static_setup(store, me, field_pos, notes, quest_traits)
+    setup = static_setup(store, me, field_pos, notes, quest_traits, field_buffs)
     np_v, dmg = setup.np_variant, setup.damage_fact
     np_facts = _facts(store, me.entity_id, "np", np_v.id, quest_traits)
-    detail = store.detail(me.entity_id)
-    traits = frozenset(detail.traits if detail else ())
+    traits = fighter_traits(store, me)
     np_kw = {"np_level": me.np_level, "overcharge": overcharge}
 
     # 2. 技能
@@ -389,6 +421,7 @@ def prepare_attack(
 
     # 3. 魔术礼装
     mc = store.mystic_code(mystic_code_id) if mystic_code_id else None
+    mc_boost = master_skill_boost(setup.buffs)
     for idx in mystic_skills_used:
         if mc is None or not 0 <= idx < len(mc.skills):
             continue
@@ -398,6 +431,8 @@ def prepare_attack(
                 continue
             spec = target_spec(target_raw)
             value = values[min(max(mystic_code_level, 1), len(values)) - 1]
+            if spec.side == "ally":
+                value = value * (1000 + mc_boost) // 1000
             label = f"御主技能{idx + 1}「{sk.name_cn or sk.name}」"
             if spec.side == "enemy":
                 setup.buffs.append(BuffEntry(label, buff_type, value, True, ck_self, ck_op, spec.scope != "single"))
@@ -423,6 +458,11 @@ def prepare_attack(
     return setup
 
 
+def master_skill_boost(buffs) -> int:
+    """自身「御主技能效果提升」（冠位强化盘）合计，‰。"""
+    return sum(b.value for b in buffs if b.buff_type == "masterSkillValueUp" and not b.enemy_side)
+
+
 # ── 计算 ────────────────────────────────────────────────────
 
 
@@ -438,7 +478,7 @@ def damage_input(
     """归集到乘区，返回 (伤害输入, 生效的 Buff 说明, 未生效说明)。"""
     me = setup.attacker
     detail = store.detail(me.entity_id)
-    my_traits = frozenset(detail.traits if detail else ()) | {CARD_TRAITS.get(setup.np_card, 0), NP_CARD_TRAIT}
+    my_traits = fighter_traits(store, me) | {CARD_TRAITS.get(setup.np_card, 0), NP_CARD_TRAIT}
     actions = buff_actions()
     sums: dict[str, int] = {}
     applied, skipped = [], []

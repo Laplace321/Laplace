@@ -734,6 +734,8 @@ def _damage_calc(q: Query, ctx: QueryContext, region: str, store, naming, region
         level=c.level,
         skill_level=c.skill_level,
         enemy_store=ctx.stores.get("JP") if region != "JP" else None,
+        class_board=c.class_board,
+        grand=c.grand,
     )
     view["数据说明"] = region_note
     return Outcome("结果", view)
@@ -760,6 +762,8 @@ def _farm_calc(q: Query, ctx: QueryContext, region: str, store, naming, region_n
         phase=q.phase,
         fou=c.fou,
         enemy_store=ctx.stores.get("JP") if region != "JP" else None,
+        class_board=c.class_board,
+        grand=c.grand,
     )
     if event_note:
         view["活动"] = event_note

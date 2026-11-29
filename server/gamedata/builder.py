@@ -196,6 +196,21 @@ def _drop_details(region: str, pairs: list[tuple[int, int]]) -> tuple[dict, str]
     return (jp, "JP") if any(d.get("drops") for d in jp.values()) else (details, region)
 
 
+def _battle_field(region: str, fetch: bool, force: bool, pairs, content) -> None:
+    """R6.8 战斗外增益：职阶星图 / 冠位强化盘、冠位从者加成、关卡场地效果（按需拉取场地 AI）。"""
+    from server.gamedata.battle_field import field_ai_ids, parse_class_boards, parse_field_buffs, parse_grand_graphs
+    from server.gamedata.snapshot import fetch_field_ais, load_field_ais
+
+    content.board_buffs = parse_class_boards(load_content_file(region, "nice_class_board.json"))
+    content.grand_graphs = parse_grand_graphs(load_content_file(region, "nice_grand_graph.json"))
+    phase_ais = field_ai_ids(load_quest_phases(pairs or [], region, RAW_DIR))
+    ids = {i for v in phase_ais.values() for i in v}
+    if fetch and ids:
+        fetched, failed = fetch_field_ais(ids, region, RAW_DIR, force=force)
+        print(f"场地效果：{len(ids)} 个，本次拉取 {fetched}，失败 {len(failed)}")
+    content.field_buffs = parse_field_buffs(phase_ais, load_field_ais(ids, region, RAW_DIR))
+
+
 def build_region(region: str, fetch: bool, force: bool, refresh_triggers: bool = False) -> dict | None:
     """检测变化、拉取并构建一个区服的事实库。返回构建统计；数据无变化而跳过构建时返回 None。"""
     trigger_types = _trigger_types()
@@ -267,6 +282,7 @@ def build_region(region: str, fetch: bool, force: bool, refresh_triggers: bool =
     del pages
     gc.collect()
     content.constants = ingest_constants({name: load_content_file(region, name) for name in CONSTANT_FILES})
+    _battle_field(region, fetch, force, pairs, content)
     drop_details, drop_region = _drop_details(region, pairs)
     ingest_content(phase_details=drop_details, result=content)
     del drop_details

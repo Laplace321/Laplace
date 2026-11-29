@@ -146,6 +146,10 @@ class ContentIngestResult:
     # 活动名称与别名（含国服库中的日服活动，ADR-040）：EventRef 与 (活动 ID, 别名, 归一化别名, 来源)
     event_refs: list = field(default_factory=list)
     event_aliases: list = field(default_factory=list)
+    # 战斗外增益（R6.8）：battle_field.BoardBuff / GrandGraph / FieldBuff
+    board_buffs: list = field(default_factory=list)
+    grand_graphs: list = field(default_factory=list)
+    field_buffs: list = field(default_factory=list)
 
 
 def _signed_traits(items) -> tuple[int, ...]:

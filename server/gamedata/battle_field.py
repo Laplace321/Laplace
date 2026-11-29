@@ -1,0 +1,212 @@
+"""战斗外增益来源（R6.8）：职阶星图、冠位强化盘、冠位从者加成、关卡场地效果（如戴冠战试炼）。
+
+数据来源（L1）：
+- 职阶星图 / 冠位强化盘：Atlas ``nice_class_board.json``（id < 10000 为职阶星图，>= 10000 为冠位强化盘）。
+  每个格子解锁一个技能；同一技能被多个格子提升时等级累加（``upSkillLv``），这里只保存「点满」时的数值。
+- 冠位从者加成：Atlas ``nice_grand_graph.json``（冠位职阶的 ATK / HP 加成与附加特性）。
+- 场地效果：关卡阶段 ``stages[].fieldAis`` → ``/nice/{区服}/ai/field/{id}``，开场对场上施放的技能
+  （戴冠战「狂戦士の試練」= 对狂阶全体特殊威力提升）。
+
+本模块只做解析（L2 事实），是否生效与口径（默认不满树、冠位强化盘点满）由 L5 计算层决定。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+
+GRAND_BOARD_MIN_ID = 10000
+# 场地 AI 中视为「开场即生效」的条件：无条件、任意时刻 / 开场
+_UNCONDITIONAL_ACT = {"anytime", "turnStart", "turnStartBeforeSpeech", "turnStartAfterSpeech", "turnPlayerStart"}
+
+
+@dataclass(frozen=True)
+class BoardBuff:
+    """职阶星图 / 冠位强化盘点满后，某个技能给从者自身的 Buff。"""
+
+    board_id: int
+    grand: bool
+    classes: tuple[str, ...]
+    skill_id: int
+    name: str
+    buff_type: str
+    target: str
+    value: int
+    ck_self: tuple[int, ...]
+    ck_op: tuple[int, ...]
+    functvals: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class GrandGraph:
+    base_class: str
+    grand_class: str
+    adjust_atk: int
+    adjust_hp: int
+    traits: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class FieldBuff:
+    """关卡场地效果：开场对场上施放的 Buff。conditional=True 表示有触发条件（回合 / 状态），默认不计入。"""
+
+    quest_id: int
+    phase: int
+    ai_id: int
+    name: str
+    buff_type: str
+    target: str
+    team: str
+    value: int
+    functvals: tuple[int, ...]
+    ck_self: tuple[int, ...]
+    ck_op: tuple[int, ...]
+    conditional: bool
+
+
+def _traits(items) -> tuple[int, ...]:
+    from server.gamedata.ingest import trait_ids
+
+    return trait_ids(items or ())
+
+
+def _value_at(svals: list | None, level: int) -> int | None:
+    if not svals:
+        return None
+    idx = min(max(level, 1), len(svals)) - 1
+    v = svals[idx].get("Value")
+    return int(v) if v is not None else None
+
+
+def _skill_buffs(skill: dict, level: int) -> Iterable[tuple[dict, dict, int]]:
+    """技能中的「施加状态」函数：(函数, Buff, 数值)。"""
+    for f in skill.get("functions") or []:
+        if not str(f.get("funcType", "")).startswith("addState"):
+            continue
+        for b in f.get("buffs") or []:
+            value = _value_at(f.get("svals"), level)
+            if value is not None:
+                yield f, b, value
+
+
+def parse_class_boards(boards: Iterable[dict]) -> list[BoardBuff]:
+    out: list[BoardBuff] = []
+    for board in boards:
+        bid = int(board["id"])
+        classes = tuple(c.get("className", "") for c in board.get("classes") or [] if c.get("className"))
+        levels: dict[int, int] = {}
+        skills: dict[int, dict] = {}
+        for sq in board.get("squares") or []:
+            sk = sq.get("targetSkill")
+            if not sk:
+                continue  # 令咒格等
+            sid = int(sk["id"])
+            skills[sid] = sk
+            levels[sid] = levels.get(sid, 0) + max(int(sq.get("upSkillLv") or 0), 1)
+        for sid, sk in skills.items():
+            for f, b, value in _skill_buffs(sk, levels[sid]):
+                out.append(
+                    BoardBuff(
+                        bid,
+                        bid >= GRAND_BOARD_MIN_ID,
+                        classes,
+                        sid,
+                        sk.get("name") or "",
+                        b.get("type") or "",
+                        f.get("funcTargetType") or "",
+                        value,
+                        _traits(b.get("ckSelfIndv")),
+                        _traits(b.get("ckOpIndv")),
+                        _traits(f.get("functvals")),
+                    )
+                )
+    return out
+
+
+def parse_grand_graphs(graphs: Iterable[dict]) -> list[GrandGraph]:
+    out = []
+    for g in graphs:
+        for d in g.get("details") or []:
+            out.append(
+                GrandGraph(
+                    d.get("baseClass") or "",
+                    d.get("grandClass") or "",
+                    int(d.get("adjustAtk") or 0),
+                    int(d.get("adjustHp") or 0),
+                    _traits(d.get("adjustIndividuality")),
+                )
+            )
+    return out
+
+
+def field_ai_ids(phases: Mapping[tuple[int, int], dict]) -> dict[tuple[int, int], list[int]]:
+    """关卡阶段 → 场地 AI 编号（按波次顺序去重）。"""
+    out: dict[tuple[int, int], list[int]] = {}
+    for key, data in phases.items():
+        ids: list[int] = []
+        for st in (data or {}).get("stages") or []:
+            for a in st.get("fieldAis") or []:
+                if a.get("id") and int(a["id"]) not in ids:
+                    ids.append(int(a["id"]))
+        if ids:
+            out[key] = ids
+    return out
+
+
+def compact_field_ai(ai_id: int, data: dict) -> dict:
+    """缓存前压缩场地 AI：只保留行动条件与施放技能的函数。"""
+    acts = []
+    for ai in data.get("mainAis") or []:
+        act = ai.get("aiAct") or {}
+        sk = act.get("skill")
+        if not sk:
+            continue
+        acts.append(
+            {
+                "actNum": ai.get("actNum"),
+                "cond": ai.get("cond"),
+                "skillLv": act.get("skillLv") or 1,
+                "skill": {
+                    "id": sk.get("id"),
+                    "name": sk.get("name"),
+                    "functions": [
+                        {
+                            k: f.get(k)
+                            for k in ("funcType", "funcTargetType", "funcTargetTeam", "functvals", "buffs", "svals")
+                        }
+                        for f in sk.get("functions") or []
+                    ],
+                },
+            }
+        )
+    return {"id": ai_id, "acts": acts}
+
+
+def parse_field_buffs(phase_ais: Mapping[tuple[int, int], list[int]], field_ais: Mapping[int, dict]) -> list[FieldBuff]:
+    out: list[FieldBuff] = []
+    for (qid, ph), ids in phase_ais.items():
+        for ai_id in ids:
+            data = field_ais.get(ai_id)
+            if not data:
+                continue
+            for act in data.get("acts") or []:
+                conditional = (act.get("cond") or "none") != "none" or act.get("actNum") not in _UNCONDITIONAL_ACT
+                sk = act["skill"]
+                for f, b, value in _skill_buffs(sk, int(act.get("skillLv") or 1)):
+                    out.append(
+                        FieldBuff(
+                            qid,
+                            ph,
+                            ai_id,
+                            sk.get("name") or "",
+                            b.get("type") or "",
+                            f.get("funcTargetType") or "",
+                            f.get("funcTargetTeam") or "",
+                            value,
+                            _traits(f.get("functvals")),
+                            _traits(b.get("ckSelfIndv")),
+                            _traits(b.get("ckOpIndv")),
+                            conditional,
+                        )
+                    )
+    return out

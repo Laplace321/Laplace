@@ -135,9 +135,17 @@ def farm_view(
     fou: int | None = None,
     enemy_store: FactStore | None = None,
     time_limit: float = 8.0,
+    class_board: bool = False,
+    grand: str | None = None,
 ) -> dict:
+    from server.calc.boards import apply_battle_options, quest_battle_context
+
     team = build_team(store, naming, servants, ces, {i: np_level for i in range(6)}, fou)
     q, ph = resolve_battle_quest(store, quest, phase, enemy_store)
+    field, grand_trait = quest_battle_context(store, q.id, ph, enemy_store)
+    team, option_notes = apply_battle_options(
+        store, naming, team, class_board=class_board, grand=grand, grand_trait=grand_trait
+    )
     waves_map = quest_waves(store, q.id, ph)
     borrowed = False
     if not waves_map and enemy_store is not None:
@@ -157,6 +165,7 @@ def farm_view(
         start_np={f.position: start_np(store, f, traits) for f in team},
         time_limit=time_limit,
         quest_traits=traits,
+        field_buffs=field,
     )
     result = sim.solve()
     view: dict = {
@@ -176,7 +185,8 @@ def farm_view(
         f"按满练计算：技能 10 级、附加技能全部 10 级（含「魔力装填」开场 NP）、礼装满破满级、芙芙 +{DEFAULT_FOU if fou is None else fou}、"
         f"从者自然满级；宝具 {np_level} 宝",
         "一回合清一面，只靠宝具；伤害与 NP 回收都按最低随机数（0.9）计算",
-        "未计入：普通指令卡与暴击、条件触发或概率生效的效果、敌方被动与关卡场地效果",
+        "未计入：普通指令卡与暴击、条件触发或概率生效的效果、敌方被动；关卡场地效果只计入开场无条件生效的部分",
+        *option_notes,
     ]
     if len(waves) != 3:
         notes.append(f"这个关卡有 {len(waves)} 波敌人")

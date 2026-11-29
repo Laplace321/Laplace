@@ -30,6 +30,8 @@ from server.calc.attack import (
     _name,
     buff_actions,
     damage_input,
+    fighter_traits,
+    master_skill_boost,
     static_setup,
     variant,
 )
@@ -335,9 +337,11 @@ class Simulator:
         start_np: dict[int, int] | None = None,
         time_limit: float = 15.0,
         quest_traits: frozenset[int] | None = None,
+        field_buffs: tuple = (),
     ):
         self.store = store
         self.quest_traits = quest_traits
+        self.field_buffs = field_buffs
         self.team = {f.position: f for f in team}
         self.waves = waves
         self.notes: set[str] = set()
@@ -352,8 +356,7 @@ class Simulator:
         self.setups: dict[int, AttackSetup | None] = {}
         self.traits = {}
         for f in team:
-            d = store.detail(f.entity_id)
-            self.traits[f.position] = frozenset(d.traits if d else ())
+            self.traits[f.position] = fighter_traits(store, f)
         self.time_limit = time_limit
         self.deadline = 0.0
         self.explored = 0
@@ -369,7 +372,12 @@ class Simulator:
         if pos not in self.setups:
             try:
                 self.setups[pos] = static_setup(
-                    self.store, self.team[pos], [p for p in FRONT if p in self.team], self.notes, self.quest_traits
+                    self.store,
+                    self.team[pos],
+                    [p for p in FRONT if p in self.team],
+                    self.notes,
+                    self.quest_traits,
+                    self.field_buffs,
                 )
             except ValueError:
                 self.setups[pos] = None
@@ -431,12 +439,16 @@ class Simulator:
             return
         for p in self._ally_targets(state, actor, e, chosen):
             u = state.units[p]
+            value = e.value
+            if actor is None and e.kind in ("np", "buff"):  # 御主技能：冠位强化盘「御主技能效果提升」
+                setup = self._setup(p)
+                value = value * (1000 + (master_skill_boost(setup.buffs) if setup else 0)) // 1000
             if e.kind == "np":
-                u.np = min(GAUGE_MAX, u.np + e.value)
+                u.np = min(GAUGE_MAX, u.np + value)
             elif e.kind == "cd":
                 u.cds = [max(0, c - e.value) for c in u.cds]
             else:
-                entry = BuffEntry(e.label, e.buff_type, e.value, False, e.ck_self, e.ck_op)
+                entry = BuffEntry(e.label, e.buff_type, value, False, e.ck_self, e.ck_op)
                 u.buffs.append(BuffInst(entry, e.turns, e.count, e.functvals))
 
     def _sum_buff(self, u: Unit, action: str, enemy_traits: frozenset[int] | None = None) -> int:

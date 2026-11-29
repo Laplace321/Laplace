@@ -14,6 +14,7 @@ from server.calc.attack import (
     np_damage,
     prepare_attack,
 )
+from server.calc.boards import apply_battle_options, quest_battle_context
 from server.calc.np_view import POSITIONS, resolve_mystic_code
 from server.gamedata.entity_view import _reverse, entity_label, resolve_entity
 from server.gamedata.model import Enemy, Quest
@@ -107,8 +108,11 @@ def np_damage_view(
     level: int | None = None,
     skill_level: int = 10,
     enemy_store: FactStore | None = None,
+    class_board: bool = False,
+    grand: str | None = None,
 ) -> dict:
-    """enemy_store：本服没有敌人明细时改读的事实库（国服导出无敌人明细，关卡 ID 与日服一致）。"""
+    """enemy_store：本服没有敌人明细时改读的事实库（国服导出无敌人明细，关卡 ID 与日服一致）。
+    class_board：职阶星图满树（默认不满树）；grand：指定冠位从者（冠位戴冠战自动判断）。"""
     entities = [resolve_entity(store, name, kind="servant", naming=naming) for name in servants[:6]]
     ce_list = [resolve_entity(store, name, kind="ce", naming=naming) if name else None for name in (ces or [])[:6]]
     attacker_pos = 0
@@ -138,10 +142,16 @@ def np_damage_view(
     mc_skills = tuple(sk.index for sk in mc.skills if not sk.order_change) if mc else ()
     quest_info = resolve_battle_quest(store, quest, phase) if quest else None
     traits = None
+    field: tuple = ()
+    grand_trait = None
     if quest_info is not None:
         from server.calc.farm_view import quest_field_traits
 
         traits = quest_field_traits(store, quest_info[0].id, quest_info[1], enemy_store)
+        field, grand_trait = quest_battle_context(store, quest_info[0].id, quest_info[1], enemy_store)
+    team, option_notes = apply_battle_options(
+        store, naming, team, class_board=class_board, grand=grand, grand_trait=grand_trait
+    )
     try:
         setup = prepare_attack(
             store,
@@ -152,6 +162,7 @@ def np_damage_view(
             mystic_code_level=mystic_code_level,
             mystic_skills_used=mc_skills,
             quest_traits=traits,
+            field_buffs=field,
         )
     except ValueError as exc:
         raise QueryError(str(exc)) from exc
@@ -224,7 +235,7 @@ def np_damage_view(
     ]
     if quest:
         notes.append("每一波都按首回合放完技能后的状态计算，未考虑技能持续回合、冷却和 NP 是否够开宝具")
-        notes.append("未计入敌方被动、关卡场地效果与敌人的减伤状态")
-    notes += setup.notes
+        notes.append("未计入敌方被动与敌人的减伤状态；关卡场地效果只计入开场无条件生效的部分")
+    notes += option_notes + setup.notes
     view["说明"] = notes
     return view
