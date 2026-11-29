@@ -51,11 +51,30 @@ def test_designated_support_finds_attackers(ctx):
         assert plan["结论"].startswith("可以稳定 3T")
 
 
-def test_designated_attacker_explains_shortfall(ctx):
-    """缺陷类别：无解时只说「没找到」，不说明差距。"""
+def test_designated_attacker_explains_shortfall(ctx, monkeypatch):
+    """缺陷类别：无解时只说「没找到」，不说明差距（把预筛余量调到极低，模拟「伤害上界不足」）。"""
+    from server.calc import farm_recommend
     from server.calc.farm_view import farm_recommend_view
 
+    monkeypatch.setattr(farm_recommend, "HEADROOM", 0.01)
     v = farm_recommend_view(
         ctx.stores["CN"], ctx.namings["CN"], quest="采集星辰", must_use=["千子村正"], enemy_store=ctx.stores["JP"]
     )
     assert not v["推荐编队"] and "最难一波" in v["结论"]
+
+
+def test_default_attacker_ce_is_bond_ce_at_max_level(ctx):
+    """Laplace 2026-11-29：主力默认带羁绊礼装（满级），不带开场充能；攻击力按礼装满级。"""
+    from server.calc.attack import attacker_atk
+    from server.calc.farm_recommend import _fighter, _has_start_np, default_bond_ce
+
+    st = ctx.stores["CN"]
+    ce = default_bond_ce(st)
+    assert ce is not None and not _has_start_np(st, ce)
+    assert st._conn.execute(
+        "SELECT COUNT(*) FROM func_fact WHERE entity_id=? AND func_type='servantFriendshipUp'", (ce,)
+    ).fetchone()[0]
+    f = _fighter(st, 0, 104900)
+    d = st.detail(ce)
+    assert f.ce_id == ce and f"礼装 {d.lv_max} 级 +{d.atk_growth[d.lv_max - 1]}" in attacker_atk(st, f)[1]
+    assert _fighter(st, 1, 504500).ce_id is None  # 辅助不影响模拟，不配礼装

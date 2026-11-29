@@ -288,6 +288,7 @@ def farm_recommend_view(
             "编队": [
                 f"{POSITIONS[f.position]}：{entity_label(store.entities[f.entity_id], naming)}"
                 + (f"（宝具{f.np_level}）" if f.position == 0 and f.np_level > 1 else "")
+                + (f"，礼装「{store.entities[f.ce_id].name_cn or '礼装'}」（满级）" if f.ce_id else "")
                 for f in team
             ],
             "魔术礼装": (mc.name_cn or mc.name) if mc else "",
@@ -297,7 +298,9 @@ def farm_recommend_view(
             plan["活动特攻"] = "已计入"
         plans.append(plan)
     view["推荐编队"] = plans
-    if not plans and stats.get("candidates") and stats["best_margin"] * 1.8 < 1:
+    from server.calc.farm_recommend import HEADROOM
+
+    if not plans and stats.get("candidates") and stats["best_margin"] * HEADROOM < 1:
         view["结论"] = (
             f"没有找到能稳定 3T 的单核编队：技能全开时单发宝具最多只能打掉最难一波敌人血量的 {stats['best_margin']:.0%}"
             "，需要更高宝具等级或多名输出"
@@ -311,7 +314,7 @@ def farm_recommend_view(
     else:
         view["结论"] = f"找到 {len(plans)} 套能稳定 3T 的编队（按最低随机数）"
     view["说明"] = [
-        "按满练计算：技能 10 级、附加技能全部 10 级、礼装未佩戴（主力可自行加礼装进一步提升）、芙芙 +1000；"
+        "按满练计算：技能 10 级、附加技能全部 10 级、主力带羁绊礼装（满级）、芙芙 +1000；"
         "主力三星及以下按宝具 5，其余按宝具 1；辅助为常用双辅助模板",
         "一回合清一面，只靠宝具；伤害与 NP 回收都按最低随机数计算",
         "活动关卡会计入活动特攻从者的加成",
