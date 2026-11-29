@@ -125,3 +125,35 @@ def test_lookup_merges_same_quest_ids(tmp_path, monkeypatch):
     assert len(ct.lookup(1, package=pkg)) == 1
     merged = ct.lookup([1, 2], package=pkg)
     assert sorted(t["share_data"] for t in merged) == ["A", "B"]
+
+
+def test_fetch_quest_drops_uploader_and_dedupes(tmp_path, monkeypatch):
+    """接口收集：只保留队伍本身（不落盘上传者信息），按点赞取前 N，与已收队伍按分享内容去重。"""
+    good = {"quest": {"id": 1}}
+    monkeypatch.setattr(ct, "decode_share_link", lambda data: good)
+
+    class Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {
+                "data": [
+                    {"id": 11, "up": 3, "down": 0, "data": "A", "user_id": 9, "username": "someone"},
+                    {"id": 12, "up": 9, "down": 1, "data": "B", "user_id": 9, "username": "someone"},
+                    {"id": 13, "up": 1, "down": 0, "data": "C", "user_id": 9, "username": "someone"},
+                ]
+            }
+
+    class Session:
+        def get(self, url, params=None, headers=None, timeout=None):
+            assert headers["User-Agent"].startswith("LaplaceBot")
+            return Resp()
+
+    ct.add("A", quest_id=1, phase=1, team_no=1, raw=tmp_path)  # 界面收集过的同一队伍
+    res = ct.fetch_quest(1, 1, limit=2, session=Session(), raw=tmp_path)
+    assert res["新增"] == 1 and res["已有"] == 1
+    text = (tmp_path / "1.jsonl").read_text(encoding="utf-8")
+    assert "someone" not in text and "user_id" not in text
+    recs = ct.load_records(tmp_path)
+    assert {r["share_data"] for r in recs} == {"A", "B"}

@@ -7,6 +7,7 @@
 命令：
     python -m server.gamedata.chaldea_teams add --quest 94161108 --phase 1 --no 104992 --likes 16 --dislikes 2 [--link G…]
         （不给 --link 时读剪贴板）
+    python -m server.gamedata.chaldea_teams fetch [--quest ID] [--kind 冠位戴冠战]  # 经 Chaldea 队伍接口收集待收关卡
     python -m server.gamedata.chaldea_teams targets [--json]    # 收集范围、已收条数、待收清单（每周检查也用它）
     python -m server.gamedata.chaldea_teams stats
     python -m server.gamedata.chaldea_teams build               # → server/data/shared_teams.sqlite
@@ -21,6 +22,8 @@ import json
 import sqlite3
 import subprocess
 import sys
+import time
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -109,8 +112,8 @@ def add(
         "decoded": decoded,
     }
     raw = raw or RAW
-    if any(_key(r) == _key(rec) for r in load_records(raw) if r["quest_id"] == quest_id):
-        return False, "已收集过（同一队伍编号）"
+    if any(_key(r) == _key(rec) or r["share_data"] == data for r in load_records(raw) if r["quest_id"] == quest_id):
+        return False, "已收集过（同一队伍）"
     raw.mkdir(parents=True, exist_ok=True)
     with (raw / f"{quest_id}.jsonl").open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -200,6 +203,80 @@ def _target(q, kind: str, event: str, event_jp: str, started: int, counts: dict,
         "待收集": max(0, per_quest - got),
         "同关卡其他ID": list(others),
     }
+
+
+# ── 经 Chaldea 队伍接口收集（Laplace 2026-11-29 授权）────────────
+# 只读取公开的队伍列表；每关一次请求、请求间隔数秒；上传者 ID / 昵称在内存中即丢弃，不落盘。
+
+
+def _api_headers(cfg: dict) -> dict:
+    api = cfg.get("Chaldea接口") or {}
+    return {
+        "User-Agent": "LaplaceBot/1.0 (FGO data sync; +https://github.com/Laplace321/Laplace)",
+        "x-chaldea-ver": str(api.get("客户端版本", "2.6.2")),
+        "x-chaldea-build": str(api.get("编译号", 992)),
+        "x-chaldea-uuid": str(uuid.uuid5(uuid.NAMESPACE_URL, "laplace-fgo")),
+        "x-chaldea-lang": "zh",
+        "x-chaldea-platform": "macos",
+        "x-chaldea-client": "app",
+    }
+
+
+def _enemy_hash(quest_id: int, phase: int) -> str | None:
+    path = ROOT / "server" / "data" / "raw" / "JP_quests" / f"{quest_id}_{phase}.json"
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8")).get("enemyHash")
+
+
+def fetch_quest(quest_id: int, phase: int, *, limit: int, session=None, raw: Path | None = None) -> dict:
+    """取该关卡点赞最多的前 limit 支队伍并入库（与界面收集同格式、同校验、同去重）。"""
+    import requests
+
+    cfg = scope()
+    host = (cfg.get("Chaldea接口") or {}).get("地址", "https://api.chaldea.center/api/v1/teams/")
+    params = {"questId": quest_id, "phase": phase, "sort": "upvotes", "limit": min(200, max(limit, 1))}
+    enemy_hash = _enemy_hash(quest_id, phase)
+    if enemy_hash:
+        params["enemyHash"] = enemy_hash
+    resp = (session or requests).get(host, params=params, headers=_api_headers(cfg), timeout=30)
+    resp.raise_for_status()
+    rows = (resp.json() or {}).get("data") or []
+    teams = [
+        {"id": r.get("id"), "up": r.get("up") or 0, "down": r.get("down") or 0, "data": r.get("data") or ""}
+        for r in rows  # 只保留队伍本身，丢弃上传者信息
+    ]
+    teams.sort(key=lambda t: -t["up"])
+    added = skipped = failed = 0
+    for t in teams[:limit]:
+        ok, msg = add(
+            t["data"], quest_id=quest_id, phase=phase, team_no=t["id"], likes=t["up"], dislikes=t["down"], raw=raw
+        )
+        if ok:
+            added += 1
+        elif msg.startswith("已收集过"):
+            skipped += 1
+        else:
+            failed += 1
+    return {"关卡ID": quest_id, "接口返回": len(rows), "新增": added, "已有": skipped, "失败": failed}
+
+
+def fetch(rows: list[dict], *, per_quest: int, pause: float = 5.0) -> list[dict]:
+    import requests
+
+    out = []
+    with requests.Session() as session:
+        for i, r in enumerate(rows):
+            if i:
+                time.sleep(pause)
+            try:
+                res = fetch_quest(r["关卡ID"], r["阶段"], limit=per_quest, session=session)
+            except Exception as exc:  # 网络或接口变化：记录后继续下一关
+                res = {"关卡ID": r["关卡ID"], "错误": str(exc)[:200]}
+            res["关卡（日文）"] = r["关卡（日文）"]
+            print(json.dumps(res, ensure_ascii=False), flush=True)
+            out.append(res)
+    return out
 
 
 # ── 数据包与检索 ────────────────────────────────────────────
@@ -329,6 +406,10 @@ def main(argv: list[str] | None = None) -> int:
     t = sub.add_parser("targets", help="收集范围与待收清单")
     t.add_argument("--json", action="store_true")
     t.add_argument("--pending", action="store_true", help="只列待收集的关卡")
+    f = sub.add_parser("fetch", help="经 Chaldea 队伍接口收集待收关卡")
+    f.add_argument("--quest", type=int, help="只收某个关卡")
+    f.add_argument("--kind", help="只收某类（冠位戴冠战 / 活动最终本）")
+    f.add_argument("--pause", type=float, default=5.0, help="两次请求之间的间隔秒数")
     sub.add_parser("stats")
     sub.add_parser("build")
     p = sub.add_parser("publish")
@@ -346,6 +427,17 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(msg)
         return 0 if ok else 1
+    if args.cmd == "fetch":
+        from server.gamedata.store import FactStore
+
+        jp = FactStore(ROOT / "server" / "data" / "gamedata_JP.sqlite")
+        rows = [r for r in targets(jp) if r["待收集"] > 0]
+        if args.quest:
+            rows = [r for r in rows if r["关卡ID"] == args.quest]
+        if args.kind:
+            rows = [r for r in rows if r["类别"] == args.kind]
+        fetch(rows, per_quest=int(scope().get("每关条数", 30)), pause=args.pause)
+        return 0
     if args.cmd in ("targets", "stats"):
         from server.gamedata.store import FactStore
 
