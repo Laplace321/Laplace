@@ -27,8 +27,9 @@ def grand_info(store: FactStore, entity_id: int):
 
 
 def _numeric(buff_type: str) -> bool:
-    """数值类 Buff；「…Function」类的数值是触发函数编号（连锁追加效果、毅力等），不是加成数值，不计入。"""
-    return bool(buff_type) and not buff_type.endswith("Function")
+    """数值类 Buff；「…Function」类的数值是触发函数编号（连锁追加效果、毅力等），不是加成数值，不计入。
+    「gainNp」为开场充能（见 board_start_np），不是 Buff。"""
+    return bool(buff_type) and not buff_type.endswith("Function") and buff_type != "gainNp"
 
 
 def board_buff_entries(store: FactStore, f, traits: frozenset[int]) -> tuple[list, list[str]]:
@@ -57,8 +58,32 @@ def board_buff_entries(store: FactStore, f, traits: frozenset[int]) -> tuple[lis
                     continue
                 if target_spec(b.target).scope == "self" and (not b.functvals or _match(b.functvals, traits)):
                     out.append(BuffEntry(f"冠位强化盘「{b.name}」", b.buff_type, b.value, False, b.ck_self, b.ck_op))
-            notes.append(f"冠位强化盘按点满计算（冠位从者 ATK +{g.adjust_atk}；连锁追加效果、毅力等未计入）")
+            notes.append(
+                f"冠位强化盘按点满计算（含职阶星图全部点亮、职阶总羁绊满额的追加数值；冠位从者 ATK +{g.adjust_atk}；"
+                "连锁追加效果、毅力等未计入）"
+            )
     return out, notes
+
+
+def board_start_np(store: FactStore, f) -> tuple[int, list[str]]:
+    """职阶星图 / 冠位强化盘的开场充能（0.01% 单位）。返回 (数值, 说明)。"""
+    e = store.entities.get(f.entity_id)
+    if e is None:
+        return 0, []
+    boards = []
+    if f.class_board:
+        boards.append((e.class_name, False, "职阶星图"))
+    if f.grand:
+        g = grand_info(store, f.entity_id)
+        if g is not None:
+            boards.append((g.grand_class, True, "冠位强化盘"))
+    total, notes = 0, []
+    for cls, grand, label in boards:
+        for b in store.board_buffs(cls, grand=grand):
+            if b.buff_type == "gainNp" and target_spec(b.target).scope == "self":
+                total += b.value
+                notes.append(f"{label}「{b.name}」开场充能 {b.value / 100:g}%")
+    return total, notes
 
 
 def field_buff_entries(field_buffs, traits: frozenset[int]) -> tuple[list, list[str]]:

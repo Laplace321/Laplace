@@ -128,9 +128,33 @@ _CALC_BLOCK = """**链路 A 也包括：数值计算（查询中间语言开启�
 宝具伤害的计算也走链路 A：给定编队「宝具能打多少伤害」「这队能不能打穿 / 清掉某关卡的某一波」。
 周回本的 3T 也走链路 A：给定编队「能不能 3T 某关卡」、给关卡「怎么配 3T」「XX 本用什么队」，以及按类别列关卡（「有哪些 90++ 本」）。
 示例：「村正在蛇龙的恶作剧一场多少羁绊」「还要刷几场到 10 绊」「XX 关挂羁绊怎么配最多」「村正双斯卡蒂首回合能开宝具吗」「村正双斯卡蒂宝具能打多少」「这队在 XX 关能一波清吗」→ A。
-只有主观的打法、强度评价、通关配队建议（不涉及上述计算）才走链路 C。
+关卡与敌人也走链路 A：某关卡（含冠位戴冠战、活动 90++）有哪些敌人、血量、职阶。
+配队推荐也走链路 A：「XX 关 / 戴冠战 XX 阶 / XX 活动最终本怎么配队」（返回社区共享队伍）。
+冠位戴冠战的数据与计算同样走链路 A（敌人、伤害、能否 3T、怎么配队、职阶星图 / 冠位强化盘对数值的影响）。
+在上一轮计算基础上的追问（「满树呢」「换成 5 宝呢」「带上梅林呢」「如果 OC 2 呢」）是 MINOR，仍走链路 A。
+示例：「冠位戴冠战狂阶最终本的敌人」「克里姆希尔德在戴冠战狂阶能打多少」「戴冠战剑阶怎么配队」「泳装四期 90++ 用什么队」→ A。
+只有主观的打法讲解、机制原理、强度评价（不涉及上述数据与计算）才走链路 C，例如「戴冠战剑阶有什么打法思路」「冠位强化盘是什么机制」。
 
 """
+
+
+_CALC_EXAMPLES = (
+    '用户："冠位戴冠战狂阶最终本的敌人" → {"pipeline": "A", "confidence": 0.95, "turn_type": "MAJOR", '
+    '"fallback_code": null}\n'
+    '用户："戴冠战剑阶怎么配队" → {"pipeline": "A", "confidence": 0.9, "turn_type": "MAJOR", "fallback_code": null}\n'
+    '用户："克里姆希尔德在戴冠战狂阶能打多少伤害" → {"pipeline": "A", "confidence": 0.95, "turn_type": "MAJOR", '
+    '"fallback_code": null}\n'
+    '用户："日服有哪些国服还没有的从者" → {"pipeline": "A", "confidence": 0.9, "turn_type": "MAJOR", '
+    '"fallback_code": null}'
+)
+_CORONATION_RULE_LEGACY = (
+    '2. **「戴冠战」相关 = 链路 C**：只要提到"戴冠战/冠位/剑冠/弓冠/星图"等戴冠战专有词，无论问什么都走链路 C。'
+    '但"XX职阶的从者"不含戴冠战关键词时走链路 A。'
+)
+_CORONATION_RULE_CALC = (
+    "2. **「戴冠战」按问的内容分**：问敌人、伤害、能否 3T、怎么配队、星图对数值的影响 → 链路 A；"
+    "问打法思路、机制原理、强度评价 → 链路 C。"
+)
 
 
 def build_classifier_prompt(prev_summary: str | None = None, calc_enabled: bool = False) -> str:
@@ -182,7 +206,11 @@ def build_classifier_prompt(prev_summary: str | None = None, calc_enabled: bool 
 用户："弓阶的 5 星从者" → {{"pipeline": "A", "confidence": 0.95, "turn_type": "MAJOR"}}  # 完整独立查询，无承接词
 用户："剑阶出星推荐" → {{"pipeline": "A", "confidence": 0.95, "turn_type": "MAJOR"}}  # 完整独立查询
 用户："查一下梅林" → {{"pipeline": "A", "confidence": 0.95, "turn_type": "MAJOR"}}  # 全新对象
-用户："其中弓阶的 5 星" → {{"pipeline": "A", "confidence": 0.9, "turn_type": "MINOR"}}  # 含"其中"承接词，才是 MINOR"""
+用户："其中弓阶的 5 星" → {{"pipeline": "A", "confidence": 0.9, "turn_type": "MINOR"}}  # 含"其中"承接词，才是 MINOR
+
+上一轮："千子村正宝具对剑阶敌人一发约 3 万伤害..."
+用户："如果职阶星图满树呢" → {{"pipeline": "A", "confidence": 0.9, "turn_type": "MINOR"}}  # 在上一轮计算上改条件
+用户："换成 5 宝呢" → {{"pipeline": "A", "confidence": 0.9, "turn_type": "MINOR"}}"""
     else:
         multiturn_block = """
 
@@ -218,7 +246,7 @@ def build_classifier_prompt(prev_summary: str | None = None, calc_enabled: bool 
 ## 消歧义规则（关键）
 
 1. **「职阶 + 效果/能力 + 推荐」= 链路 A**：当用户问"XX阶有XX效果的从者推荐"时，本质是按条件筛选从者，走链路 A。例如"剑阶出星推荐"="筛选出星能力强的剑阶从者"，是数据查询不是攻略推荐。判断标准：如果"推荐"可以被替换为"有哪些"且语义不变，则走 A。
-2. **「戴冠战」相关 = 链路 C**：只要提到"戴冠战/冠位/剑冠/弓冠/星图"等戴冠战专有词，无论问什么都走链路 C。但"XX职阶的从者"不含戴冠战关键词时走链路 A。
+{_CORONATION_RULE_CALC if calc_enabled else _CORONATION_RULE_LEGACY}
 3. **可拆解为具体筛选条件 = 链路 A**：如果用户的问题可以被拆解为明确的筛选参数（职阶名 + 效果名 + 数值等），走链路 A。只有无法拆解为具体条件的泛泛推荐（"推荐几个好用的从者"）才走链路 C。
 4. **从者/礼装名称查询 = 链路 A**：用户问某个从者或礼装的信息（"查一下梅林"、"梅林技能"、"梅林是谁"、"介绍下梅林"），走链路 A，不是链路 B、C 或 FALLBACK。链路 B 是查游戏事实（"梅林什么时候复刻"）。
 5. **职阶克制 = 链路 A**：用户问克制关系（"什么克制XX"、"打XX用什么职阶"），走链路 A。
@@ -257,6 +285,7 @@ def build_classifier_prompt(prev_summary: str | None = None, calc_enabled: bool 
 用户："最近有什么活动" → {{"pipeline": "B", "confidence": 0.9, "turn_type": "MAJOR", "fallback_code": null}}
 用户："龙之牙在哪里掉" → {{"pipeline": "B", "confidence": 0.9, "turn_type": "MAJOR", "fallback_code": null}}
 用户："戴冠战剑阶怎么打" → {{"pipeline": "C", "confidence": 0.95, "turn_type": "MAJOR", "fallback_code": null}}
+{_CALC_EXAMPLES if calc_enabled else ""}
 用户："高难配队推荐" → {{"pipeline": "C", "confidence": 0.9, "turn_type": "MAJOR", "fallback_code": null}}
 用户："你好" → {{"pipeline": "FALLBACK", "confidence": 0.95, "turn_type": "MAJOR", "fallback_code": "greeting"}}
 用户："hi" → {{"pipeline": "FALLBACK", "confidence": 0.95, "turn_type": "MAJOR", "fallback_code": "greeting"}}

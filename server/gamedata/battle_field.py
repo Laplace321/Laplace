@@ -3,6 +3,7 @@
 数据来源（L1）：
 - 职阶星图 / 冠位强化盘：Atlas ``nice_class_board.json``（id < 10000 为职阶星图，>= 10000 为冠位强化盘）。
   每个格子解锁一个技能；同一技能被多个格子提升时等级累加（``upSkillLv``），这里只保存「点满」时的数值。
+  冠位强化盘的数值另随养成进度追加（职阶星图点亮格数、职阶总羁绊），「点满」按进度满额计。
 - 冠位从者加成：Atlas ``nice_grand_graph.json``（冠位职阶的 ATK / HP 加成与附加特性）。
 - 场地效果：关卡阶段 ``stages[].fieldAis`` → ``/nice/{区服}/ai/field/{id}``，开场对场上施放的技能
   （戴冠战「狂戦士の試練」= 对狂阶全体特殊威力提升）。
@@ -70,21 +71,31 @@ def _traits(items) -> tuple[int, ...]:
     return trait_ids(items or ())
 
 
-def _value_at(svals: list | None, level: int) -> int | None:
+def _value_at(svals: list | None, level: int, *, progress_full: bool = False) -> int | None:
+    """取某等级的数值。progress_full：按养成进度满额计（冠位强化盘的 CondParamRange / CondParamAdd：
+    数值 = 基础 + floor(min(进度, 上限) / 上限 × 最大追加)，进度为职阶星图点亮格数或职阶总羁绊；满额即加满最大追加）。"""
     if not svals:
         return None
-    idx = min(max(level, 1), len(svals)) - 1
-    v = svals[idx].get("Value")
-    return int(v) if v is not None else None
+    sv = svals[min(max(level, 1), len(svals)) - 1]
+    v = sv.get("Value")
+    if v is None:
+        return None
+    value = int(v)
+    if progress_full:
+        if sv.get("CondParamRangeType") and sv.get("CondParamRangeMaxCount"):
+            value += int(sv.get("CondParamRangeMaxValue") or 0)
+        if sv.get("CondParamAddType") and sv.get("CondParamAddMaxValue") is not None:
+            value += int(sv.get("CondParamAddMaxValue") or 0)
+    return value
 
 
-def _skill_buffs(skill: dict, level: int) -> Iterable[tuple[dict, dict, int]]:
+def _skill_buffs(skill: dict, level: int, *, progress_full: bool = False) -> Iterable[tuple[dict, dict, int]]:
     """技能中的「施加状态」函数：(函数, Buff, 数值)。"""
     for f in skill.get("functions") or []:
         if not str(f.get("funcType", "")).startswith("addState"):
             continue
         for b in f.get("buffs") or []:
-            value = _value_at(f.get("svals"), level)
+            value = _value_at(f.get("svals"), level, progress_full=progress_full)
             if value is not None:
                 yield f, b, value
 
@@ -104,7 +115,17 @@ def parse_class_boards(boards: Iterable[dict]) -> list[BoardBuff]:
             skills[sid] = sk
             levels[sid] = levels.get(sid, 0) + max(int(sq.get("upSkillLv") or 0), 1)
         for sid, sk in skills.items():
-            for f, b, value in _skill_buffs(sk, levels[sid]):
+            for f in sk.get("functions") or []:  # 开场充能（冠位强化盘「每回合 NP」附带的开场部分、「高速咏唱」）
+                if f.get("funcType") == "gainNp":
+                    value = _value_at(f.get("svals"), levels[sid], progress_full=True)
+                    if value:
+                        out.append(
+                            BoardBuff(
+                                bid, bid >= GRAND_BOARD_MIN_ID, classes, sid, sk.get("name") or "", "gainNp",
+                                f.get("funcTargetType") or "", value, (), (), _traits(f.get("functvals")),
+                            )
+                        )  # fmt: skip
+            for f, b, value in _skill_buffs(sk, levels[sid], progress_full=True):
                 out.append(
                     BoardBuff(
                         bid,

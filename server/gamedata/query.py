@@ -166,7 +166,8 @@ def find_entities(
     if kind not in DEFAULT_SOURCES:
         raise QueryError(f"未知的实体类型: {kind}")
     sources = tuple(sources or preset.get("sources") or DEFAULT_SOURCES[kind])
-    beneficiary = beneficiary or preset.get("beneficiary", "any")
+    # L3 语义：减益（眩晕、魅惑、封技等）默认指作用于敌方；施加在自身的同类效果是副作用，不算「有这个效果」
+    beneficiary = beneficiary or preset.get("beneficiary") or ("enemy" if definition.category == "debuff" else "any")
     aggregate = aggregate or preset.get("aggregate", "max")
     unknown_sources = set(sources) - set(SOURCE_KINDS)
     if unknown_sources:

@@ -151,4 +151,25 @@ def test_master_skill_boost_scales_mystic_code_buffs(st):
     grand = prepare_attack(st, [Fighter(0, KRIEMHILD, grand=True)], mystic_code_id=mc.id, mystic_skills_used=(idx,))
     n = [b.value for b in normal.buffs if b.label.startswith("御主技能")]
     g = [b.value for b in grand.buffs if b.label.startswith("御主技能")]
-    assert n and g == [v * 12 // 10 for v in n]  # 冠位强化盘「御主技能效果 +20%」
+    assert n and g == [v * 15 // 10 for v in n]  # 冠位强化盘「御主技能效果」点满 +50%（基础 20% + 总羁绊满额 30%）
+
+
+def test_grand_board_progress_scaling_uses_full_values():
+    """缺陷（E2E 2026-11-29）：冠位强化盘只取基础值（卡色 +20%），漏了随职阶星图 / 总羁绊追加的部分（满额 +50%）。"""
+    sv = {"Value": 200, "CondParamRangeType": 1, "CondParamRangeMaxCount": 62, "CondParamRangeMaxValue": 300}
+    sk = _skill(1, "upCommandall", [sv["Value"]])
+    sk["functions"][0]["svals"] = [sv]
+    start = {"id": 2, "name": "毎ターンNP獲得", "functions": [{"funcType": "gainNp", "funcTargetType": "self",
+             "svals": [{"Value": 0, "CondParamRangeType": 2, "CondParamRangeMaxCount": 200, "CondParamRangeMaxValue": 1000}]}]}  # fmt: skip
+    board = {"id": 10001, "classes": [{"className": "grandSaber"}], "squares": [
+        {"targetSkill": sk, "upSkillLv": 1}, {"targetSkill": start, "upSkillLv": 1}]}  # fmt: skip
+    got = {(b.buff_type, b.value) for b in parse_class_boards([board])}
+    assert got == {("upCommandall", 500), ("gainNp", 1000)}
+
+
+@needs_db
+def test_grand_servant_start_np(st):
+    from server.calc.attack import Fighter
+    from server.calc.farm_view import start_np
+
+    assert start_np(st, Fighter(0, KRIEMHILD, grand=True)) - start_np(st, Fighter(0, KRIEMHILD)) == 1000

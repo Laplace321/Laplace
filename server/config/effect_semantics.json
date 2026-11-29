@@ -23,6 +23,8 @@
     {"name": "sleep", "category": "debuff", "funcTypes": [], "buffTypes": ["donotAct"],
      "validate": {"type": "buff_vals_contains", "traitValue": 3066},
      "aliases_zh": ["睡眠"], "description": "睡眠：无法行动（受到攻击时解除）"},
+    {"name": "reduceHp", "category": "debuff", "funcTypes": [], "buffTypes": ["reduceHp"],
+     "aliases_zh": ["每回合HP减少", "回合结束HP减少"], "description": "每回合结束时 HP 减少（如黑之圣杯的副作用）"},
     {"name": "donotSkill", "category": "debuff", "funcTypes": [], "buffTypes": ["donotSkill"],
      "aliases_zh": ["技能封印", "封技"], "description": "使目标无法使用技能"},
     {"name": "donotNoble", "category": "debuff", "funcTypes": [], "buffTypes": ["donotNoble"],

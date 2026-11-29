@@ -271,3 +271,43 @@ def test_extra_stats_persisted(tmp_path):
         assert stats["catalog_fingerprint"] == "abc" and stats["mooncell_revisions"] == {"servant": 1}
     finally:
         st.close()
+
+
+def test_debuff_defaults_to_enemy_not_self_demerit(tmp_path):
+    """缺陷（E2E 2026-11-29）：「有眩晕的从者」把「自身眩晕」副作用也算进去。减益默认只算作用于敌方。"""
+    import copy
+
+    semantics = copy.deepcopy(SEMANTICS)
+    for e in semantics["effects"]:
+        if e["name"] == "stun":
+            e["category"] = "debuff"
+    self_stun = _servant(
+        4,
+        4,
+        skills=[
+            {
+                "id": 41,
+                "num": 1,
+                "priority": 1,
+                "name": "s",
+                "functions": [
+                    _f(
+                        "addState",
+                        [0] * 10,
+                        buff={"id": 4, "type": "donotAct", "vals": [{"id": 3005}, {"id": 3014}]},
+                        target="self",
+                    )
+                ],
+            }
+        ],
+    )
+    cat = _catalog(semantics)
+    data = ingest_servants([STUNNER, self_stun])
+    path = tmp_path / "f.sqlite"
+    build_store(path, data, cat, SnapshotMeta("JP", "t", "h", 1, "now", {}))
+    st = FactStore(path)
+    try:
+        assert _nos(find_entities(st, cat, "眩晕")) == {1}
+        assert _nos(find_entities(st, cat, "眩晕", beneficiary="any")) == {1, 4}
+    finally:
+        st.close()

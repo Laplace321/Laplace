@@ -349,9 +349,10 @@ def _conditions_note(params: Params, kind: str, region_note: str) -> str:
 
 
 def _store_for(ctx: QueryContext, params: Params) -> tuple[str, FactStore, str]:
-    wanted = REGION_KEY[params.region]
+    wanted = "JP" if params.cn_unreleased else REGION_KEY[params.region]
+    label = "日服" if params.cn_unreleased else params.region
     if wanted in ctx.stores:
-        return wanted, ctx.stores[wanted], f"{params.region}数据"
+        return wanted, ctx.stores[wanted], f"{label}数据"
     other = next(iter(ctx.stores))
     return other, ctx.stores[other], f"{params.region}数据暂不可用，以下为{'国服' if other == 'CN' else '日服'}数据"
 
@@ -434,18 +435,34 @@ def _entity_detail(q: Query, ctx: QueryContext, region, store, naming, kind, reg
     view = _get_view(q, ctx, store, naming, kind, entity.id, DEFAULT_DETAIL_SECTIONS)
     if q.sections and "素材" in q.sections and kind == "servant":
         mats, qp = materials_for(store, entity.id)
-        view["素材"] = {"道具": [{"名称": m.item_name, "数量": m.amount} for m in mats], "QP": qp}
-        view["素材"]["范围"] = "灵基再临全部 + 三个技能 1→10 级"
+        _, qp_asc = materials_for(store, entity.id, skill_to=1)
+        _, qp_skill = materials_for(store, entity.id, ascension=False)
+        view["素材"] = {
+            "道具": [{"名称": m.item_name, "数量": m.amount} for m in mats],
+            "QP": {"合计": qp, "其中灵基再临": qp_asc, "其中三个技能 1→10 级": qp_skill},
+            "范围": "灵基再临全部 + 三个技能 1→10 级",
+        }
     view["数据说明"] = note
     return Outcome("结果", view)
 
 
 def _entity_list(q: Query, ctx: QueryContext, store, naming, kind, region_note) -> Outcome:
-    node = compile_clause(q.conditions, kind, q.params, ctx.catalog)
-    hits = _eval(node, store, ctx, naming, kind)
     entities = store.entities
+    if q.conditions is not None:
+        node = compile_clause(q.conditions, kind, q.params, ctx.catalog)
+        hits = _eval(node, store, ctx, naming, kind)
+        query_desc = describe_node(node)
+    else:  # 只按「国服未实装」列出
+        hits = {k: (None, ()) for k, e in entities.items() if e.kind == kind and e.collection_no > 0}
+        query_desc = "全部"
+    if q.params.cn_unreleased:
+        cn = ctx.stores.get("CN")
+        if cn is None:
+            raise Unsupported("国服数据暂不可用，无法判断哪些尚未实装")
+        hits = {k: v for k, v in hits.items() if k not in cn.entities}
+        query_desc += "；日服已实装、国服尚未实装"
     rows = [(entities[k], s, ev) for k, (s, ev) in hits.items() if k in entities and entities[k].kind == kind]
-    has_effect = bool(q.conditions.effects())
+    has_effect = q.conditions is not None and bool(q.conditions.effects())
     by = q.sort.by if q.sort else ("效果数值" if has_effect else "图鉴编号")
     order = (q.sort.order if q.sort else None) or ("升序" if by == "图鉴编号" else "降序")
     desc = order == "降序"
@@ -456,7 +473,7 @@ def _entity_list(q: Query, ctx: QueryContext, store, naming, kind, region_note) 
     else:
         rows.sort(key=lambda r: -r[0].collection_no if desc else r[0].collection_no)
     body: dict = {
-        "查询": describe_node(node),
+        "查询": query_desc,
         "条件": _conditions_note(q.params, kind, region_note),
         "总数": len(rows),
     }
@@ -816,7 +833,7 @@ def _farm_recommend(q: Query, ctx: QueryContext, region: str, store, naming, reg
     )
     if event_note:
         view["活动"] = event_note
-    if rec.turns and rec.turns != view["关卡"]["波数"]:
+    if rec.turns and view["关卡"].get("波数") and rec.turns != view["关卡"]["波数"]:
         view["说明"].append(f"目前按「一回合一面」模拟（{view['关卡']['波数']} 回合），暂不支持指定 {rec.turns} 回合")
     view["数据说明"] = region_note
     return Outcome("结果", view)

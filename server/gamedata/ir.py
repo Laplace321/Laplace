@@ -117,6 +117,11 @@ class Params(_M):
     ascension: int | None = Field(None, alias="灵基", ge=0, le=4, description="从者灵基阶段上限；不填为满灵基")
     mlb: bool | None = Field(None, alias="满破", description="礼装是否满破；不填为满破")
     region: Literal["国服", "日服"] = Field("国服", alias="区服")
+    cn_unreleased: bool = Field(
+        False,
+        alias="国服未实装",
+        description="只列日服已有、国服尚未实装的对象（区服自动按日服）；玩家问「日服有国服没有的」时用",
+    )
 
 
 class Sort(_M):
@@ -246,8 +251,13 @@ class Query(_M):
             raise ValueError("「对比」需要在「名称」中给出 2–4 个对象")
         if self.intent == "对比" and self.target_kind not in ENTITY_KINDS:
             raise ValueError("「对比」只支持从者与礼装")
-        if self.intent in ("列表", "计数") and self.target_kind in ENTITY_KINDS and self.conditions is None:
-            raise ValueError("列出从者或礼装时需要至少一个「条件」")
+        if (
+            self.intent in ("列表", "计数")
+            and self.target_kind in ENTITY_KINDS
+            and self.conditions is None
+            and not self.params.cn_unreleased
+        ):
+            raise ValueError("列出从者或礼装时需要至少一个「条件」（或「参数」中「国服未实装」）")
         if self.sort is not None and self.sort.by == "效果数值":
             if self.conditions is None or not self.conditions.effects():
                 raise ValueError("按「效果数值」排序时，条件中必须包含效果")

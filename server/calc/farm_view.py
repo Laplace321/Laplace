@@ -30,6 +30,9 @@ def start_np(store: FactStore, f: Fighter, quest_traits: frozenset[int] | None =
         for b in store.event_bonuses(f.entity_id):
             if b.func_type == "gainNp" and event_bonus_applies(b, quest_traits):
                 total += b.value
+    from server.calc.boards import board_start_np
+
+    total += board_start_np(store, f)[0]  # 职阶星图 / 冠位强化盘开场充能（R6.8）
     return min(total, 30000)
 
 
@@ -287,22 +290,22 @@ def farm_recommend_view(
     if not waves_map and enemy_store is not None:
         waves_map = quest_waves(enemy_store, q.id, ph)
         borrowed = bool(waves_map)
-    if not waves_map:
-        raise QueryError(f"关卡「{q.name}」第 {ph} 阶段没有敌人明细，暂时无法模拟")
     waves = [waves_map[w] for w in sorted(waves_map)]
     traits = quest_field_traits(store, q.id, ph, enemy_store)
     required = {resolve_entity(store, n, kind="servant", naming=naming).id for n in must_use or []}
     header: dict = {
-        "关卡": {"名称": q.name or q.spot_name, "所属": q.war_name, "阶段": ph, "波数": len(waves)}
+        "关卡": {"名称": q.name or q.spot_name, "所属": q.war_name, "阶段": ph}
+        | ({"波数": len(waves)} if waves else {})
         | ({"敌人数据": "取自日服同一关卡（国服数据不含敌人明细）"} if borrowed else {}),
-        "敌人": [
+    }
+    if waves:
+        header["敌人"] = [
             {
                 "波次": f"第 {i + 1} 波",
                 "敌人": [f"{e.name}（{naming.class_name(e.class_name) or e.class_name}，{e.hp[0]:,}）" for e in wave],
             }
             for i, wave in enumerate(waves)
-        ],
-    }
+        ]
     # 1. Chaldea 共享队伍（ADR-042）：社区真实通关的队伍优先
     shared = _shared_teams_view(store, naming, q, required, limit, enemy_store)
     if shared is not None:
@@ -310,7 +313,8 @@ def farm_recommend_view(
     if "预算" not in sources and "现场模拟" not in sources:
         return header | {
             "推荐编队": [],
-            "结论": "这个关卡暂时没有收录社区共享队伍。目前收录的是冠位戴冠战和各活动最终本（90++）"
+            "结论": "这个关卡暂时没有收录社区共享队伍。目前收录的是冠位戴冠战各职阶最终本，"
+            "以及日服「最終物資補給作戦」起各活动的最终本（约为国服未来一年的活动）"
             + ("中包含指定从者的队伍" if required else ""),
             "说明": ["可以把你的编队或 Chaldea 分享链接发给我，我来验证能否 3T"],
         }
@@ -320,6 +324,8 @@ def farm_recommend_view(
         return header | precomputed
     if "现场模拟" not in sources:
         return header | {"推荐编队": [], "结论": "这个关卡的配队方案尚未预算", "说明": []}
+    if not waves:
+        raise QueryError(f"关卡「{q.name}」第 {ph} 阶段没有敌人明细，暂时无法模拟")
     # 3. 难关不做现场计算
     from server.calc.farm_plans import is_hard_quest
 
