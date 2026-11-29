@@ -1,6 +1,6 @@
 # Laplace 整体重构计划（v0.6）
 
-> 状态：进行中 · 最后更新：2026-11-29 · 决策依据：[ADR-033](adr/ADR-033-native-game-data-model.md) · [架构讨论稿](architecture-discussions/ADR-033-evidence-backed-fgo-agent.md)
+> 状态：v1.0 已上线 · 最后更新：2026-11-29 · 决策依据：[ADR-033](adr/ADR-033-native-game-data-model.md) · [架构讨论稿](architecture-discussions/ADR-033-evidence-backed-fgo-agent.md)
 >
 > 本文是重构的唯一进度看板。每完成一个阶段，在此更新状态与验收结果。
 
@@ -41,7 +41,7 @@
 | R5 | Agent 工具层（范围按审计扩大：L2 字段、L3 语义、属性筛选、跨区服、出处） | ✅ 完成（新链路开关默认关闭，R8 切换） |
 | R6 | 计算器与智能推荐（NP/伤害验算、配队推荐、分析问答） | ✅ 1.0 范围完成（R6.0–R6.5、R6.7–R6.9；预算 / 现场模拟 / 多核留到 2.x） |
 | R7 | 评测体系（回放题集、指标、成本） | 🗓 移到 2.x（Laplace 2026-11-29） |
-| R8 | 切换上线（本机仿线上全面测试 → 下线旧链路 → 架构文档与 1.0 更新日志经 Laplace 确认 → 部署） | 🚧 测试与下线完成，待确认与部署 |
+| R8 | 切换上线（本机仿线上全面测试 → 下线旧链路 → 架构文档与 1.0 更新日志经 Laplace 确认 → 部署） | ✅ 2026-11-29 v1.0 上线 |
 
 ## 阶段详情
 
@@ -192,7 +192,7 @@
 - ✅ 本机仿线上环境全面测试（2026-11-29）：`deploy/local/` 三轮 E2E（32 + 23 + 15 题）发现并在根因层修复 22 个问题，旧链路下线前后各全量回归 43 题（43 / 43）；报告 [`docs/audits/2026-11-29-v1.0-e2e-test-report.md`](audits/2026-11-29-v1.0-e2e-test-report.md)。
 - ✅ 下线旧链路（2026-11-29）：删除 route / merge_filters / execute / atlas / agent 节点、查询 Skill 与执行器、`data_loader.py`（`servants_db.json` / `atlas_index.json`）、头像代理与下载、旧路由 Prompt 与契约、`LAPLACE_QUERY_PATH` 开关；`ExecutionResult` 移到 `server/graph/results.py`，效果 overlay 移到 `server/gamedata/effect_schema.py`；容器启动不再构建数据；后台配置编辑改为别名表；前端使用说明改为 1.0 能力。`config/effect_semantics.json` 继续由新数据层读取（overlay 合并留到 2.x 评估）。
 - ✅ 完整技术架构文档、1.0 更新日志（已写入 `demo/changelog-data.json`）与 AGENTS.md 修订：Laplace 2026-11-29 确认；冠位强化盘按全部满额计算（确认）。
-- ⏳ `develop → main` 合并与线上部署：需 Laplace 明确授权；部署前先把服务器同步服务更新到同一提交并运行一次同步（解析器 r6k），再按 AGENTS.md §11 部署应用。
+- ✅ 上线（2026-11-29，Laplace 授权）：main `8458b52`；同步服务更新到同一提交并同步一次（CN / JP 均 updated；JP 有明细的关卡阶段 6296 → 6162，警告级，待查）；应用按 §11 标准流程部署，健康检查 200，线上冒烟 4 题通过；回滚镜像 `laplace:pre-v1.0`，线上会话库备份 `/opt/laplace/backup-checkpoints-v1.0/`。CI 依赖检查改用 Python 标准库清单（修复 fcntl / gc / zlib 误报）。
 
 ## 1.0 范围（Laplace 2026-11-29）
 
@@ -209,4 +209,4 @@
 ## 当前进展与下一步
 
 - 已完成：R0–R5；R6（1.0 范围：R6.0–R6.5、R6.7–R6.9，共享队伍 660 支已发布）。新链路全部在开关后面，线上仍运行 main 旧版本。
-- 下一步：Laplace 确认架构文档、更新日志与 AGENTS.md 修订 → develop 合并 main → 更新同步服务并同步 → 部署应用（均需授权）。
+- v1.0 已上线（2026-11-29）。下一步：2.x 规划（见上）。
