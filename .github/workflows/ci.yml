@@ -47,7 +47,8 @@ jobs:
               declared.add(pkg)
 
           # 标准库 + 已知内置模块白名单（不需要在 requirements.txt 中声明）
-          STDLIB = {
+          # Python 3.10+ 自带完整标准库清单，避免手写白名单漏项（如 fcntl / gc / zlib）
+          STDLIB = set(sys.stdlib_module_names) | {
               '__future__',
               'os', 'sys', 're', 'json', 'time', 'uuid', 'pathlib', 'typing',
               'dataclasses', 'enum', 'abc', 'collections', 'functools', 'itertools',
