@@ -79,4 +79,5 @@ server/data/gamedata_sync_status.tmp
 
 # 配队预算结果包（ADR-040）：本机计算、经发布命令上传服务器，不进仓库
 server/data/farm_plans_*.sqlite
-server/data/farm_plans_*.building.sqlite
+server/data/farm_plans_*.building.sqlite*
+server/data/farm_plans_*.sqlite-journal
