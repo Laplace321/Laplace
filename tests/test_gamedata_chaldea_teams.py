@@ -75,3 +75,20 @@ def test_level_order_star_above_plus():
     from server.gamedata.event_names import _lv_key
 
     assert _lv_key("100★★★") > _lv_key("100+++") > _lv_key("100") > _lv_key("90++")
+
+
+def test_add_decodes_url_encoded_padding(tmp_path):
+    """缺陷类别：Chaldea 复制的链接把 base64 填充「=」编码为 %3D，未做 URL 解码导致解析失败（批量收集时发现）。"""
+    from urllib.parse import quote
+
+    raw_link = _link(5)
+    data = raw_link.split("data=", 1)[1]
+    padded = data + "=" * (-len(data[1:]) % 4)  # 补齐 base64 填充
+    link = f"https://chaldea.center/laplace/share?data={quote(padded, safe='')}&questId=5&phase=1&enemyHash=1_0_x"
+    assert "%3D" in link or padded == data
+    ok, msg = ct.add(link, quest_id=5, phase=1, team_no=1, raw=tmp_path)
+    assert ok, msg
+    ok, msg = ct.add(link.replace("questId=5", "questId=6"), quest_id=5, phase=1, team_no=2, raw=tmp_path)
+    assert not ok and "链接中的关卡" in msg
+    ok, msg = ct.add(link.replace("phase=1", "phase=3"), quest_id=5, phase=1, team_no=3, raw=tmp_path)
+    assert not ok and "链接中的阶段" in msg

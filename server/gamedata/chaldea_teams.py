@@ -23,6 +23,7 @@ import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 from server.gamedata.share_link import ShareLinkError, decode_share_link
 
@@ -74,8 +75,14 @@ def add(
     raw: Path | None = None,
 ) -> tuple[bool, str]:
     """校验并追加一支队伍；返回 (是否新增, 说明)。分享数据里的关卡必须与目标关卡一致。"""
-    data = link.split("data=", 1)[1] if "data=" in link else link
-    data = data.split("&", 1)[0].strip()
+    link = link.strip()
+    query: dict[str, list[str]] = {}
+    if "data=" in link:
+        # 完整链接：按 URL 解析（Chaldea 会把 base64 填充「=」编码成 %3D，必须解码）
+        query = parse_qs(urlparse(link if "://" in link else "https://x/?" + link.split("?", 1)[-1]).query)
+        data = (query.get("data") or [""])[0].strip()
+    else:
+        data = link
     try:
         decoded = decode_share_link(data)
     except ShareLinkError as exc:
@@ -83,6 +90,12 @@ def add(
     q = decoded.get("quest") or {}
     if q.get("id") and int(q["id"]) != quest_id:
         return False, f"分享数据中的关卡 {q['id']} 与目标关卡 {quest_id} 不一致"
+    link_quest = (query.get("questId") or [None])[0]
+    if link_quest and int(link_quest) != quest_id:
+        return False, f"链接中的关卡 {link_quest} 与目标关卡 {quest_id} 不一致"
+    link_phase = (query.get("phase") or [None])[0]
+    if link_phase and int(link_phase) != phase:
+        return False, f"链接中的阶段 {link_phase} 与目标阶段 {phase} 不一致"
     rec = {
         "source": SOURCE,
         "collected_at": datetime.now(UTC).date().isoformat(),
