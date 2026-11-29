@@ -170,7 +170,7 @@ async def test_clarify_save_pending_failure_does_not_break_main_flow():
 
 @pytest.mark.asyncio
 async def test_clarify_execution_clarification_saves_pending():
-    from server.skills.executor import ExecutionResult
+    from server.graph.results import ExecutionResult
 
     store = _make_session_store()
     fake_clarification = {
@@ -183,10 +183,6 @@ async def test_clarify_execution_clarification_saves_pending():
         servants=[],
         total_found=0,
         response_skill=None,
-        is_fallback=False,
-        accepted_skills=[],
-        rejected_skills=[],
-        execution_time_ms=1.0,
         clarification=fake_clarification,
         custom_context=None,
     )

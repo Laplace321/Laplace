@@ -138,7 +138,8 @@ async def restart_container():
 
 # 允许编辑的配置文件白名单
 _ALLOWED_CONFIGS = {
-    "nicknames.json",
+    "entity_aliases.json",
+    "event_aliases.json",
     "translations.json",
     "effect_overrides.json",
     "uvicorn_log_config.json",

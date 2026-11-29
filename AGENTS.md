@@ -164,7 +164,7 @@
 - **适用场景**：
   - 修改了 `server/` 下的 Python 代码、Prompt、配置文件
   - 修复了 Bug 且修复效果需要服务重启后才能验证
-  - 新增了数据构建逻辑（如 `data_loader.py`）并需要重新生成数据
+  - 改了事实库构建逻辑（`server/gamedata/` 解析器，记得递增 `PARSER_VERSION`）并需要重建事实库（`python -m server.gamedata build`）
   - 任何"改了代码但还没看到效果"的情况
 - **目的**：保证测试反馈的一致性，避免因缓存或未重载代码导致的"修复无效"假象；确保 AI 完成端到端的修复-验证闭环，而非把验证工作推给用户。
 
@@ -226,7 +226,7 @@
 
 ### 1. 数据后端预消化 (Pre-digestion First)
 - **准则**：严禁将原始的英文枚举值（如 `saber`, `upArts`）直接传递给 LLM。
-- **执行**：在 `server/main.py` 构建 Context 之前，必须通过 `CLASS_MAP` 或 `get_effect_translation` 完成中文化转换。
+- **执行**：L4 工具层（`server/gamedata/ir_exec.py`、`entity_view.py` 等）输出前必须经 `server/gamedata/naming.py` 完成中文化，交给 LLM 的上下文只含中文。
 - **目的**：杜绝 LLM 翻译幻觉，降低 Token 消耗。
 
 ### 2. 全链路日志追踪 (Structured Logging)
@@ -260,25 +260,23 @@
 - **执行**：
   1. 优先启用 OpenAI 兼容的 `response_format/json_schema` 模式。
   2. 必须包含 Pydantic 校验环节，严禁直接使用 `json.loads()` 的原始输出进入业务逻辑。
-  3. 任何路由契约的变更必须同步更新 `server/schemas.py`（`RoutingResponse` / `SkillCall`）。
-  4. 新增查询维度通过新建 Skill 模块实现，Skill 的 `params_schema` 定义参数契约，无需修改全局 Schema。
-- **目的**：确保 SkillExecutor 接收的数据绝对合法，消除解析幻觉和格式漂移。
+  3. 契约变更必须同步更新：链路分类器 `server/schemas.py`（`ClassifierResponse`）、查询中间语言 `server/gamedata/ir.py`（中文字段 Pydantic 模型，JSON Schema 由模型生成）。
+  4. 新增查询维度：在 `ir.py` 增加中文字段 → `ir_exec.py` 确定性执行 → `tests/fixtures/query_ir_eval.json` 补评测用例（ADR-037）。
+- **目的**：确保执行层接收的数据绝对合法，消除解析幻觉和格式漂移。
 
-### 5. Skill-Based Architecture 可扩展模式
-- **准则**：所有查询逻辑必须以独立 Skill 模块实现，通过 `@register_skill` 装饰器注册到 `SKILL_REGISTRY`，禁止在任何单体函数中堆积 if-else。
+### 5. 查询中间语言可扩展模式 (Query IR, v1.0)
+- **准则**：数据问题一律经「大模型写查询中间语言 → 程序确定性执行」完成（ADR-037）；禁止让大模型直接选内部函数、填写英文枚举，禁止在单体函数中按问题类型堆积 if-else。（v1.0 起旧的按维度拆分的查询 Skill 已下线。）
 - **执行**：
-  1. 每个查询维度（npCharge、className、traits 等）独立为一个 `QuerySkill` 子类文件，放在 `server/skills/query/` 下。
-  2. 使用 `@register_skill` 装饰器自动注册到 `SKILL_REGISTRY`。
-  3. `SkillExecutor` 负责按 domain 分组 AND 合并执行，保持核心调度逻辑精简。
-  4. 新增查询维度时，只需新建 Skill 文件 + 在 `server/skills/__init__.py` 追加导入，无需修改路由、执行器或 Prompt 逻辑。
-  5. 每个 Skill 可选提供 Pydantic `params_schema`，校验失败自动跳过并降级。
-- **目的**：控制单模块复杂度，降低未来新增礼装、关卡、素材等查询维度时的维护成本。
+  1. 查询中间语言契约在 `server/gamedata/ir.py`（中文字段），执行在 `server/gamedata/ir_exec.py`，结果状态只有「结果 / 澄清 / 暂不支持 / 无法执行」四种。
+  2. 新增能力按层落位（§17）：数据 → L2，语义 / 用语 → L3 配置，查询维度 → L4 IR 字段，计算 → L5 `server/calc/`，路由与回答 → L6 Prompt / 节点。
+  3. 规划 Prompt 的示例与规则在 `server/prompts.py`；新增字段时补充一条示例并在评测集加用例。
+- **目的**：控制复杂度，保证每类问题只有一个可信的实现，回答只引用程序计算结果。
 
 ### 6. 知识与配置分离原则
 - **准则**：稳定领域知识与可运营配置必须物理隔离。
 - **执行**：
   1. `server/knowledge/` — 存放 `sync_chaldea.py` 从 Chaldea Dart 源码提取的领域知识，**严禁手工编辑**。
-     - 主要是 build-time 消费（由 `data_loader.py` 生成 Materialized View）
+     - 主要是 build-time 消费（由 `server/gamedata/builder.py` 构建事实库）
      - 允许 runtime 读取，但仅限「查询输入映射」场景（如中文→英文效果名反查）
      - 无代码消费的纯参考文件应移到 `docs/reference/`
   2. `server/config/` — 存放可运营配置（昵称、术语映射、展示规则、Prompt 片段），支持热更新。
@@ -287,15 +285,15 @@
   5. **Effect Schema Overlay 机制（绝对纪律）**：
      - `server/knowledge/effect_schema.json` 由 `sync_chaldea.py` **自动生成**，每次同步会整体覆盖，**严禁在其中手工添加任何内容**。
      - 所有手工业务扩展（虚拟复合效果如 `damageBoost`/`damageShield`、翻译修正、自定义效果分组）**必须**放入 `server/config/effect_overrides.json`。
-     - `data_loader.py` 的 `merge_effect_overlay()` 函数负责在 runtime 将 overlay 合并到 schema 之上。**同名效果以 overlay 为准（覆盖）**，新效果追加到末尾。
-     - 所有读取 `effect_schema.json` 的位置（`main.py`、`prompts.py`、Skill 模块等）**必须**经过 `merge_effect_overlay()` 合并后再使用，禁止直接使用原始 schema 数据。
+     - `server/gamedata/effect_schema.py` 的 `merge_effect_overlay()` 负责在 runtime 将 overlay 合并到 schema 之上。**同名效果以 overlay 为准（覆盖）**，新效果追加到末尾。
+     - 所有读取 `effect_schema.json` 的位置（`server/gamedata/catalog.py` 等）**必须**经过 `load_effect_schema()` / `merge_effect_overlay()` 合并后再使用，禁止直接使用原始 schema 数据。
      - 新增虚拟复合效果时，只需编辑 `server/config/effect_overrides.json`，无需修改任何代码。
 - **目的**：知识更新与配置维护解耦，确保 `sync_chaldea.py` 重新同步时不会覆盖手工业务扩展。
 
 ### 7. Chaldea 依赖边界
 - **准则**：`chaldea-center/chaldea` 不是 runtime 强依赖，仅 `sync_chaldea.py` 更新领域知识时需要。
 - **执行**：
-  1. 普通运行只依赖已生成的 `server/knowledge/*.json` 与 `server/data/servants_db.json`。
+  1. 普通运行只依赖已生成的 `server/knowledge/*.json` 与事实库 `server/data/gamedata_{CN,JP}.sqlite`。
   2. 重新同步 Schema Mirror 时，从 https://github.com/chaldea-center/chaldea.git 拉取源码。
   3. 支持通过 `CHALDEA_SRC_PATH` 环境变量指定源码路径，默认 `chaldea-center/chaldea`。
   4. README 必须明确说明依赖边界，避免新人误解。
@@ -312,23 +310,21 @@
 ### 9. 前端零技术术语 (User-Facing Sanitization)
 - **准则**：**[绝对纪律]** 用户在前端页面上能看到的任何文本，包括 SSE thinking steps、错误提示、卡片数据、LLM 生成回复，**严禁**出现面向开发者的技术术语。
 - **执行**：
-  1. **SSE 事件预消化**：后端向前端推送的所有 SSE 事件，必须使用中文用户语言，禁止暴露原始的 `skill_name`（如 `search_by_effect`）、英文参数名（如 `subStatePositive`）、内部函数名等。使用 `_describe_filters()` 等翻译函数在推送前完成中文化。
+  1. **SSE 事件预消化**：后端向前端推送的所有 SSE 事件（thinking、clarification 等），必须使用中文用户语言，禁止暴露内部节点名、英文参数名（如 `subStatePositive`）、函数名等；查询说明取自 L4 执行结果的中文「查询」描述。
   2. **LLM Context 全中文化**：传给 LLM 的 `context_data` 中所有 JSON key 和 value 必须全部使用中文。英文 key（如 `skillEffects`、`top_results_details`）会被 LLM 当作词汇引用到回复中，导致技术术语泄露。禁止包含原始英文 Skill 名或参数值。
   5. **业务语义优先，禁止系统语义**：LLM 的回复必须始终使用业务语义（玩家自然语言），禁止使用系统语义（开发者视角的实现细节）。例如：「这里列举其中 5 位代表」✅ vs 「第6位未在JSON中呈现」❌。Generation Prompt 必须包含对应强约束。
-  3. **前端映射兜底**：前端 `SKILL_DISPLAY_NAMES` 等映射表必须覆盖所有已注册的 Skill。新增 Skill 时必须同步更新前端映射，但后端预消化是第一道防线，前端映射仅作兜底。
-  4. **新增 Skill 检查清单**：每次新增 Skill 模块时，必须检查以下位置是否需要同步更新：
-     - `server/main.py` → `_describe_filters()` 新增中文描述分支
-     - `demo/app.js` → `SKILL_DISPLAY_NAMES` 新增中文映射
+  3. **新增查询能力检查清单**：新增查询中间语言字段或计算类型时，检查 L4 输出是否全中文（无 ID、无英文枚举）、`server/prompts.py` 的生成原则是否覆盖新结果的条件与假设说明、评测集是否断言「不出现内部术语」。
 - **目的**：确保用户体验始终是面向玩家的自然语言，杜绝技术实现细节泄露到用户界面。
 
 ### 10. 部署数据一致性 (Deploy Data Consistency)
-- **准则**：代码变更可能影响 `servants_db.json` 的构建输出（如新增特性合并逻辑），部署时必须确保数据与代码版本一致。
+- **准则**：事实库由同步服务构建（v1.0），代码与数据版本必须一致。
 - **执行**：
-  1. `Dockerfile` 通过 `BUILD_VERSION` ARG 在构建时写入 `/app/.build_version` 版本戳。
-  2. `docker-entrypoint.sh` 启动时对比版本戳与 `server/data/.data_build_version`，不一致则自动重建数据库。
-  3. 构建镜像时**必须**传入 `--build-arg BUILD_VERSION=$(git rev-parse --short HEAD)`，否则版本戳为 `unknown`，每次启动都会触发重建。
-  4. `REFRESH_DATA_ON_START=1` 仍可作为手动强制刷新的手段。
-- **目的**：杜绝「代码更新但数据陈旧」导致的线上功能异常（如 traitAdd 合并逻辑上线后旧数据缺少兽科特性）。
+  1. 事实库 `gamedata_{CN,JP}.sqlite` 由线上同步服务 `python -m server.gamedata sync`（`deploy/gamedata-sync/`）构建并原子替换到挂载的 `server/data/`；解析器版本 `PARSER_VERSION` 或效果配置指纹变化时，同步会自动重建。
+  2. 应用容器启动**不构建数据**（`docker-entrypoint.sh` 只检查事实库与共享队伍数据包是否存在）。
+  3. 部署含解析器 / 效果配置变更的版本时，必须先把同步服务更新到同一提交并运行一次同步（与应用部署一样需 Laplace 授权），确认 JP / CN 均 updated、无诊断问题后再部署应用。
+  4. 构建镜像时仍传入 `--build-arg BUILD_VERSION=$(git rev-parse --short HEAD)`，用于启动日志与排障。
+  5. 共享队伍数据包 `shared_teams.sqlite` 经 `python -m server.gamedata.chaldea_teams publish` 发布（见 §18）。
+- **目的**：杜绝「代码更新但数据陈旧」导致的线上功能异常。
 
 ### 11. 线上部署操作规范 (Production Deploy Discipline)
 - **准则**：**[绝对纪律]** 部署到线上时，必须严格遵循以下端口映射和健康检查流程，禁止凭记忆执行。
@@ -459,6 +455,36 @@
   | `server/llm/provider.py` → `chat_completion()` | `server/llm/provider.py` → `chat_completion_stream()` |
   | `server/pipeline.py` → `_handle_guide_pipeline()` | `server/pipeline.py` → `stream_event_generator()` 链路 C 分支 |
 - **目的**：确保流式与非流式路径行为一致，避免功能漂移。此约束已同步记录到记忆系统 `feedback_bc_generation_adapter_decoupling.md`。
+
+### 16. 计划阶段文档同步纪律 (Plan-Phase Documentation Sync)
+- **准则**：**[绝对纪律]** 实施计划（如 `docs/REFACTOR_PLAN.md` 的每个阶段）中的每一张计划，都必须把文档同步作为交付的一部分，而不是事后补做。这是保障项目实施计划与开源文档一致性的关键步骤。
+- **执行**：每个阶段结束前必须完成：
+  1. **架构图**：同步 `docs/architecture.html` 与 `docs/architecture.json`（版本号、最后更新日期一致，见 §13）。
+  2. **需求描述**：更新 `需求描述.md` 路线图中对应阶段的状态。
+  3. **更新日志**：`docs/CHANGELOG.md` 追加里程碑；有玩家可见变化时按 §14 生成 `demo/changelog-data.json`（文案需用户确认），无玩家可见变化时在计划中注明。
+  4. **计划看板**：更新计划文档中的阶段状态、验收结果与下一步。
+  5. 阶段未完成上述同步，不得标记为完成，也不得合并到 `develop`。
+  6. **自上而下审计**：对本阶段影响的玩家问题类型，更新 `docs/audits/` 中「问题类型 → L6 → L4 → L3 → L2 → L1」调用关系表，标出遗漏环节。
+  7. **缺陷导向测试**：新能力须补「场景 × 缺陷类别」正例与反例（断言不出现某类缺陷，而非只断言最终结果）；可泛化的缺陷写成 `server/gamedata/audit.py` 的全量检查，棘轮基线只允许下降。
+- **目的**：避免代码领先文档、计划与现状脱节，让开源读者与 Agent 始终读到真实进度；避免只用单个案例验证模型是否充分。
+
+### 17. 分层修复纪律 (Fix at the Layer of Origin)
+- **准则**：**[绝对纪律]** 问题在哪一层产生，就在哪一层修复；上层不得替下层打补丁。v0.6 分层定义见 [ADR-035](docs/adr/ADR-035-v06-layered-architecture.md)：L0 数据源 → L1 同步层 → L2 事实层 → L3 语义层 → L4 工具层 → L5 计算层 → L6 编排层 → L7 展示层。
+- **执行**：
+  1. **先归层再动手**：修复任何数据或回答错误前，先判断根因所在层，并在提交说明中写明。
+  2. **典型归属**：字段缺失、版本/等级丢失 → L2；效果含义、单位、数值归属、命名规则 → L3；输出不全、出现 ID 或英文枚举、条件未写明 → L4；是否追问、回答是否忠于事实 → L6；页面呈现 → L7。
+  3. **禁止的补丁方式**：在 Prompt、上下文拼装、前端映射或单个工具里针对个别效果 / 个别从者写特例来掩盖下层错误。
+  4. **回归测试放在根因层**：修复必须附带根因层的测试；同类问题优先写成覆盖全量数据的不变量检查（见 `tests/test_gamedata_invariants.py`）。
+- **目的**：避免同一语义在多处各实现一次而产生分歧（旧架构「2 名 vs 43 名」的根因），让每层只有一个可信的实现。
+
+### 18. Chaldea 共享队伍收集 SOP (Shared Teams Collection)
+- **准则**：配队推荐以 Chaldea 共享队伍为主、模拟器为兜底（[ADR-042](docs/adr/ADR-042-shared-teams-first.md)）。收集共享队伍**必须**按 [`docs/sop/chaldea-shared-teams.md`](docs/sop/chaldea-shared-teams.md) 执行。
+- **执行**：
+  1. 首选 `python -m server.gamedata.chaldea_teams fetch` 经 Chaldea 队伍接口收集（Laplace 2026-11-29 授权；User-Agent 如实标注 LaplaceBot，每关一次请求、间隔数秒，只收待收关卡）；接口不可用时改用本机 Chaldea 界面操作（Cindy「自动操作电脑」），有人正在用电脑时暂停，不抢前台。
+  2. 只保存队伍本身与界面上的队伍编号、点赞数；**不保存上传者昵称、ID 等个人信息**；样本存 `server/data/raw/chaldea_teams/`，不进 Git。
+  3. 范围：冠位戴冠战每个职阶的最终本（100★★★；每职阶 1 个关卡、Extra Ⅰ/Ⅱ 各 2 个，限时版与常驻版视为同一关卡）+ 日服自「最終物資補給作戦」起每个活动的最终本（除高难本外等级最高，通常 90++）；每周检查一次新增活动；每个关卡取前 30 支。
+  4. 收集后先去重、用解码器校验，再构建数据包并经发布命令上传服务器。
+- **目的**：让配队推荐基于真实通关的社区队伍，流程可重复、可中断续做。
 
 ## 敏感信息防护 (Secret Protection)
 

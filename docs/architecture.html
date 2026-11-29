@@ -3,27 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Laplace — 系统架构文档</title>
-<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
-<script>
-window.addEventListener('DOMContentLoaded', function () {
-  if (window.mermaid) {
-    mermaid.initialize({
-      startOnLoad: true,
-      theme: 'dark',
-      themeVariables: {
-        background: '#0a0e17',
-        primaryColor: '#1a2332',
-        primaryTextColor: '#e2e8f0',
-        primaryBorderColor: '#38bdf8',
-        lineColor: '#94a3b8',
-        secondaryColor: '#0d1117',
-        tertiaryColor: '#111827'
-      }
-    });
-  }
-});
-</script>
+<title>Laplace v1.0 — 系统架构文档</title>
 <style>
 :root {
   --bg-primary: #0a0e17;
@@ -202,617 +182,617 @@ li { margin-bottom: 0.3rem; }
 </head>
 <body>
 
-<h1>LAPLACE <span class="version-badge">v0.5.0</span></h1>
+<h1>LAPLACE <span class="version-badge">v1.0</span></h1>
 <p class="subtitle">系统架构与业务流转文档 — 面向开发者 &nbsp;|&nbsp; <a href="product-showcase.html" style="color:var(--green);">产品功能展示 →</a></p>
-<p style="color: var(--text-muted); font-size: 0.85rem;">最后更新：2026-06-12 &nbsp;|&nbsp; 本文档随每次架构/流程迭代同步更新</p>
+<p style="color: var(--text-muted); font-size: 0.85rem;">版本：1.0 &nbsp;|&nbsp; 最后更新：2026-11-29 &nbsp;|&nbsp; 机器可读版本：<a href="architecture.json">architecture.json</a> &nbsp;|&nbsp; 历史演进见 <a href="CHANGELOG.md">CHANGELOG.md</a> 与 <a href="REFACTOR_PLAN.md">REFACTOR_PLAN.md</a></p>
 
-<!-- 目录 -->
 <div class="toc">
 <div class="toc-title">目录</div>
 <ul>
   <li><a href="#overview">1. 系统概览</a></li>
   <li><a href="#tech-stack">2. 技术栈</a></li>
-  <li><a href="#layered-arch">3. 分层架构</a></li>
-  <li><a href="#graph-engine">3.5 自研 DAG 图引擎与多轮对话（v0.5.0）</a></li>
-  <li><a href="#request-flow">4. 核心请求处理流程</a></li>
-  <li><a href="#skill-arch">5. Skill-Based Architecture</a></li>
-  <li><a href="#llm-layer">6. LLM 调度层</a></li>
-  <li><a href="#data-layer">7. 数据层</a></li>
-  <li><a href="#agent-fallback">8. Agent 兜底系统</a></li>
-  <li><a href="#logging">9. 日志追踪系统</a></li>
-  <li><a href="#deploy">10. 部署架构</a></li>
-  <li><a href="#file-map">11. 目录结构</a></li>
+  <li><a href="#layers">3. 分层架构 L0–L7（ADR-035）</a></li>
+  <li><a href="#request-flow">4. 请求处理流程（图引擎）</a></li>
+  <li><a href="#query-ir">5. 查询中间语言 Query IR（ADR-037）</a></li>
+  <li><a href="#multiturn">6. 多轮对话与澄清</a></li>
+  <li><a href="#calc">7. 计算层与增益口径（R6.8）</a></li>
+  <li><a href="#teams">8. 配队推荐：Chaldea 共享队伍（ADR-042）</a></li>
+  <li><a href="#guide-share">9. 攻略检索与分享链接讲解</a></li>
+  <li><a href="#llm">10. LLM 调度层</a></li>
+  <li><a href="#data">11. 数据层与数据运维</a></li>
+  <li><a href="#observability">12. 可观测性、限流与后台</a></li>
+  <li><a href="#api">13. API 端点</a></li>
+  <li><a href="#config">14. 配置与知识文件</a></li>
+  <li><a href="#deploy">15. 部署架构</a></li>
+  <li><a href="#file-map">16. 目录结构</a></li>
+  <li><a href="#extend">17. 如何新增能力</a></li>
+  <li><a href="#migration">18. 从旧版迁移（1.0 已移除）</a></li>
+  <li><a href="#roadmap">19. 2.x 路线图</a></li>
+  <li><a href="#adr">20. ADR 索引</a></li>
 </ul>
 </div>
 
-<!-- 1. 系统概览 -->
+<!-- 1 -->
 <h2 id="overview">1. 系统概览</h2>
 <div class="card">
-<p><strong>Laplace</strong> 是一个 <strong>AI Native</strong> 的对话式 FGO（Fate/Grand Order）数据助手。用户通过自然语言提问，系统自动解析意图、检索数据库、生成结构化回答。</p>
-<p>核心设计理念：<strong>Two-Step RAG</strong>（路由 + 生成）架构，以 <strong>Skill-Based Architecture</strong> 实现可扩展的查询能力，配合 <strong>OneShot 优先 + Agent 兜底</strong> 的混合路由策略。</p>
+<p><strong>Laplace</strong> 是一个 AI Native 的对话式 FGO（Fate/Grand Order）助手。玩家用自然语言提问，系统先判断问题类型；数据类问题由大模型写出一份<strong>中文字段的结构化查询（Query IR）</strong>，程序校验后在本地<strong>事实库</strong>上确定性执行（必要时调用<strong>计算器</strong>），最后由大模型把全中文、带依据的结果讲给玩家。</p>
+<p>v1.0 的核心原则：<strong>大模型只负责「理解问题」与「转述结果」，事实与计算全部由程序完成</strong>；每一层只有一个可信实现，问题在哪一层产生就在哪一层修复（AGENTS.md §17）。</p>
 </div>
 <div class="grid-3">
-  <div class="card">
-    <div class="card-title">对话式交互</div>
-    <p>自然语言输入，无需记忆指令语法。支持 JSON API 和 SSE 流式两种端点。</p>
-  </div>
-  <div class="card">
-    <div class="card-title">Skill 可扩展</div>
-    <p>查询逻辑以独立 Skill 模块实现，新增维度只需新建文件 + 注册，无需改动核心路由。</p>
-  </div>
-  <div class="card">
-    <div class="card-title">多层降级</div>
-    <p>OneShot 路由 → Routing Fallback → Execution Fallback → Agent 多轮兜底，保证回复质量。</p>
-  </div>
+  <div class="card"><div class="card-title">资料查询</div><p>从者 / 礼装按效果、数值、职阶、特性等组合筛选与排序；详情、对比；关卡与敌人、活动与商店、卡池 UP、道具用途与掉落、素材需求；国服 / 日服与「日服有国服没有」。</p></div>
+  <div class="card"><div class="card-title">计算</div><p>羁绊（单场与所需场次、最大羁绊配队）、首回合 NP、宝具伤害与逐波击破、给定编队的周回 3T 验证（逐回合操作）。</p></div>
+  <div class="card"><div class="card-title">配队与攻略</div><p>冠位戴冠战与活动最终本的 Chaldea 共享队伍推荐；Chaldea 分享链接讲解；冠位戴冠战等攻略文档检索问答。</p></div>
 </div>
 
-<!-- 2. 技术栈 -->
+<!-- 2 -->
 <h2 id="tech-stack">2. 技术栈</h2>
 <div class="grid-2">
   <div class="card">
     <div class="card-title">后端</div>
     <ul>
-      <li><span class="tag tag-blue">Python 3.12</span> 运行时</li>
-      <li><span class="tag tag-blue">FastAPI</span> Web 框架 + ASGI</li>
-      <li><span class="tag tag-blue">Pydantic v2</span> 数据校验与 Schema 契约</li>
-      <li><span class="tag tag-blue">Uvicorn</span> ASGI 服务器</li>
-      <li><span class="tag tag-purple">DashScope SDK</span> + <span class="tag tag-purple">OpenAI SDK</span> 双 LLM 适配</li>
-      <li><span class="tag tag-green">Ruff</span> Lint + Format</li>
-      <li><span class="tag tag-green">Pytest</span> 测试框架</li>
+      <li><span class="tag tag-blue">Python 3.12</span> 运行时（Docker 镜像 <code>python:3.12-slim</code>）</li>
+      <li><span class="tag tag-blue">FastAPI + Uvicorn</span> ASGI 服务，JSON 与 SSE 两类对话端点</li>
+      <li><span class="tag tag-blue">Pydantic v2</span> Query IR 与分类器输出的强契约</li>
+      <li><span class="tag tag-green">SQLite</span> 事实库、共享队伍数据包、会话检查点、BI 索引</li>
+      <li><span class="tag tag-purple">OpenAI SDK / DashScope SDK</span> 多提供商 LLM 适配</li>
+      <li><span class="tag tag-yellow">rank-bm25</span> 攻略文档检索</li>
+      <li><span class="tag tag-green">自研 StateGraph</span> 声明式 DAG 图引擎（零外部依赖，ADR-028）</li>
     </ul>
   </div>
   <div class="card">
-    <div class="card-title">前端 &amp; 部署</div>
+    <div class="card-title">前端 / 运维 / 工程</div>
     <ul>
-      <li><span class="tag tag-yellow">Vanilla JS</span> + <span class="tag tag-yellow">HTML/CSS</span> 无框架前端</li>
-      <li><span class="tag tag-yellow">SSE</span> Server-Sent Events 流式推送</li>
-      <li><span class="tag tag-orange">Docker</span> 容器化部署</li>
-      <li><span class="tag tag-orange">Nginx</span> 反向代理</li>
-      <li><span class="tag tag-green">Atlas Academy API</span> FGO 数据源</li>
+      <li><span class="tag tag-orange">Vanilla JS + HTML/CSS</span> <code>demo/</code> 对话页，SSE 流式渲染，<code>marked.min.js</code> 渲染 Markdown</li>
+      <li><span class="tag tag-orange">admin/</span> 管理后台（环境变量、配置文件、监控、日志）</li>
+      <li><span class="tag tag-blue">Docker + nginx</span> 线上部署；<code>deploy/local/</code> 本机类线上环境</li>
+      <li><span class="tag tag-blue">cron</span> 每 6 小时事实库同步（<code>deploy/gamedata-sync/</code>）</li>
+      <li><span class="tag tag-red">Bark / Telegram</span> 告警</li>
+      <li><span class="tag tag-green">Ruff + Pytest</span> lint、格式与回归测试（依赖唯一来源 <code>server/requirements.txt</code>）</li>
     </ul>
   </div>
 </div>
 
-<!-- 3. 分层架构 -->
-<h2 id="layered-arch">3. 分层架构</h2>
+<!-- 3 -->
+<h2 id="layers">3. 分层架构 L0–L7（ADR-035）</h2>
+<p>v1.0 按 <a href="adr/ADR-035-v06-layered-architecture.md">ADR-035</a> 分为八层。下层只提供事实与能力，上层不得替下层打补丁（§17 分层修复纪律）。</p>
+
 <div class="layer-diagram">
-  <div class="layer l-api">
-    <strong>API 层</strong> — FastAPI 端点（JSON API + SSE Stream）、CORS、Rate Limiter、Admin 路由
-    <br><code>server/main.py</code>
-  </div>
-  <div class="layer l-route">
-    <strong>路由层</strong> — LLM OneShot 意图路由、Preset 展开、前端直传、Pydantic Schema 校验
-    <br><code>server/pipeline.py</code> · <code>server/prompts.py</code> · <code>server/schemas.py</code>
-  </div>
-  <div class="layer l-exec">
-    <strong>执行层</strong> — SkillExecutor（参数校验 → domain 分组 → AND 合并）、QuerySkill / ResponseSkill
-    <br><code>server/skills/executor.py</code> · <code>server/skills/query/*</code> · <code>server/skills/response/*</code>
-  </div>
-  <div class="layer l-data">
-    <strong>数据层</strong> — servants_db.json（Materialized View）、knowledge/（Schema Mirror）、config/（可运营配置）
-    <br><code>server/data_loader.py</code> · <code>server/query_executor.py</code> · <code>server/translation.py</code>
-  </div>
-  <div class="layer l-gen">
-    <strong>生成层</strong> — Context 预消化构建、ResponseSkill Prompt、LLM RAG 生成
-    <br><code>server/context_builder.py</code> · <code>server/llm/</code>
-  </div>
+  <div class="layer l-api">L7 展示层 — demo/ 对话页 · SSE 事件（thinking / clarification / delta / done / error）· admin/ 后台 · server/main.py 的 /api 端点</div>
+  <div class="layer l-route">L6 编排层 — server/pipeline.py 图 · server/edges.py 条件边 · server/nodes/（classify · query_ir · share_link · guide · clarify · fallback · generate）· server/prompts.py · server/llm/</div>
+  <div class="layer l-exec">L5 计算层 — server/calc/：羁绊 · 首回合 NP · 伤害 · NP 回收 · 3T 战斗模拟 · 战斗外增益口径（boards）· 配队预算 / 现场推荐（保留，1.0 未启用）</div>
+  <div class="layer l-exec">L4 工具层 — query.py · entity_view.py · content_query.py · ir.py（Query IR 契约）· ir_exec.py（确定性执行）· share_link.py · chaldea_teams 检索 · calc/*_view.py 中文投影</div>
+  <div class="layer l-data">L3 语义层 — catalog.py 效果目录 · effect_schema.py overlay · targets.py · naming.py · quest_terms.py · event_names.py · coronation.py · server/config/*.json</div>
+  <div class="layer l-data">L2 事实层 — ingest.py · quests.py · content.py · constants.py · battle_field.py · store.py → gamedata_JP.sqlite / gamedata_CN.sqlite</div>
+  <div class="layer l-gen">L1 同步层 — snapshot.py · mooncell.py · builder.py · sync.py · chaldea_teams.py（fetch / build / publish）</div>
+  <div class="layer l-gen">L0 数据源 — Atlas Academy（JP / CN 导出 + 单关卡 / 技能 / 场地 AI 接口）· Mooncell（fgo.wiki）· Chaldea 共享队伍（api.chaldea.center）</div>
 </div>
 
-<!-- 3.5 v0.5.0 图引擎升级 -->
-<h2 id="graph-engine">3.5 自研 DAG 图引擎与多轮对话（v0.5.0）</h2>
-<div class="card">
-<p>v0.5.0 引入自研 <strong>StateGraph</strong>（约 280 行，零外部依赖），将原本散落在 <code>main.py</code> / <code>pipeline.py</code> 的硬编码三管线重构为<strong>声明式 DAG 节点 + 条件边</strong>，并在此基础上实现 <strong>多轮对话状态机</strong> 与 <strong>SSE 节点级实时推送</strong>。</p>
-<p>核心收益：① 节点单一职责、可测试 ② 节点级 trace_id 追踪 ③ 流式与同步统一 API ④ Checkpointer 支持 interrupt / resume 续跑。</p>
-</div>
-
-<h3>3.5.1 Pipeline A 完整图拓扑</h3>
-<p>下图展示 Pipeline A 完整流程图（含 multi-turn 路径与 bail_out 集中分发）：</p>
-<div class="mermaid">
-flowchart TD
-    Start([用户输入]) --> API[FastAPI 入口<br/>main.py]
-    API -->|JSON /api/chat| HSM[handle_skill_mode]
-    API -->|SSE /api/chat/stream| SCE[stream_chat_events]
-    HSM --> Disp{路径分发}
-    SCE --> Disp
-    Disp -->|confirmation_id 直达| ConfStream[confirmation_stream_graph]
-    Disp -->|preset_name 直传| Direct[direct_graph]
-    Disp -->|普通对话| FullA[Pipeline A 完整图]
-
-    FullA --> Classify[classify_node<br/>Stage 0 分类器]
-    Classify -->|链路 B| Atlas[atlas_node]
-    Classify -->|链路 C| Guide[guide_node]
-    Classify -->|低置信度| AgentFB[agent_fallback_node]
-    Classify -->|MINOR/CORRECTION + prev_turn| Merge[merge_filters_node]
-    Classify -->|A 主路径| Route[route_node<br/>LLM OneShot]
-
-    Merge --> Execute[execute_node<br/>SkillExecutor]
-    Route -->|skill_calls| Execute
-    Route -->|clarification| Clarify[clarify_node]
-    Route -->|bail_out| Dispatch{_dispatch_bail_out}
-
-    Execute -->|成功| Generate[generate_node<br/>流式生成]
-    Execute -->|空 + can_clarify| Clarify
-    Execute -->|空 + 不可澄清| Template[template_fallback_node]
-
-    Generate -->|成功| End([结束])
-    Generate -->|超时/失败| AgentFB
-
-    Dispatch -->|AGENT_REASONS| AgentFB
-    Dispatch -->|CLARIFY_REASONS| Clarify
-    Dispatch -->|TEMPLATE_REASONS| Template
-
-    AgentFB --> End
-    Clarify --> End
-    Template --> End
-    Atlas --> End
-    Guide --> End
-</div>
-
-<h4>核心 API（StateGraph）</h4>
 <table>
-<tr><th>方法</th><th>说明</th></tr>
-<tr><td><code>add_node(name, fn)</code></td><td>注册同步/异步普通节点，节点 fn 接收 state 返回 partial state 更新</td></tr>
-<tr><td><code>add_stream_node(name, fn)</code></td><td>注册流式节点，fn 是 async generator，逐条 yield SSE 事件</td></tr>
-<tr><td><code>add_edge(src, dst)</code></td><td>添加无条件静态边</td></tr>
-<tr><td><code>add_conditional_edge(src, router_fn, mapping)</code></td><td>添加条件分发边，router_fn(state) 返回 mapping key</td></tr>
-<tr><td><code>run(state, thread_id)</code></td><td>同步执行整个图，返回最终 state（用于 JSON 端点）</td></tr>
-<tr><td><code>run_stream(state, thread_id)</code></td><td>流式执行，async iterator yield 事件（用于 SSE 端点）</td></tr>
-<tr><td><code>resume(thread_id, payload)</code></td><td>从 interrupt 检查点恢复执行（clarification 续跑）</td></tr>
+<tr><th>层</th><th>职责</th><th>主要文件</th><th>典型问题归属（§17）</th></tr>
+<tr><td>L0 数据源</td><td>外部原始数据</td><td>Atlas <code>api.atlasacademy.io/export</code> 与 <code>/nice/{区服}/…</code>；Mooncell <code>fgo.wiki/api.php</code>；Chaldea <code>api.chaldea.center/api/v1/teams/</code></td><td>上游数据本身有误 → 记录并在 L1/L2 兼容</td></tr>
+<tr><td>L1 同步层</td><td>快照下载、哈希变更检测、原子发布；Mooncell 中文名 / 昵称 / 活动页增量同步；共享队伍收集</td><td><code>server/gamedata/snapshot.py</code>、<code>mooncell.py</code>、<code>builder.py</code>、<code>sync.py</code>、<code>chaldea_teams.py</code></td><td>同步范围缺失、快照陈旧</td></tr>
+<tr><td>L2 事实层</td><td>原生结构映射为不可变事实，保留原始整数与全部等级轴，写入 SQLite 事实库</td><td><code>server/gamedata/model.py</code>、<code>ingest.py</code>、<code>quests.py</code>、<code>content.py</code>、<code>constants.py</code>、<code>battle_field.py</code>、<code>store.py</code></td><td>字段缺失、版本 / 等级丢失</td></tr>
+<tr><td>L3 语义层</td><td>效果含义、单位、作用对象、中文命名、玩家用语（关卡类别、活动简称、冠位戴冠战说法）</td><td><code>server/gamedata/catalog.py</code>、<code>effect_schema.py</code>、<code>targets.py</code>、<code>naming.py</code>、<code>quest_terms.py</code>、<code>event_names.py</code>、<code>coronation.py</code>；<code>server/config/</code>；<code>server/knowledge/</code></td><td>效果含义、单位、数值归属、命名规则</td></tr>
+<tr><td>L4 工具层</td><td>通用查询与全中文投影（无内部 ID / 英文枚举，条件写明）；Query IR 校验与执行</td><td><code>server/gamedata/query.py</code>、<code>entity_view.py</code>、<code>content_query.py</code>、<code>ir.py</code>、<code>ir_exec.py</code>、<code>share_link.py</code>；<code>server/calc/*_view.py</code></td><td>输出不全、出现 ID 或英文、条件未写明</td></tr>
+<tr><td>L5 计算层</td><td>按公开规则独立实现的计算器，结果附分步依据（ADR-034）</td><td><code>server/calc/</code></td><td>公式、口径、模拟错误</td></tr>
+<tr><td>L6 编排层</td><td>分类、规划、澄清、降级、生成；多轮状态</td><td><code>server/pipeline.py</code>、<code>server/edges.py</code>、<code>server/nodes/</code>、<code>server/prompts.py</code>、<code>server/graph/</code>、<code>server/llm/</code></td><td>是否追问、回答是否忠于事实</td></tr>
+<tr><td>L7 展示层</td><td>页面、SSE 渲染、后台</td><td><code>demo/</code>、<code>admin/</code>、<code>server/main.py</code>、<code>server/admin/</code></td><td>页面呈现</td></tr>
 </table>
 
-<h4>图实例缓存</h4>
+<!-- 4 -->
+<h2 id="request-flow">4. 请求处理流程（图引擎）</h2>
+<p>所有对话请求走同一张图（<code>server/pipeline.py</code> 的 <code>_build_graph</code>）。JSON 与流式拓扑一致，流式版把 <code>guide</code> / <code>generate</code> 换成流式节点（<code>add_stream_node</code>）。条件边全部是不做 IO 的纯函数（<code>server/edges.py</code>）。</p>
+
+<div class="card" style="overflow-x:auto;">
+<svg viewBox="0 0 980 430" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Noto Sans SC, sans-serif" font-size="13">
+  <defs>
+    <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#64748b"/></marker>
+  </defs>
+  <!-- entry -->
+  <rect x="10" y="185" width="120" height="50" rx="8" fill="rgba(56,189,248,0.12)" stroke="#38bdf8"/>
+  <text x="70" y="207" fill="#38bdf8" text-anchor="middle">请求</text>
+  <text x="70" y="225" fill="#94a3b8" text-anchor="middle" font-size="11">/api/chat(/stream)</text>
+  <rect x="170" y="185" width="130" height="50" rx="8" fill="rgba(167,139,250,0.12)" stroke="#a78bfa"/>
+  <text x="235" y="207" fill="#a78bfa" text-anchor="middle">classify</text>
+  <text x="235" y="225" fill="#94a3b8" text-anchor="middle" font-size="11">A/B/C/FALLBACK + turn_type</text>
+  <line x1="130" y1="210" x2="168" y2="210" stroke="#64748b" marker-end="url(#arr)"/>
+  <!-- branches -->
+  <rect x="380" y="20" width="150" height="50" rx="8" fill="rgba(52,211,153,0.12)" stroke="#34d399"/>
+  <text x="455" y="42" fill="#34d399" text-anchor="middle">share_link</text>
+  <text x="455" y="60" fill="#94a3b8" text-anchor="middle" font-size="11">消息含 Chaldea 分享链接</text>
+  <rect x="380" y="120" width="150" height="50" rx="8" fill="rgba(52,211,153,0.12)" stroke="#34d399"/>
+  <text x="455" y="142" fill="#34d399" text-anchor="middle">query_ir</text>
+  <text x="455" y="160" fill="#94a3b8" text-anchor="middle" font-size="11">链路 A / B（任意置信度）</text>
+  <rect x="380" y="250" width="150" height="50" rx="8" fill="rgba(251,191,36,0.12)" stroke="#fbbf24"/>
+  <text x="455" y="272" fill="#fbbf24" text-anchor="middle">guide</text>
+  <text x="455" y="290" fill="#94a3b8" text-anchor="middle" font-size="11">链路 C · BM25 攻略检索</text>
+  <rect x="380" y="350" width="150" height="50" rx="8" fill="rgba(248,113,113,0.12)" stroke="#f87171"/>
+  <text x="455" y="372" fill="#f87171" text-anchor="middle">template_fallback</text>
+  <text x="455" y="390" fill="#94a3b8" text-anchor="middle" font-size="11">FALLBACK：问候 / 超范围</text>
+  <line x1="300" y1="200" x2="378" y2="45" stroke="#64748b" marker-end="url(#arr)"/>
+  <line x1="300" y1="205" x2="378" y2="145" stroke="#64748b" marker-end="url(#arr)"/>
+  <line x1="300" y1="215" x2="378" y2="275" stroke="#64748b" marker-end="url(#arr)"/>
+  <line x1="300" y1="220" x2="378" y2="375" stroke="#64748b" marker-end="url(#arr)"/>
+  <!-- second stage -->
+  <rect x="620" y="60" width="140" height="50" rx="8" fill="rgba(251,146,60,0.12)" stroke="#fb923c"/>
+  <text x="690" y="82" fill="#fb923c" text-anchor="middle">generate</text>
+  <text x="690" y="100" fill="#94a3b8" text-anchor="middle" font-size="11">全中文上下文 → 回答</text>
+  <rect x="620" y="150" width="140" height="50" rx="8" fill="rgba(167,139,250,0.12)" stroke="#a78bfa"/>
+  <text x="690" y="172" fill="#a78bfa" text-anchor="middle">clarify</text>
+  <text x="690" y="190" fill="#94a3b8" text-anchor="middle" font-size="11">选项 {id, label}</text>
+  <rect x="620" y="240" width="140" height="50" rx="8" fill="rgba(248,113,113,0.12)" stroke="#f87171"/>
+  <text x="690" y="262" fill="#f87171" text-anchor="middle">template_fallback</text>
+  <text x="690" y="280" fill="#94a3b8" text-anchor="middle" font-size="11">「数据暂不可用」</text>
+  <line x1="530" y1="45" x2="618" y2="80" stroke="#64748b" marker-end="url(#arr)"/>
+  <line x1="530" y1="50" x2="618" y2="170" stroke="#64748b" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+  <line x1="530" y1="55" x2="618" y2="260" stroke="#64748b" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+  <line x1="530" y1="140" x2="618" y2="90" stroke="#64748b" marker-end="url(#arr)"/>
+  <line x1="530" y1="145" x2="618" y2="175" stroke="#64748b" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+  <line x1="530" y1="150" x2="618" y2="262" stroke="#64748b" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+  <!-- END -->
+  <rect x="860" y="185" width="100" height="50" rx="25" fill="rgba(100,116,139,0.15)" stroke="#64748b"/>
+  <text x="910" y="215" fill="#e2e8f0" text-anchor="middle">END</text>
+  <line x1="760" y1="85" x2="858" y2="200" stroke="#64748b" marker-end="url(#arr)"/>
+  <line x1="760" y1="175" x2="858" y2="207" stroke="#64748b" marker-end="url(#arr)"/>
+  <line x1="760" y1="265" x2="858" y2="215" stroke="#64748b" marker-end="url(#arr)"/>
+  <line x1="530" y1="275" x2="858" y2="222" stroke="#64748b" marker-end="url(#arr)"/>
+  <line x1="530" y1="375" x2="858" y2="228" stroke="#64748b" marker-end="url(#arr)"/>
+  <text x="560" y="420" fill="#64748b" font-size="11">实线：正常路径；虚线：降级（extras.bail_out = clarification → clarify；其他原因 → template_fallback）</text>
+</svg>
+</div>
+
+<div class="flow-step"><div class="step-num">1</div><div class="step-content"><div class="step-title">入口与追踪绑定</div><div class="step-desc"><code>server/main.py</code> 生成 8 位 <code>trace_id</code>；<code>handle_skill_mode</code>（JSON）/ <code>stream_chat_events</code>（SSE）调用 <code>bind_trace_id</code> 后构造 <code>PipelineState</code>，写 <code>routing_input</code> 事件。若带 <code>confirmation_context</code>（玩家点选了澄清选项），拼接为 <code>[用户确认：…]</code>。</div></div></div>
+<div class="flow-step"><div class="step-num">2</div><div class="step-content"><div class="step-title">classify（<code>server/nodes/classify.py</code>）</div><div class="step-desc">LLM 结构化输出 <code>ClassifierResponse</code>（<code>server/schemas.py</code>）：<code>pipeline</code> ∈ A / B / C / FALLBACK、<code>confidence</code>、<code>turn_type</code> ∈ MAJOR / MINOR / CORRECTION、<code>fallback_code</code>。最多 2 次尝试，均失败按 A + MAJOR 处理。FALLBACK 后置防误判：消息含 FGO 查询信号时改回 A。加载上一轮快照，并单独保留上一轮 Query IR（<code>extras.prev_query_ir</code>）。</div></div></div>
+<div class="flow-step"><div class="step-num">3</div><div class="step-content"><div class="step-title">after_classify 分发（<code>server/edges.py</code>）</div><div class="step-desc">消息含 Chaldea 分享链接 → <code>share_link</code>（与分类结果无关）；FALLBACK → <code>template_fallback</code>（greeting / out_of_scope 模板）；C → <code>guide</code>；A / B（不论置信度）→ <code>query_ir</code>。</div></div></div>
+<div class="flow-step"><div class="step-num">4</div><div class="step-content"><div class="step-title">query_ir / share_link</div><div class="step-desc">见 §5 与 §9。产出 <code>executor_result</code>（<code>server/graph/results.py</code> 的 <code>ExecutionResult</code>，<code>custom_context</code> 为全中文结果）或 <code>extras.bail_out</code>。</div></div></div>
+<div class="flow-step"><div class="step-num">5</div><div class="step-content"><div class="step-title">generate（<code>server/nodes/generate.py</code>）</div><div class="step-desc">用 L4 已中文化的上下文与专用生成 Prompt（<code>get_ir_generation_prompt</code> / <code>get_share_generation_prompt</code>，<code>server/prompts.py</code>）生成回答；流式版逐段推送 <code>delta</code>。回答确定后写本轮 <code>TurnSnapshot</code>（含 <code>query.query_ir</code>），保存放在 <code>finally</code> 中，客户端中断也不丢。</div></div></div>
+<div class="flow-step"><div class="step-num">6</div><div class="step-content"><div class="step-title">done</div><div class="step-desc">SSE 最后一定推送 <code>done</code>（<code>model</code>、<code>traceId</code>，澄清时附 <code>needs_confirmation</code>）；异常时先推 <code>error</code> 再推 <code>done</code>。JSON 接口返回 <code>ChatResponse</code>（reply / servants / count / query / model / traceId）。</div></div></div>
+
+<h3>降级与模板</h3>
 <table>
-<tr><th>实例</th><th>用途</th></tr>
-<tr><td><code>_PIPELINE_A</code></td><td>完整 Pipeline A 图（JSON 端点）</td></tr>
-<tr><td><code>_PIPELINE_A_STREAM</code></td><td>Pipeline A 流式图（SSE 端点，generate 为 stream_node）</td></tr>
-<tr><td><code>_PIPELINE_B</code> / <code>_PIPELINE_C</code></td><td>Atlas / Guide 链路图</td></tr>
-<tr><td><code>_DIRECT_GRAPH</code> / <code>_DIRECT_STREAM_GRAPH</code></td><td>preset_name 直传图（JSON / SSE）</td></tr>
-<tr><td><code>_CONFIRMATION_STREAM_GRAPH</code></td><td>confirmation_id 续跑图（resume 路径）</td></tr>
+<tr><th>情形</th><th>去向</th><th>玩家看到</th></tr>
+<tr><td>问候 / 能力咨询</td><td>template_fallback（GREETING）</td><td>预置欢迎与能力介绍</td></tr>
+<tr><td>与 FGO 无关</td><td>template_fallback（OUT_OF_SCOPE）</td><td>预置说明</td></tr>
+<tr><td>事实库缺失 / Buff 规则表缺失（<code>get_query_context()</code> 返回 None）、所有 LLM 提供商失败</td><td>template_fallback（UNAVAILABLE）</td><td>「数据查询暂时不可用…」</td></tr>
+<tr><td>Query IR 澄清、或 2 次修正后仍「无法执行」</td><td>clarify</td><td>候选选项，或「我没能理解要查什么…」</td></tr>
+</table>
+<p>模板文案在 <code>server/fallback.py</code> 的 <code>FALLBACK_TEMPLATES</code>（GREETING / OUT_OF_SCOPE / UNAVAILABLE / UNSUPPORTED）。</p>
+
+<h3>SSE 事件（<code>GET /api/chat/stream</code>）</h3>
+<table>
+<tr><th>事件</th><th>来源</th><th>数据</th></tr>
+<tr><td><code>thinking</code></td><td>各节点 <code>pending_events</code></td><td><code>{phase, message}</code>，如「正在理解你的问题...」「查询：…」，全中文（§9 零技术术语）</td></tr>
+<tr><td><code>clarification</code></td><td>clarify 节点</td><td>问题 + 选项 <code>{id, label}</code>（id 形如 <code>ir-0</code>）</td></tr>
+<tr><td><code>delta</code></td><td>generate / guide 流式节点</td><td>回答增量文本</td></tr>
+<tr><td><code>error</code></td><td>管线异常</td><td><code>{message}</code></td></tr>
+<tr><td><code>done</code></td><td>管线结束（必发）</td><td><code>{model, traceId, needs_confirmation?}</code></td></tr>
 </table>
 
-<h3>3.5.2 多轮对话与 SessionStore</h3>
-<p>v0.5.0 引入 <code>turn_type</code>，根据上下文复用粒度自动分流：</p>
-<div class="mermaid">
-flowchart TD
-    Q[用户当前 query + thread_id] --> CL[classify_node<br/>判定 turn_type]
-    CL -->|MAJOR<br/>全新查询| Route[route_node<br/>完整 LLM OneShot]
-    CL -->|MINOR<br/>意图延续| GP[get_prev_turn]
-    CL -->|CORRECTION<br/>修正参数| GP
-    GP --> MF[merge_filters_node<br/>复用 prev_turn 参数]
-    MF -->|追加过滤| Execute[execute_node]
-    MF -->|切换 response_skill| Execute
-    MF -->|修正参数值| Execute
-    Route --> Execute
-    Execute --> Save[SessionStore.save_turn]
-    Save --> SQLite[(SqliteCheckpointer<br/>WAL + 30 分钟 TTL)]
-</div>
+<!-- 5 -->
+<h2 id="query-ir">5. 查询中间语言 Query IR（ADR-037）</h2>
+<p>数据问题只有这一条链路。大模型输出一份<strong>字段名与取值都是玩家用语（中文）</strong>的查询，程序用 Pydantic 校验（<code>server/gamedata/ir.py</code>，<code>extra="forbid"</code>、版本号 <code>IR_VERSION = 1</code>），再由 <code>server/gamedata/ir_exec.py</code> 编译为 L4 调用并确定性执行；同一 IR 永远得到同一结果。</p>
 
-<h4>MINOR 复用粒度（4 种）</h4>
+<h3>规划循环（<code>server/nodes/query_ir.py</code>）</h3>
+<div class="flow-step"><div class="step-num">1</div><div class="step-content"><div class="step-title">构造 Prompt 与 Schema</div><div class="step-desc"><code>build_query_ir_prompt(field_guide(), effect_vocabulary(), class_vocabulary())</code>：字段说明由模型定义生成，附效果与职阶词表；<code>query_json_schema(..., with_vocabulary=False)</code> 只约束结构。用户消息附上一轮 IR（追问时在其基础上修改）。</div></div></div>
+<div class="flow-step"><div class="step-num">2</div><div class="step-content"><div class="step-title">LLM 写 IR</div><div class="step-desc"><code>chat_completion(temperature=0, json_mode=True, response_schema=…)</code>，按提供商链降级。</div></div></div>
+<div class="flow-step"><div class="step-num">3</div><div class="step-content"><div class="step-title">校验并执行</div><div class="step-desc"><code>ir_exec.run(ir, ctx)</code>（放在线程中执行）返回 <code>Outcome(status, body)</code>，每次写 <code>query_ir_plan</code> 事件。</div></div></div>
+<div class="flow-step"><div class="step-num">4</div><div class="step-content"><div class="step-title">修正重试</div><div class="step-desc">状态为「无法执行」时，把中文原因与上次 IR 交回大模型重写，最多 <code>MAX_REPAIRS = 2</code> 次（共 3 次尝试）。</div></div></div>
+<div class="flow-step"><div class="step-num">5</div><div class="step-content"><div class="step-title">分发</div><div class="step-desc">「结果」「暂不支持」→ generate（如实告知不支持，不编造）；「澄清」→ clarify（候选即选项）；仍「无法执行」→ clarify（请玩家换个说法）。</div></div></div>
+
 <table>
-<tr><th>粒度</th><th>示例</th><th>处理</th></tr>
-<tr><td>复用整套管线</td><td>"还有谁？"</td><td>沿用 prev_turn 的 skill_calls，仅追加分页参数</td></tr>
-<tr><td>追加过滤</td><td>"再加上五星限定"</td><td>合并新参数到原 skill_calls</td></tr>
-<tr><td>切换 response_skill</td><td>"详细说说"</td><td>保留 query 结果，切换为 respond_servant_detail</td></tr>
-<tr><td>CORRECTION 修正</td><td>"我说的是 Saber 不是 Archer"</td><td>定位错参字段，原地替换值后重跑</td></tr>
+<tr><th>执行状态</th><th>含义</th><th>典型来源</th></tr>
+<tr><td><span class="tag tag-green">结果</span></td><td>正常返回全中文结果</td><td>L4 查询 / L5 计算视图</td></tr>
+<tr><td><span class="tag tag-purple">澄清</span></td><td>说法对应多个对象或效果，附候选</td><td><code>AmbiguousEffectName</code>、<code>AmbiguousQuery</code>、带相近名称的 <code>NotFound</code></td></tr>
+<tr><td><span class="tag tag-yellow">暂不支持</span></td><td>IR 合法但能力未实现</td><td><code>Unsupported</code>：效果分组、实体引用作受益者 / 对方、未给关卡的推荐等</td></tr>
+<tr><td><span class="tag tag-red">无法执行</span></td><td>取值无法识别，附中文原因供修正</td><td>Pydantic 校验错误（<code>explain_errors</code>）、<code>QueryError</code></td></tr>
 </table>
 
-<h3>3.5.3 SSE 节点级实时推送</h3>
-<p>三套图实例统一从 <code>stream_chat_events</code> 入口分发，节点级实时推送事件：</p>
-<div class="mermaid">
-flowchart TD
-    Req[GET /api/chat/stream] --> SCE[stream_chat_events]
-    SCE --> Disp{路径判定}
-    Disp -->|confirmation_id| CG[confirmation_stream_graph]
-    Disp -->|preset_name| DG[direct_stream_graph]
-    Disp -->|普通对话| AG[a_stream_graph]
-    CG --> RS[engine.run_stream]
-    DG --> RS
-    AG --> RS
-    RS -->|流式节点| Yield[实时 yield SSE 事件]
-    RS -->|普通节点| Buffer[pending_events 缓冲<br/>节点结束后 flush]
-    Yield --> Client[前端 EventSource]
-    Buffer --> Client
-</div>
-
-<h4>SSE 事件契约（6 种）</h4>
+<h3>IR 字段（顶层 <code>Query</code>）</h3>
 <table>
-<tr><th>事件</th><th>触发节点</th><th>含义</th></tr>
-<tr><td><code>thinking</code></td><td>classify / route / execute</td><td>节点级思考步骤展示</td></tr>
-<tr><td><code>routing</code></td><td>route_node</td><td>路由结果（skill_calls + response_skill）</td></tr>
-<tr><td><code>data</code></td><td>execute_node</td><td>查询结果数据（卡片渲染）</td></tr>
-<tr><td><code>token</code></td><td>generate_node</td><td>LLM 生成的逐 token 流</td></tr>
-<tr><td><code>clarification</code></td><td>clarify_node</td><td>歧义参数请求用户确认（携带 confirmation_id 触发 interrupt）</td></tr>
-<tr><td><code>done</code></td><td>所有终端节点</td><td>流结束标志</td></tr>
+<tr><th>字段</th><th>取值 / 说明</th></tr>
+<tr><td><code>版本号</code></td><td>1</td></tr>
+<tr><td><code>对象</code></td><td>从者 / 礼装 / 关卡 / 活动 / 卡池 / 道具</td></tr>
+<tr><td><code>意图</code></td><td>列表 / 计数 / 详情 / 对比 / 推荐 / 计算</td></tr>
+<tr><td><code>名称</code></td><td>详情、对比对象名或检索关键词</td></tr>
+<tr><td><code>条件</code></td><td>条件树：每个节点必须且只能填「效果」「属性」「全部满足」「任一满足」「排除」之一。效果条件：名称 / 效果分组（预留）、受益者（不限 / 自身 / 其他队友 / 全体队友 / 敌方）、最小值 / 最大值（百分数）、来源（技能 / 宝具 / 职阶技能 / 附加技能 / 礼装效果）、合计（取最大 / 多项相加）、含条件触发。属性条件：职阶、稀有度、宝具卡色、宝具范围、属性、性别、特性</td></tr>
+<tr><td><code>参数</code></td><td>技能等级（默认 10）、宝具等级（1）、充能（100）、版本（强化后）、灵基、满破、区服（国服 / 日服）、国服未实装</td></tr>
+<tr><td><code>排序</code> / <code>数量</code></td><td>按效果数值 / 图鉴编号 / 稀有度，升 / 降序；数量 1–50（默认 10）</td></tr>
+<tr><td><code>输出范围</code></td><td>基础 / 技能 / 宝具 / 职阶技能 / 附加技能 / 素材 / 掉落 / 用途 / 敌人 / 商店</td></tr>
+<tr><td><code>时间</code>、<code>UP从者</code>、<code>活动类型</code>、<code>类别</code>、<code>阶段</code></td><td>活动 / 卡池按进行中或月份；关卡类别为玩家用语（周回本、90++、高难…，见 <code>quest_terms.json</code>）</td></tr>
+<tr><td><code>推荐</code></td><td>目标（羁绊最大 / 通关）、关卡、活动、关卡等级、回合数、必须使用、不使用、仅持有、COST上限、茶壶</td></tr>
+<tr><td><code>计算</code></td><td>类型（羁绊 / 首回合NP / 伤害 / 周回）、关卡、活动、从者（按编队顺序，前 3 为前排）、礼装、当前 / 目标羁绊、主力、魔术礼装及等级、附加技能2、技能等级、宝具等级、OC、芙芙、等级、敌人职阶、<strong>职阶星图满树</strong>（默认 false）、<strong>冠位从者</strong></td></tr>
 </table>
 
-<!-- 4. 核心请求处理流程 -->
-<h2 id="request-flow">4. 核心请求处理流程</h2>
-
-<h3>4.1 请求入口</h3>
-<p>系统提供两个对话端点，业务逻辑完全一致：</p>
+<h3>执行分发（<code>ir_exec._dispatch</code>）</h3>
 <table>
-  <tr><th>端点</th><th>方法</th><th>特点</th></tr>
-  <tr><td><code>/api/chat</code></td><td>POST</td><td>JSON 请求/响应，适合程序调用</td></tr>
-  <tr><td><code>/api/chat/stream</code></td><td>GET</td><td>SSE 流式推送，分阶段展示思考过程</td></tr>
+<tr><th>IR</th><th>处理函数</th><th>调用</th></tr>
+<tr><td>计算 · 首回合NP</td><td><code>_np_calc</code></td><td><code>server/calc/np_view.py</code> → <code>np.py</code></td></tr>
+<tr><td>计算 · 伤害</td><td><code>_damage_calc</code></td><td><code>server/calc/damage_view.py</code> → <code>attack.py</code> / <code>damage.py</code></td></tr>
+<tr><td>计算 · 周回</td><td><code>_farm_calc</code></td><td><code>server/calc/farm_view.py</code> → <code>battle.py</code></td></tr>
+<tr><td>计算 · 羁绊</td><td><code>_bond_calc</code></td><td><code>server/calc/bond_view.py</code> → <code>bond.py</code></td></tr>
+<tr><td>推荐 · 羁绊最大</td><td><code>_bond_max</code></td><td><code>server/calc/bond_solver.py</code></td></tr>
+<tr><td>推荐 · 通关（给关卡或活动）</td><td><code>_farm_recommend</code></td><td><code>farm_recommend_view</code> → 共享队伍（§8）</td></tr>
+<tr><td>从者 / 礼装 · 详情 / 对比 / 列表 / 计数</td><td><code>_entity_detail</code> / <code>_entity_list</code></td><td><code>entity_view.get_entity</code>、<code>filter_entities</code>、<code>query.find_entities</code></td></tr>
+<tr><td>关卡 / 活动 / 卡池 / 道具</td><td><code>_quests</code> / <code>_events</code> / <code>_gachas</code> / <code>_items</code></td><td><code>server/gamedata/content_query.py</code>、<code>store.py</code></td></tr>
 </table>
+<p>查询上下文由 <code>server/gamedata/runtime.py</code> 的 <code>get_query_context()</code> 提供：打开国服 + 日服事实库与效果目录，按文件修改时间判断是否需要重新打开，同步原子替换事实库后无需重启服务。</p>
 
-<h3>4.2 Skill 调用来源（三路径）</h3>
-<div class="grid-3">
-  <div class="card">
-    <div class="card-title">路径 A：Preset 展开</div>
-    <p>前端传入 <code>preset_name</code>，从 <code>PRESET_REGISTRY</code> 展开为固定 skill_calls。支持 B1 策略：用户补充文字走 LLM 路由解析额外 Skills 并合并。</p>
-  </div>
-  <div class="card">
-    <div class="card-title">路径 B：前端直传</div>
-    <p>前端传入 <code>params</code>（skill_calls 列表），跳过 LLM 路由直接执行。适用于 UI 交互构建的查询条件。</p>
-  </div>
-  <div class="card">
-    <div class="card-title">路径 C：LLM 路由</div>
-    <p>用户纯自然语言输入，调用 LLM 解析为 <code>RoutingResponse</code>（skill_calls + response_skill + fallback）。OneShot 模式：1 次 LLM 调用。</p>
-  </div>
-</div>
-
-<h3>4.3 完整处理流程</h3>
-
-<div class="flow-step">
-  <div class="step-num">1</div>
-  <div class="step-content">
-    <div class="step-title">请求接收与路由解析</div>
-    <div class="step-desc">
-      <code>main.py</code> 接收请求，按优先级确定 skill_calls 来源：Preset &gt; params 直传 &gt; LLM 路由。<br>
-      LLM 路由：<code>build_routing_prompt()</code> 构建 System Prompt → <code>chat_completion()</code> 调用 LLM → <code>parse_routing_response()</code> Pydantic 校验。<br>
-      输出：<code>skill_calls[]</code> + <code>response_skill</code> + <code>fallback</code>
-    </div>
-  </div>
-</div>
-
-<div class="flow-step">
-  <div class="step-num">2</div>
-  <div class="step-content">
-    <div class="step-title">Fallback 检查</div>
-    <div class="step-desc">
-      如果路由返回 <code>fallback</code>：<br>
-      • <code>greeting</code> / <code>out_of_scope</code> → 直接返回 <code>FALLBACK_TEMPLATES</code> 模板回复<br>
-      • <code>no_match</code> / <code>ambiguous</code> → 进入 Agent 兜底<br>
-      • 空 skill_calls 且无 fallback → 也进入 Agent 兜底
-    </div>
-  </div>
-</div>
-
-<div class="flow-step">
-  <div class="step-num">3</div>
-  <div class="step-content">
-    <div class="step-title">SkillExecutor 执行</div>
-    <div class="step-desc">
-      <code>executor.execute(skill_calls, response_skill_name)</code><br>
-      ① Pydantic <code>params_schema</code> 参数校验（失败跳过并记录 rejected）<br>
-      ② 按 domain 分组：<code>servant</code> domain 走 filter AND 合并；<code>coronation</code> 等走 custom_context<br>
-      ③ 自定义 <code>execute()</code> 的 Skill 分别执行后取交集<br>
-      ④ 结果按稀有度降序 → collectionNo 升序排序<br>
-      ⑤ 空结果 → 尝试 resolve_nickname fallback → 仍空则标记 <code>is_fallback=True</code>
-    </div>
-  </div>
-</div>
-
-<div class="flow-step">
-  <div class="step-num">4</div>
-  <div class="step-content">
-    <div class="step-title">Execution Fallback 处理</div>
-    <div class="step-desc">
-      如果 <code>is_fallback=True</code>（执行结果为空）：<br>
-      ① 先尝试异步 <code>resolve_nickname</code>（LLM 昵称识别）<br>
-      ② 仍失败 → <code>build_oneshot_context()</code> 构建已尝试条件的中文描述 → 传给 Agent 兜底
-    </div>
-  </div>
-</div>
-
-<div class="flow-step">
-  <div class="step-num">5</div>
-  <div class="step-content">
-    <div class="step-title">Context 构建与 RAG 生成</div>
-    <div class="step-desc">
-      <code>build_context()</code> 构建预消化 Context：<br>
-      • 全中文 key（名称、职阶、技能效果…）→ 杜绝 LLM 技术术语泄露<br>
-      • 前 5 条代表从者详情 + 全局统计摘要（宝具卡色/职阶/稀有度分布）<br>
-      • <code>describe_filters()</code> 将 skill_calls 转为人类可读筛选条件<br>
-      <code>ResponseSkill.build_prompt()</code> 构建 Generation Prompt → <code>chat_completion()</code> 生成最终回复
-    </div>
-  </div>
-</div>
-
-<div class="flow-step">
-  <div class="step-num">6</div>
-  <div class="step-content">
-    <div class="step-title">响应返回</div>
-    <div class="step-desc">
-      JSON API：返回 <code>ChatResponse(reply, servants, count, query, model, traceId)</code><br>
-      SSE Stream：分阶段推送 <code>thinking</code> / <code>result</code> / <code>complete</code> 事件
-    </div>
-  </div>
-</div>
-
-<!-- 5. Skill-Based Architecture -->
-<h2 id="skill-arch">5. Skill-Based Architecture</h2>
-
-<h3>5.1 核心机制</h3>
-<div class="card">
-<p>所有查询逻辑以独立 Skill 模块实现，通过 <code>@register_skill</code> 装饰器自动注册到全局 <code>SKILL_REGISTRY</code>。</p>
-<pre><code># server/skills/base.py
-SKILL_REGISTRY: dict[str, BaseSkill] = {}
-
-@register_skill       # 装饰器自动实例化并注册
-class SearchByClass(QuerySkill):
-    name = "search_by_class"
-    description = "按职阶筛选从者"
-    def filter(self, servant, params) -> bool:
-        return servant["className"].lower() == params["className"].lower()</code></pre>
-<p>扩展方式：新建 Skill 文件 → 在 <code>server/skills/__init__.py</code> 追加 import → 自动注册可用。</p>
-</div>
-
-<h3>5.2 已注册 Query Skills</h3>
-<table>
-  <tr><th>Skill</th><th>描述</th><th>Domain</th></tr>
-  <tr><td><code>lookup_servant</code></td><td>按名称查询单个从者（支持昵称/模糊匹配）</td><td>servant</td></tr>
-  <tr><td><code>compare_servants</code></td><td>对比多个从者的属性和能力</td><td>servant</td></tr>
-  <tr><td><code>search_by_class</code></td><td>按职阶筛选</td><td>servant</td></tr>
-  <tr><td><code>search_by_rarity</code></td><td>按稀有度筛选（支持 eq/gte/lte 等比较）</td><td>servant</td></tr>
-  <tr><td><code>search_by_effect</code></td><td>统一效果搜索（同时搜技能+宝具效果）</td><td>servant</td></tr>
-  <tr><td><code>search_by_skill_effect</code></td><td>仅搜索技能效果</td><td>servant</td></tr>
-  <tr><td><code>search_by_np_effect</code></td><td>仅搜索宝具效果</td><td>servant</td></tr>
-  <tr><td><code>search_by_np_charge</code></td><td>按 NP 充能量筛选（支持 targetType 区分自充/群充/他充）</td><td>servant</td></tr>
-  <tr><td><code>search_by_cards</code></td><td>按配卡、宝具卡色、宝具目标筛选</td><td>servant</td></tr>
-  <tr><td><code>search_by_traits</code></td><td>按特性筛选（支持灵基阶段精确筛选）</td><td>servant</td></tr>
-  <tr><td><code>search_by_attribute</code></td><td>按属性筛选（天/地/人/星/兽）</td><td>servant</td></tr>
-  <tr><td><code>search_by_class_advantage</code></td><td>按职阶克制关系查询</td><td>servant</td></tr>
-  <tr><td><code>resolve_nickname</code></td><td>LLM 驱动的智能昵称识别</td><td>servant</td></tr>
-  <tr><td><code>coronation_knowledge</code></td><td>戴冠战知识查询（机制/星图/礼装/Boss）</td><td>coronation</td></tr>
-  <tr><td><code>coronation_team</code></td><td>戴冠战配队推荐（按职阶/流派/角色）</td><td>coronation</td></tr>
-</table>
-
-<h3>5.3 已注册 Response Skills</h3>
-<table>
-  <tr><th>Skill</th><th>描述</th></tr>
-  <tr><td><code>respond_servant_list</code></td><td>以列表形式展示筛选到的从者（默认）</td></tr>
-  <tr><td><code>respond_servant_detail</code></td><td>展示单个从者的详细信息</td></tr>
-  <tr><td><code>respond_servant_compare</code></td><td>对比多个从者并给出分析</td></tr>
-  <tr><td><code>respond_support_analysis</code></td><td>分析辅助从者的能力并推荐搭配</td></tr>
-  <tr><td><code>respond_coronation</code></td><td>戴冠战相关查询的专属回复</td></tr>
-</table>
-
-<h3>5.4 Preset 快捷预设</h3>
-<table>
-  <tr><th>预设名</th><th>显示名</th><th>Query Skills</th><th>Response Skill</th></tr>
-  <tr><td><code>cycle_farming</code></td><td>周回筛选</td><td>search_by_np_charge</td><td>respond_servant_list</td></tr>
-  <tr><td><code>servant_lookup</code></td><td>从者查询</td><td>lookup_servant</td><td>respond_servant_detail</td></tr>
-  <tr><td><code>servant_compare</code></td><td>从者对比</td><td>compare_servants</td><td>respond_servant_compare</td></tr>
-  <tr><td><code>support_recommend</code></td><td>辅助推荐</td><td>search_by_effect</td><td>respond_support_analysis</td></tr>
-  <tr><td><code>coronation_guide</code></td><td>戴冠战攻略</td><td>coronation_knowledge</td><td>respond_coronation</td></tr>
-  <tr><td><code>coronation_team</code></td><td>戴冠战配队</td><td>coronation_team</td><td>respond_coronation</td></tr>
-</table>
-
-<!-- 6. LLM 调度层 -->
-<h2 id="llm-layer">6. LLM 调度层</h2>
-
-<h3>6.1 架构概览</h3>
-<div class="card">
-<p>LLM 模块 (<code>server/llm/</code>) 采用 <strong>适配器模式</strong>，统一封装多家 LLM 供应商的差异化 API：</p>
-<pre><code>server/llm/
-├── __init__.py          # 公共 API: chat_completion, agent_completion
-├── base.py              # BaseLLMAdapter 抽象基类
-├── provider.py          # Provider 配置解析 + 两层降级调度
-└── adapters/
-    ├── dashscope_adapter.py   # 阿里 DashScope SDK
-    ├── openai_adapter.py      # OpenAI 兼容 API
-    └── obao_adapter.py        # Obao（Claude 兼容）</code></pre>
-</div>
-
-<h3>6.2 两层降级策略</h3>
-<div class="card">
-<ol>
-  <li><strong>同提供商内降级</strong>：按 <code>models</code> 列表顺序（如 qwen-max → qwen-plus → qwen-turbo）</li>
-  <li><strong>跨提供商降级</strong>：当前提供商所有模型失败 → 切换下一个 Provider（如 dashscope → obao）</li>
-</ol>
-<p>配置方式：<code>.env</code> 中 <code>LLM_PROVIDERS=dashscope,obao</code> + 对应 URL/KEY/MODELS 环境变量。</p>
-</div>
-
-<h3>6.3 两大调用模式</h3>
-<table>
-  <tr><th>模式</th><th>函数</th><th>用途</th><th>特点</th></tr>
-  <tr><td>Chat</td><td><code>chat_completion()</code></td><td>路由解析、RAG 生成</td><td>支持 JSON Schema 结构化输出 + Pydantic 校验</td></tr>
-  <tr><td>Agent</td><td><code>agent_completion()</code></td><td>Agent 多轮 tool-use</td><td>统一走 Chat Completions API + tools 参数</td></tr>
-</table>
-
-<!-- 7. 数据层 -->
-<h2 id="data-layer">7. 数据层</h2>
-
-<h3>7.1 数据分层</h3>
+<!-- 6 -->
+<h2 id="multiturn">6. 多轮对话与澄清</h2>
 <div class="grid-2">
   <div class="card">
-    <div class="card-title">Knowledge 层（自动生成，严禁手编）</div>
-    <p><code>server/knowledge/</code></p>
+    <div class="card-title">会话存储</div>
     <ul>
-      <li><code>effect_schema.json</code> — 效果类型定义（FuncType + BuffType）</li>
-      <li><code>class_mapping.json</code> — 职阶映射</li>
-      <li><code>class_relation.json</code> — 职阶克制关系</li>
-      <li><code>mappings.json</code> — 从者中文名、特性映射</li>
+      <li><code>server/graph/session.py</code> 的 <code>SessionStore</code>：每个 <code>session_id</code> 保存最近一轮 <code>TurnSnapshot</code> 与待恢复的 pending 状态（键前缀隔离）。</li>
+      <li><code>server/graph/checkpointer.py</code> 的 <code>SqliteCheckpointer</code>：WAL 模式，默认 <code>server/data/checkpoints.db</code>（可用 <code>LAPLACE_CHECKPOINT_DB</code> 覆盖），TTL 30 分钟。</li>
+      <li><code>session_id</code> 为空时为单轮模式。</li>
     </ul>
-    <p style="color: var(--yellow);">来源：<code>sync_chaldea.py</code> 从 Chaldea Dart 源码提取</p>
   </div>
   <div class="card">
-    <div class="card-title">Config 层（可运营配置，支持热更新）</div>
-    <p><code>server/config/</code></p>
+    <div class="card-title">追问</div>
     <ul>
-      <li><code>translations.json</code> — 中英文翻译映射</li>
-      <li><code>nicknames.json</code> — 从者昵称映射</li>
-      <li><code>effect_overrides.json</code> — 效果 Overlay（虚拟复合效果）</li>
-      <li><code>coronation/</code> — 戴冠战数据（guide/boss/team JSON）</li>
-      <li><code>uvicorn_log_config.json</code> — 日志配置</li>
+      <li>分类器给出 <code>turn_type</code>；MAJOR 时清空会话，但上一轮 IR 仍保存在 <code>extras.prev_query_ir</code>。</li>
+      <li><strong>上一轮 IR 总会提供给规划器</strong>，由它判断「满树呢」「换成 5 宝呢」之类省略说法是否在追问并在其上修改。</li>
+      <li>上一轮快照的摘要同时供分类器与攻略节点使用（ADR-031）。</li>
+    </ul>
+  </div>
+</div>
+<div class="card">
+<div class="card-title">澄清</div>
+<p><code>server/nodes/clarify.py</code> 把澄清问题与选项（<code>{id, label}</code>）写入 <code>state.query</code>（<code>mode=clarification</code>），有会话时 <code>save_pending</code>。前端点选后：流式接口用 <code>confirmation_context</code> 回传原问题；JSON 接口也可调 <code>POST /api/chat/resume</code>，从 pending 状态把原问题作为确认上下文重新跑完整管线。</p>
+</div>
+
+<!-- 7 -->
+<h2 id="calc">7. 计算层与增益口径（R6.8）</h2>
+<p><code>server/calc/</code> 只读 L2 事实与 L3 语义，按公开规则独立实现（<a href="adr/ADR-034-calculator-independent-with-chaldea-laplace-oracle.md">ADR-034</a>），以 Chaldea 样本对照（<code>tests/fixtures/damage_golden_chaldea.json</code>、<code>np_gain_chaldea.json</code>、<code>damage_integration_chaldea.json</code>）。每个计算器配一个 <code>*_view.py</code> 输出全中文投影（属 L4）。</p>
+<table>
+<tr><th>模块</th><th>作用</th></tr>
+<tr><td><code>server/calc/bond.py</code> / <code>bond_solver.py</code> / <code>bond_view.py</code></td><td>单场羁绊（整数运算、两次取整、倍率上限来自事实库常量）、所需场次、最大羁绊配队求解（ADR-038）；规则表 <code>server/config/bond_rules.json</code></td></tr>
+<tr><td><code>server/calc/np.py</code> / <code>np_view.py</code></td><td>首回合出卡前的 NP：礼装开场充能、附加技能 2、技能按作用对象分配、魔术礼装与换人</td></tr>
+<tr><td><code>server/calc/damage.py</code></td><td>伤害公式本体：A / B / C / D 乘区、职阶补正、克制、单精度逐项相乘</td></tr>
+<tr><td><code>server/calc/attack.py</code></td><td>编队 Buff 归集（按游戏 Buff 规则表归入乘区并截断）、活动特攻、击破判断</td></tr>
+<tr><td><code>server/calc/damage_view.py</code></td><td>宝具伤害区间（随机数 0.9 / 1.0 / 1.099）与逐波击破；国服无敌人明细时借用日服同 ID 关卡并注明</td></tr>
+<tr><td><code>server/calc/np_gain.py</code></td><td>攻击时 NP 获取（含过量击杀）</td></tr>
+<tr><td><code>server/calc/battle.py</code></td><td>多回合战斗模拟与技能时机搜索（周回「一回合一面」，随机数取最低 0.9）</td></tr>
+<tr><td><code>server/calc/farm_view.py</code></td><td>周回 3T 验证视图、配队推荐视图（推荐来源调度）</td></tr>
+<tr><td><code>server/calc/boards.py</code></td><td>战斗外增益口径（职阶星图、冠位强化盘、冠位从者、关卡场地效果）</td></tr>
+<tr><td><code>server/calc/roles.py</code></td><td>打手画像与按卡色的辅助评分（数据驱动）</td></tr>
+<tr><td><code>server/calc/farm_recommend.py</code> / <code>farm_plans.py</code></td><td>现场配队搜索 / 本机批量预算与发布；<strong>代码保留，1.0 未启用</strong>（见 §8、§19）</td></tr>
+<tr><td><code>server/calc/damage_report.py</code></td><td>伤害公式核对报告生成（<code>docs/audits/2026-11-29-damage-verification.md</code>）</td></tr>
+</table>
+
+<h3>增益口径（R6.8，<code>server/calc/boards.py</code>，数据来自 L2 <code>server/gamedata/battle_field.py</code>）</h3>
+<table>
+<tr><th>来源</th><th>默认口径</th></tr>
+<tr><td>职阶星图</td><td><strong>默认不满树（不计入）</strong>；玩家说「满树」时 IR <code>计算.职阶星图满树 = true</code>，按点满计算，并在结果「说明」中写明「职阶星图按满树计算」</td></tr>
+<tr><td>冠位强化盘</td><td>冠位从者<strong>默认点满</strong>（含星图全部点亮、职阶总羁绊满额的追加数值），并加冠位 ATK 与冠位特性；开场充能计入；「御主技能效果提升」作用于魔术礼装数值；「…Function」类（连锁追加、毅力）不计入</td></tr>
+<tr><td>冠位从者认定</td><td>玩家指明（IR <code>冠位从者</code>），或关卡要求冠位从者出击（冠位戴冠战，限制 <code>myGrandSvt</code>）时自动认定编队中第一个符合职阶者</td></tr>
+<tr><td>关卡场地效果</td><td>冠位戴冠战「试炼」等来自关卡阶段的场地 AI：开场无条件生效的我方 Buff 计入；有触发条件的只列出、不计入</td></tr>
+<tr><td>开宝具阈值</td><td><strong>NP ≥ 99% 即视为可开宝具</strong>（<code>battle.py</code> 的 <code>NP_READY = 9900</code>）</td></tr>
+</table>
+
+<!-- 8 -->
+<h2 id="teams">8. 配队推荐：Chaldea 共享队伍（ADR-042）</h2>
+<p>1.0 的「通关推荐」<strong>只使用 Chaldea 共享队伍</strong>：<code>server/config/shared_team_scope.json</code> 的 <code>"推荐来源": ["共享队伍"]</code>。<code>farm_recommend_view</code> 按该列表依次尝试「共享队伍 → 预算 → 现场模拟」；后两者代码保留，留到 2.x。</p>
+<div class="grid-2">
+  <div class="card">
+    <div class="card-title">收集（本机，L1）</div>
+    <ul>
+      <li>命令：<code>python -m server.gamedata.chaldea_teams targets | fetch | add | stats | build | publish</code>（<code>server/gamedata/chaldea_teams.py</code>）。</li>
+      <li>首选经 Chaldea 队伍接口收集（<code>api.chaldea.center/api/v1/teams/</code>，带客户端版本头、User-Agent 标注 LaplaceBot、每关一次请求、间隔数秒）；界面操作为备用（SOP：<a href="sop/chaldea-shared-teams.md">docs/sop/chaldea-shared-teams.md</a>）。</li>
+      <li>范围：冠位戴冠战每个职阶的最终本（100★★★，限时版 / 常驻版合并为一组，取常驻版）；日服自「最終物資補給作戦」（<code>锚点活动</code> 80586）起每个活动的最终本（除高难、讨伐本外等级最高的周回本）。</li>
+      <li>每关取按点赞排序前 30 支；不保存上传者信息；原始样本 <code>server/data/raw/chaldea_teams/*.jsonl</code>（不进 Git）。</li>
+      <li>每周检查一次新增活动（由 Cindy 定时任务执行，不在仓库中）。</li>
+    </ul>
+  </div>
+  <div class="card">
+    <div class="card-title">发布与检索（L4）</div>
+    <ul>
+      <li><code>build</code> 生成 <code>server/data/shared_teams.sqlite</code>（表 <code>meta</code>、<code>team</code>）；<code>publish --host</code> 经 scp + 原子 mv 上传服务器，服务器只读检索。</li>
+      <li>检索 <code>lookup(same_quest_ids(...))</code>：同一战役、同名、同推荐等级的关卡 ID 合并检索；「必须使用」过滤、「不使用」排除（同名不同职阶一并排除）。</li>
+      <li>排序：不需要开场充能礼装的优先，其次点赞多、点踩少；默认展示 3 支。</li>
+      <li>每支队伍复用分享链接讲解（<code>explain_share</code>）给出编队、练度与逐回合操作，并注明来源「Chaldea 共享队伍」及编号。</li>
+      <li>未收录的关卡：说明收录范围，引导玩家发送编队或分享链接做 3T 验证。</li>
     </ul>
   </div>
 </div>
 
-<h3>7.2 Materialized View (MV)</h3>
-<div class="card">
-<p><code>server/data/servants_db.json</code> 是运行时查询的核心数据源，由 <code>data_loader.py</code> 从 Atlas Academy API 拉取原始数据后构建。</p>
-<p>MV 内烘焙字段：<code>skillEffects</code>、<code>npEffects</code>、<code>totalCharge</code>、<code>npCharge</code>、<code>skillDetails</code>、<code>npDetails</code>、<code>traits</code> 等，实现 O(1) 筛选匹配。</p>
-<p><strong>Effect Schema Overlay 机制</strong>：<code>merge_effect_overlay()</code> 在 runtime 将 <code>config/effect_overrides.json</code> 合并到 <code>knowledge/effect_schema.json</code>，支持虚拟复合效果（如 <code>damageBoost</code>、<code>damageShield</code>）。</p>
+<!-- 9 -->
+<h2 id="guide-share">9. 攻略检索与分享链接讲解</h2>
+<div class="grid-2">
+  <div class="card">
+    <div class="card-title">链路 C：攻略检索（<code>server/nodes/guide.py</code>）</div>
+    <p><code>server/guide_retriever.py</code> 的 <code>GuideRetriever</code> 读取 <code>server/data/guides/*.md</code>（冠位戴冠战各职阶、伤害公式等），文档级 BM25 检索 + 职阶关键词标签匹配，命中文档全文交给 LLM 生成并标注来源；向量检索为预留接口。流式版 <code>guide_stream_node</code> 推送 thinking 与 delta。</p>
+  </div>
+  <div class="card">
+    <div class="card-title">分享链接讲解（<code>server/nodes/share_link.py</code>，ADR-036）</div>
+    <p>消息含 <code>…/laplace/share?data=…</code> 时，<code>server/gamedata/share_link.py</code> 本地解码（可选前缀 <code>G</code> + base64url(gzip(JSON))），不请求 Chaldea 服务器；经事实库转为全中文讲解数据（编队、礼装、练度、逐回合操作、是否需要暴击、国服是否实装），交给 generate。</p>
+  </div>
 </div>
 
-<h3>7.3 从者头像本地缓存</h3>
-<div class="card">
-<p>从者头像图片采用"静态化 + 代理兜底"三层策略，解决国内用户直连 Atlas CDN 加载缓慢的问题：</p>
+<!-- 10 -->
+<h2 id="llm">10. LLM 调度层</h2>
+<p>所有 LLM 调用统一经过 <code>server/llm/provider.py</code>（AGENTS.md §15），禁止节点直接调用 SDK。</p>
+<table>
+<tr><th>文件</th><th>说明</th></tr>
+<tr><td><code>server/llm/__init__.py</code></td><td>公共 API：<code>chat_completion</code>、<code>chat_completion_stream</code>、<code>extract_json_object</code>、<code>StreamMetadata</code></td></tr>
+<tr><td><code>server/llm/provider.py</code></td><td>从环境变量解析提供商链：<code>LLM_PROVIDERS=a,b</code> + 每家 <code>LLM_{NAME}_URL / _KEY / _MODELS</code>（旧格式 <code>LLM_BASE_URL / LLM_API_KEY / LLM_MODEL / LLM_FALLBACK_MODELS</code> 仍兼容）。两层降级：同提供商内按模型顺序 → 跨提供商；鉴权 / 请求错误（含模型不支持结构化输出）直接跳过该提供商；支持 <code>response_schema</code> 结构化输出与 <code>response_validator</code> 校验（校验失败计为失败并继续降级）</td></tr>
+<tr><td><code>server/llm/base.py</code></td><td><code>BaseLLMAdapter</code>：<code>chat_completion()</code> 与 <code>chat_completion_stream()</code> 必须同时实现</td></tr>
+<tr><td><code>server/llm/adapters/openai_adapter.py</code></td><td>OpenAI 兼容协议（Responses API）</td></tr>
+<tr><td><code>server/llm/adapters/obao_adapter.py</code></td><td>继承 OpenAI 适配器，改用 Chat Completions API</td></tr>
+<tr><td><code>server/llm/adapters/dashscope_adapter.py</code></td><td>百炼 DashScope 原生 SDK</td></tr>
+</table>
+<p>模型选型依据见 <a href="audits/2026-11-28-llm-model-selection.md">docs/audits/2026-11-28-llm-model-selection.md</a>。<code>server/monitor/health_checker.py</code> 后台定时探活各模型（<code>MONITOR_PROBE_INTERVAL=0</code> 关闭）。</p>
+
+<!-- 11 -->
+<h2 id="data">11. 数据层与数据运维</h2>
+<h3>事实库（<code>server/gamedata/store.py</code>）</h3>
+<p>每个区服一个 SQLite：<code>server/data/gamedata_JP.sqlite</code>、<code>server/data/gamedata_CN.sqlite</code>，对应一个上游快照；构建写临时文件后原子替换，失败不影响正在服务的旧库。国服库同时收录日服活动，便于查询「未来」活动；国服导出无敌人明细时借用日服同 ID 关卡并注明。</p>
+<table>
+<tr><th>表组</th><th>表</th><th>写入模块</th></tr>
+<tr><td>快照与实体</td><td><code>snapshot</code>、<code>entity</code>、<code>entity_alias</code>、<code>entity_detail</code>、<code>skill_variant</code>、<code>func_fact</code>、<code>effect_tag</code></td><td><code>ingest.py</code>（效果标签由效果目录在构建时物化）</td></tr>
+<tr><td>关卡与敌人</td><td><code>quest</code>、<code>quest_phase</code>、<code>quest_restriction</code>、<code>enemy</code>、<code>quest_drop</code></td><td><code>quests.py</code></td></tr>
+<tr><td>内容域</td><td><code>war</code>、<code>event</code>、<code>event_ref</code>、<code>event_alias</code>、<code>event_bonus</code>、<code>event_shop</code>、<code>gacha</code>、<code>gacha_featured</code>、<code>item</code>、<code>material_need</code>、<code>mystic_code</code></td><td><code>content.py</code>、<code>event_names.py</code></td></tr>
+<tr><td>计算常量</td><td><code>game_constant</code>、<code>user_level</code>、<code>class_attack_rate</code>、<code>class_relation</code>、<code>attribute_relation</code></td><td><code>constants.py</code></td></tr>
+<tr><td>战斗外增益</td><td><code>board_buff</code>、<code>grand_graph</code>、<code>field_buff</code></td><td><code>battle_field.py</code></td></tr>
+</table>
+
+<h3>同步与构建（L1）</h3>
+<div class="flow-step"><div class="step-num">1</div><div class="step-content"><div class="step-title">变更检测</div><div class="step-desc"><code>snapshot.py</code> 读取 Atlas <code>export/{区服}/info.json</code> 哈希，未变不下载；变化时下载到临时目录校验后整体替换（<code>server/data/raw/</code>）。Mooncell 先比对页面修订号再增量下载（<code>mooncell.py</code>）。</div></div></div>
+<div class="flow-step"><div class="step-num">2</div><div class="step-content"><div class="step-title">关卡明细</div><div class="step-desc">关卡元数据全量导入；敌人明细只按 <code>server/config/quest_sync.json</code> 范围（含全部周回本）逐阶段拉取并缓存；场地 AI 按需拉取到 <code>raw/{区服}_field_ai/</code>。</div></div></div>
+<div class="flow-step"><div class="step-num">3</div><div class="step-content"><div class="step-title">构建</div><div class="step-desc"><code>builder.build_region</code>：上游、Mooncell、解析器版本或效果目录指纹任一变化即重建事实库并原子发布。</div></div></div>
+<div class="flow-step"><div class="step-num">4</div><div class="step-content"><div class="step-title">定时同步与诊断</div><div class="step-desc"><code>python -m server.gamedata sync</code>（<code>sync.py</code>）：文件锁防重叠、逐区服构建；与上一版对比诊断（实体数骤降、未知作用对象、无法匹配的效果等）；状态写 <code>server/data/gamedata_sync_status.json</code>；CRITICAL / WARNING / RECOVERY 经 <code>server/monitor/alerter.py</code> 发 Bark / Telegram。服务器 cron 每 6 小时运行一次（<code>deploy/gamedata-sync/</code>）。</div></div></div>
+
+<h3>命令行</h3>
+<pre><code>python -m server.gamedata build --region CN --fetch [--force]   # 构建一个区服
+python -m server.gamedata sync [--region JP --region CN]        # 定时同步（锁 + 诊断 + 告警 + 状态）
+python -m server.gamedata audit [--region JP] [--json]          # 全量审计（缺陷类别、根因层，棘轮基线）
+python -m server.gamedata eval-ir [--json]                      # Query IR 评测集（tests/fixtures/query_ir_eval.json）
+python -m server.gamedata ir-schema                             # 输出 Query IR 的 JSON Schema
+python -m server.gamedata.chaldea_teams targets|fetch|build|publish
+python server/sync_chaldea.py                                   # 从 Chaldea 源码重新生成 server/knowledge/（仅需要时）</code></pre>
+<p>容器启动<strong>不再构建数据</strong>（<code>docker-entrypoint.sh</code> 只检查 <code>gamedata_*.sqlite</code> 与 <code>shared_teams.sqlite</code> 是否存在并告警）。缺事实库时数据问题回复「暂不可用」，缺共享队伍时推荐回答「未收录」。</p>
+
+<!-- 12 -->
+<h2 id="observability">12. 可观测性、限流与后台</h2>
+<table>
+<tr><th>能力</th><th>实现</th></tr>
+<tr><td>trace_id 传播</td><td><code>server/logger.py</code>：<code>bind_trace_id</code> / <code>get_trace_id</code> 基于 ContextVar 协程级传播（ADR-029）；业务代码不透传 trace_id</td></tr>
+<tr><td>Phase 常量</td><td><code>server.logger.Phase</code> + <code>PHASES</code>；节点用 <code>@with_trace(Phase.NODE_*)</code>（<code>server/graph/decorators.py</code>）自动写 input / output / error 事件并记录节点延迟；Query IR 相关 <code>QUERY_IR_PLAN</code>、<code>QUERY_IR_RESULT</code>、<code>SHARE_LINK_PARSED</code></td></tr>
+<tr><td>追踪日志</td><td><code>server/logs/query_trace.YYYY-MM-DD.jsonl</code>（北京时间按天切分，legacy 单文件只读兜底）；清理 <code>python -m server.logger cleanup --keep-days 30</code></td></tr>
+<tr><td>BI 索引</td><td><code>server/bi_index.py</code>：final 事件触发 <code>upsert_turn</code>，写 <code>server/logs/bi_index.sqlite</code>；维度 pipeline / turn_type / skill_names（数据问题为 <code>query_ir</code>）/ clarification_type / model / error_reason / rating（ADR-030）</td></tr>
+<tr><td>指标与告警</td><td><code>server/monitor/metrics.py</code>（内存环形缓冲、按分钟聚合、<code>/metrics</code> Prometheus 文本、连续失败阈值 <code>ALERT_CONSECUTIVE_THRESHOLD</code>）；<code>server/monitor/alerter.py</code>（Bark 优先、Telegram 备选、去重与历史）；<code>server/monitor/health_checker.py</code>（模型探活）</td></tr>
+<tr><td>限流</td><td><code>server/rate_limiter.py</code>：内存滑动窗口，作用于 <code>/api/chat</code>、<code>/api/chat/stream</code>；每 IP <code>RATE_LIMIT_PER_MINUTE</code>（默认 10）+ 全局 <code>RATE_LIMIT_GLOBAL_PER_MINUTE</code>（默认 100），超限 429</td></tr>
+<tr><td>后台鉴权</td><td><code>server/admin/auth.py</code>：<code>ADMIN_PASSWORD_HASH</code> 静态密码 + httpOnly Cookie 会话（24 小时，内存存储）；<code>require_admin</code> 依赖保护所有后台与日志接口</td></tr>
+<tr><td>玩家数据（支线）</td><td><code>server/userdata/</code>：Chaldea 备份只在会话内存中保存持有信息，不落盘、不写日志；<code>LAPLACE_USERDATA_IMPORT</code> 默认关闭</td></tr>
+</table>
+
+<!-- 13 -->
+<h2 id="api">13. API 端点</h2>
+<table>
+<tr><th>方法</th><th>路径</th><th>说明</th><th>鉴权</th></tr>
+<tr><td>GET</td><td><code>/api/chat/stream</code></td><td>SSE 对话（前端主路径）；参数 <code>message</code>、<code>confirmation_context</code>、<code>session_id</code>（<code>preset_name</code> / <code>confirmation_id</code> 仅为兼容保留，已不使用）</td><td>限流</td></tr>
+<tr><td>POST</td><td><code>/api/chat</code></td><td>JSON 对话，返回 <code>ChatResponse</code>（请求中 <code>mode</code> / <code>preset_name</code> / <code>params</code> / <code>response_skill</code> 为兼容字段，已不使用）</td><td>限流</td></tr>
+<tr><td>POST</td><td><code>/api/chat/resume</code></td><td>从 pending 澄清状态恢复（<code>session_id</code> + <code>message</code>）</td><td>—</td></tr>
+<tr><td>POST</td><td><code>/api/rate</code></td><td>回答评分 bad / ok / good，同步刷新 BI 索引</td><td>—</td></tr>
+<tr><td>POST</td><td><code>/api/track</code></td><td>前端埋点，写入追踪日志（<code>frontend_*</code>）</td><td>—</td></tr>
+<tr><td>GET</td><td><code>/api/health</code></td><td>健康检查（含模型可用性，<code>ok</code> / <code>degraded</code>）</td><td>—</td></tr>
+<tr><td>GET</td><td><code>/metrics</code></td><td>Prometheus 指标</td><td>—</td></tr>
+<tr><td>GET / POST / DELETE</td><td><code>/api/userdata/chaldea/status</code>、<code>/api/userdata/chaldea</code></td><td>Chaldea 备份导入（支线，默认关闭时 POST 返回 404）</td><td>—</td></tr>
+<tr><td>GET</td><td><code>/api/traces</code>、<code>/api/traces/{trace_id}</code></td><td>最近 trace / 单条 trace</td><td>Admin</td></tr>
+<tr><td>GET</td><td><code>/api/admin/logs</code>、<code>/api/admin/logs/stats</code>、<code>/api/admin/logs/{trace_id}</code></td><td>日志列表（分页、关键词、评分）、统计（含 BI 维度）、详情</td><td>Admin</td></tr>
+<tr><td>GET</td><td><code>/api/admin/monitor</code></td><td>监控汇总与告警历史</td><td>Admin</td></tr>
+<tr><td>POST / POST / GET</td><td><code>/api/admin/login</code>、<code>/api/admin/logout</code>、<code>/api/admin/me</code></td><td>后台登录会话</td><td>—</td></tr>
+<tr><td>GET / PUT</td><td><code>/api/admin/env</code></td><td>查看 / 修改环境变量（敏感值脱敏显示）</td><td>Admin</td></tr>
+<tr><td>POST</td><td><code>/api/admin/restart</code></td><td>经 Docker Socket 重启容器</td><td>Admin</td></tr>
+<tr><td>GET / GET / PUT</td><td><code>/api/admin/config</code>、<code>/api/admin/config/{filename}</code></td><td>列出 / 读取 / 更新 <code>server/config/</code> 中的配置（写前校验 JSON）</td><td>Admin</td></tr>
+<tr><td>静态</td><td><code>/admin</code>、<code>/</code></td><td><code>admin/</code> 后台页面；<code>demo/</code> 对话页、更新日志页、日志查看页</td><td>—</td></tr>
+</table>
+
+<!-- 14 -->
+<h2 id="config">14. 配置与知识文件</h2>
+<h3><code>server/config/</code>（可运营配置，L3 / L5 规则）</h3>
+<table>
+<tr><th>文件</th><th>用途</th><th>读取方</th></tr>
+<tr><td><code>effect_overrides.json</code></td><td>效果 overlay：业务扩展效果与翻译修正，运行时合并到 <code>effect_schema.json</code> 之上（同名覆盖）</td><td><code>effect_schema.py</code> / <code>catalog.py</code></td></tr>
+<tr><td><code>effect_semantics.json</code></td><td>新增精选效果、效果的数值字段与关系、一词多义处理、卡色 / 编队限制补充译名</td><td><code>catalog.py</code>、<code>naming.py</code></td></tr>
+<tr><td><code>effect_query_presets.json</code></td><td>玩家常用说法预设（如「自充」= NP 充能 + 受益者含自身 + 多项相加）</td><td><code>catalog.py</code></td></tr>
+<tr><td><code>entity_aliases.json</code></td><td>手工昵称 → 图鉴编号（Mooncell 已有的不重复）</td><td><code>builder.py</code> → <code>ingest.py</code></td></tr>
+<tr><td><code>event_aliases.json</code></td><td>活动手工简称 → 活动 ID</td><td><code>event_names.py</code></td></tr>
+<tr><td><code>trait_aliases.json</code></td><td>特性的玩家说法（如「兽科」「夏日从者」）→ 特性</td><td><code>naming.py</code></td></tr>
+<tr><td><code>translations.json</code></td><td>职阶、宝具卡色、宝具范围、触发类型的中文名</td><td><code>naming.py</code></td></tr>
+<tr><td><code>quest_terms.json</code></td><td>关卡类别玩家用语（周回本、自由本、90++、高难…）→ 关卡判定规则（依据 Mooncell 词条）</td><td><code>quest_terms.py</code></td></tr>
+<tr><td><code>quest_sync.json</code></td><td>敌人明细同步范围（战争名、关卡类型、类别、区服）</td><td><code>quests.py</code>、<code>builder.py</code></td></tr>
+<tr><td><code>bond_rules.json</code></td><td>羁绊规则（前排 +20%、前排助战 +4%、羁绊 15 +25%、唯一组等）</td><td><code>server/calc/bond.py</code></td></tr>
+<tr><td><code>shared_team_scope.json</code></td><td>共享队伍收集范围、Chaldea 接口地址与客户端版本、<strong>推荐来源</strong>（1.0 只有「共享队伍」）</td><td><code>chaldea_teams.py</code>、<code>farm_view.py</code></td></tr>
+<tr><td><code>farm_supports.json</code></td><td>配队辅助模板、魔术礼装、排序规则、主力礼装选取（2.x 现场 / 预算推荐用）</td><td><code>farm_recommend.py</code>、<code>farm_plans.py</code></td></tr>
+<tr><td><code>farm_whitelist.json</code></td><td>配队预算白名单（2.x）</td><td><code>farm_plans.py</code></td></tr>
+<tr><td><code>uvicorn_log_config.json</code></td><td>Uvicorn 日志配置（容器启动参数引用）</td><td><code>docker-entrypoint.sh</code></td></tr>
+<tr><td><code>coronation/</code>（<code>guide.json</code>、<code>boss/saber.json</code>、<code>team/saber.json</code>）</td><td>冠位戴冠战结构化资料；1.0 代码未读取（攻略检索使用 <code>server/data/guides/</code>）</td><td>—</td></tr>
+</table>
+<h3><code>server/knowledge/</code>（由 <code>server/sync_chaldea.py</code> 从 Chaldea 源码生成，严禁手工编辑）</h3>
+<table>
+<tr><th>文件</th><th>用途</th></tr>
+<tr><td><code>effect_schema.json</code></td><td>Chaldea SkillEffect 镜像（效果分类、匹配规则），经 overlay 合并后使用</td></tr>
+<tr><td><code>value_units.json</code></td><td>funcType / buffType / BuffAction 百分比基数</td></tr>
+<tr><td><code>enum_names.json</code></td><td>枚举中文名（buff_type、func_type、职阶、属性等）</td></tr>
+<tr><td><code>mappings.json</code></td><td>特性译名等</td></tr>
+<tr><td><code>class_mapping.json</code>、<code>class_relation.json</code></td><td>职阶枚举与克制参考</td></tr>
+<tr><td><code>_meta.json</code></td><td>同步时间与 Chaldea commit</td></tr>
+</table>
+<h3>主要环境变量</h3>
+<p><code>LLM_PROVIDERS</code> 及 <code>LLM_{NAME}_URL/KEY/MODELS</code>；<code>ADMIN_PASSWORD_HASH</code>；<code>CORS_ORIGINS</code>；<code>RATE_LIMIT_PER_MINUTE</code> / <code>RATE_LIMIT_GLOBAL_PER_MINUTE</code>；<code>BARK_URL</code>、<code>TELEGRAM_BOT_TOKEN</code>、<code>TELEGRAM_CHAT_ID</code>；<code>MONITOR_PROBE_INTERVAL</code>、<code>ALERT_CONSECUTIVE_THRESHOLD</code>；<code>LAPLACE_CHECKPOINT_DB</code>；<code>LAPLACE_USERDATA_IMPORT</code>；<code>UVICORN_WORKERS</code>；<code>CHALDEA_SRC_PATH</code>（仅 <code>sync_chaldea.py</code>）。</p>
+
+<!-- 15 -->
+<h2 id="deploy">15. 部署架构</h2>
+<div class="card" style="overflow-x:auto;">
+<svg viewBox="0 0 980 250" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="Noto Sans SC, sans-serif" font-size="13">
+  <defs><marker id="arr2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#64748b"/></marker></defs>
+  <rect x="10" y="90" width="110" height="50" rx="8" fill="rgba(56,189,248,0.12)" stroke="#38bdf8"/><text x="65" y="120" fill="#38bdf8" text-anchor="middle">浏览器</text>
+  <rect x="170" y="90" width="150" height="50" rx="8" fill="rgba(167,139,250,0.12)" stroke="#a78bfa"/><text x="245" y="112" fill="#a78bfa" text-anchor="middle">nginx</text><text x="245" y="130" fill="#94a3b8" text-anchor="middle" font-size="11">deploy/nginx.conf</text>
+  <rect x="370" y="80" width="200" height="70" rx="8" fill="rgba(52,211,153,0.12)" stroke="#34d399"/><text x="470" y="105" fill="#34d399" text-anchor="middle">容器 laplace</text><text x="470" y="123" fill="#94a3b8" text-anchor="middle" font-size="11">uvicorn server.main:app</text><text x="470" y="139" fill="#94a3b8" text-anchor="middle" font-size="11">-p 8000:8000</text>
+  <rect x="630" y="20" width="330" height="60" rx="8" fill="rgba(251,191,36,0.12)" stroke="#fbbf24"/><text x="795" y="45" fill="#fbbf24" text-anchor="middle">/opt/laplace/server/data（挂载）</text><text x="795" y="65" fill="#94a3b8" text-anchor="middle" font-size="11">gamedata_*.sqlite · shared_teams.sqlite · checkpoints.db · raw/</text>
+  <rect x="630" y="100" width="330" height="40" rx="8" fill="rgba(251,191,36,0.12)" stroke="#fbbf24"/><text x="795" y="125" fill="#fbbf24" text-anchor="middle">/opt/laplace/server/logs（挂载）</text>
+  <rect x="630" y="170" width="330" height="60" rx="8" fill="rgba(251,146,60,0.12)" stroke="#fb923c"/><text x="795" y="195" fill="#fb923c" text-anchor="middle">cron 每 6 小时：一次性同步容器</text><text x="795" y="213" fill="#94a3b8" text-anchor="middle" font-size="11">deploy/gamedata-sync/run.sh → python -m server.gamedata sync</text>
+  <rect x="370" y="180" width="200" height="50" rx="8" fill="rgba(248,113,113,0.12)" stroke="#f87171"/><text x="470" y="202" fill="#f87171" text-anchor="middle">本机发布</text><text x="470" y="220" fill="#94a3b8" text-anchor="middle" font-size="11">chaldea_teams publish（scp）</text>
+  <line x1="120" y1="115" x2="168" y2="115" stroke="#64748b" marker-end="url(#arr2)"/>
+  <line x1="320" y1="115" x2="368" y2="115" stroke="#64748b" marker-end="url(#arr2)"/>
+  <line x1="570" y1="100" x2="628" y2="55" stroke="#64748b" marker-end="url(#arr2)"/>
+  <line x1="570" y1="120" x2="628" y2="120" stroke="#64748b" marker-end="url(#arr2)"/>
+  <line x1="795" y1="170" x2="795" y2="82" stroke="#64748b" stroke-dasharray="4 3" marker-end="url(#arr2)"/>
+  <line x1="570" y1="200" x2="660" y2="82" stroke="#64748b" stroke-dasharray="4 3" marker-end="url(#arr2)"/>
+</svg>
+</div>
 <ul>
-  <li><strong>Build-time 预下载</strong>：<code>server/download_faces.py</code> 在容器启动时批量下载头像到 <code>server/data/faces/</code></li>
-  <li><strong>Nginx try_files</strong>：生产环境优先从本地静态文件服务，未命中则代理回源 Atlas CDN</li>
-  <li><strong>FastAPI 代理路由</strong>：<code>server/face_proxy.py</code> 开发环境提供相同行为（本地优先 + 回源缓存）</li>
+  <li><strong>镜像</strong>：<code>Dockerfile</code>（<code>python:3.12-slim</code>，复制 <code>server/</code>、<code>demo/</code>、<code>admin/</code>；<code>--build-arg BUILD_VERSION=$(git rev-parse --short HEAD)</code> 写入 <code>/app/.build_version</code>）。</li>
+  <li><strong>启动</strong>：<code>docker-entrypoint.sh</code> 加载挂载的 <code>.env</code>、检查数据文件、启动 uvicorn（<code>UVICORN_WORKERS</code>，默认 1）。不构建数据。</li>
+  <li><strong>线上</strong>：nginx 反代 <code>/api/</code>、<code>/admin</code> 到 <code>127.0.0.1:8000</code>，静态页直出 <code>demo/</code>；容器端口映射必须 <code>-p 8000:8000</code>，标准 <code>docker run</code> 与健康检查重试见 AGENTS.md §11 与 <a href="DEPLOYMENT.md">DEPLOYMENT.md</a>。</li>
+  <li><strong>本机类线上</strong>：<code>deploy/local/</code>（<code>docker-compose.yml</code> + <code>nginx.conf</code> + <code>up.sh</code>），页面 <code>127.0.0.1:8088</code>，后端 <code>127.0.0.1:8001</code>；会话检查点放在 Docker 卷。</li>
+  <li><strong>数据同步</strong>：<code>deploy/gamedata-sync/</code>（<code>run.sh</code>、cron、logrotate）。配队预算发布说明 <code>deploy/farm-plans/README.md</code>（2.x）。</li>
+  <li>任何线上部署、同步任务安装都需要 Laplace 明确授权。</li>
 </ul>
-<p><code>data_loader.py</code> 的 <code>get_face_url()</code> 返回相对路径 <code>/faces/f_xxx.png</code>，前端直接请求本域。</p>
-</div>
 
-<h3>7.4 预消化与翻译</h3>
-<div class="card">
-<p><code>server/translation.py</code> 提供所有翻译映射的统一入口，从 <code>config/translations.json</code> 加载（热更新）。<br>
-<code>server/context_builder.py</code> 将英文枚举值全部预消化为中文后再传给 LLM，杜绝翻译幻觉。</p>
-</div>
-
-<!-- 8. Agent 兜底系统 -->
-<h2 id="agent-fallback">8. Agent 兜底系统</h2>
-
-<div class="card">
-<p><strong>定位</strong>：当 OneShot 路由/执行失败时的最后防线。采用多轮 Tool-Use 循环。</p>
-<pre><code>server/agent/
-├── agent_loop.py     # 多轮循环引擎：LLM → tool_calls → handler → LLM → ...
-├── agent_prompt.py   # Agent System Prompt
-├── tool_defs.py      # Chat Completions tools 定义（3 类 7 个 tool）
-└── tool_handlers.py  # Tool 执行处理器（桥接 SkillExecutor + 数据层）</code></pre>
-</div>
-
-<h3>8.1 可用 Tools</h3>
-<table>
-  <tr><th>类型</th><th>Tool</th><th>延迟</th></tr>
-  <tr><td rowspan="3">核心查询</td><td><code>search_servants</code> — 多条件组合搜索</td><td>~100ms</td></tr>
-  <tr><td><code>lookup_servant</code> — 单从者详情</td><td>~50ms</td></tr>
-  <tr><td><code>compare_servants</code> — 多从者对比</td><td>~50ms</td></tr>
-  <tr><td rowspan="3">本地查表</td><td><code>list_effects</code> — 列出所有效果名及别名</td><td>&lt;1ms</td></tr>
-  <tr><td><code>list_traits</code> — 列出所有特性名</td><td>&lt;1ms</td></tr>
-  <tr><td><code>list_classes</code> — 列出所有职阶</td><td>&lt;1ms</td></tr>
-  <tr><td>外部 API</td><td><code>lookup_skill_detail</code> — Atlas API 技能数值</td><td>~500ms</td></tr>
-</table>
-
-<h3>8.2 触发时机（3 个 Fallback 点位）</h3>
-<ol>
-  <li><strong>Routing Fallback</strong>：LLM 路由返回 <code>no_match</code> / <code>ambiguous</code></li>
-  <li><strong>Empty Routing</strong>：LLM 路由返回空 skill_calls 且无 fallback</li>
-  <li><strong>Execution Fallback</strong>：SkillExecutor 执行结果为空（含 resolve_nickname 也失败后）</li>
-</ol>
-
-<!-- 9. 日志追踪系统 -->
-<h2 id="logging">9. 日志追踪系统 + BI 索引层（v0.5.1）</h2>
-<div class="card">
-<p><code>server/logger.py</code> 实现多阶段事件流日志，<code>traceId</code> 通过 ContextVar 协程级自动传播（<a href="adr/ADR-029-trace-contextvar.md">ADR-029</a>），按阶段记录：</p>
-<table>
-  <tr><th>Phase</th><th>记录内容</th></tr>
-  <tr><td><code>routing_input</code></td><td>用户 query、mode、Skill 列表数量</td></tr>
-  <tr><td><code>routing_output</code></td><td>skill_calls、response_skill、fallback、model、usage</td></tr>
-  <tr><td><code>execution</code></td><td>accepted/rejected Skills、total_found、执行耗时</td></tr>
-  <tr><td><code>context_build</code></td><td>applied_filters、context 大小</td></tr>
-  <tr><td><code>generation_input</code></td><td>Generation Prompt 元数据</td></tr>
-  <tr><td><code>generation_output</code></td><td>最终回复、generation_usage</td></tr>
-  <tr><td><code>node_*_input/output/error</code></td><td>11 节点经 <code>@with_trace</code> 装饰器自动埋点（统一 schema）</td></tr>
-  <tr><td><code>agent_detail</code></td><td>Agent 轮次、tokens、tool_trace</td></tr>
-  <tr><td><code>final</code></td><td>总耗时、mode、total_tokens、metric_labels（pipeline / turn_type / skill_names / clarification_type / error_reason）</td></tr>
-</table>
-<p>存储：JSONL（<code>server/logs/query_trace.YYYY-MM-DD.jsonl</code>，按北京时间天分；legacy 单文件 <code>query_trace.jsonl</code> 保留为只读 fallback），异步写入（<code>asyncio.to_thread</code>）避免阻塞 Event Loop。CLI：<code>python -m server.logger cleanup --keep-days 30</code>。</p>
-<p><strong>BI 索引层（<a href="adr/ADR-030-bi-sqlite-index.md">ADR-030</a>）</strong>：JSONL 仍是事实源，<code>server/bi_index.py</code> 在 final 事件触发时同步 upsert 到 SQLite (<code>server/logs/bi_index.sqlite</code>)，admin 后台聚合走 SQL group by。表 <code>turn_summary</code> 含 trace_id PK + ts / session_id / turn_type / pipeline / skill_names / clarification_type / error_reason / latency_ms / total_tokens / rating / model / query_hash。CLI 全量重建：<code>python -m server.bi_index reindex</code>。</p>
-<p><strong>告警关联</strong>：<code>server/monitor/alerter.py</code> 维护 <code>_recent_failure_traces</code> FIFO buffer（上限 5），LLM/节点失败自动 push，Bark/Telegram 通知正文渲染 <code>/admin/logs?trace_id=xxx</code> 链接。</p>
-</div>
-
-<!-- 10. 部署架构 -->
-<h2 id="deploy">10. 部署架构</h2>
-<div class="card">
-<pre><code>用户浏览器
-    │
-    ▼
-Nginx (反向代理，SSL 终止)
-    │
-    ▼  127.0.0.1:8000
-Docker 容器 (laplace:latest)
-    ├── Uvicorn (ASGI Server)
-    │   └── FastAPI App
-    │       ├── /api/chat         → JSON API
-    │       ├── /api/chat/stream  → SSE Stream
-    │       ├── /api/health       → 健康检查
-    │       ├── /api/admin/*      → Admin 路由
-    │       ├── /admin/*          → Admin 静态页
-    │       └── /*                → 前端静态文件 (demo/)
-    ├── Volume: /app/server/logs  → 持久化日志
-    └── Volume: /app/server/data  → 持久化数据库</code></pre>
-<p><strong>BUILD_VERSION</strong>：<code>docker build --build-arg BUILD_VERSION=$(git rev-parse --short HEAD)</code> 写入版本戳，启动时对比数据版本，不一致自动重建。</p>
-</div>
-
-<!-- 11. 目录结构 -->
-<h2 id="file-map">11. 目录结构</h2>
-<div class="card">
+<!-- 16 -->
+<h2 id="file-map">16. 目录结构</h2>
 <pre><code>Laplace/
-├── server/                      # 后端核心
-│   ├── main.py                  # FastAPI 应用入口
-│   ├── pipeline.py              # 请求处理管线（路由/执行/生成）
-│   ├── prompts.py               # Prompt 模板（路由 + 生成）
-│   ├── schemas.py               # Pydantic 路由契约
-│   ├── context_builder.py       # RAG Context 构建（预消化）
-│   ├── translation.py           # 翻译与预消化模块
-│   ├── query_executor.py        # 数据加载 + 共享工具函数
-│   ├── data_loader.py           # 从 Atlas API 构建 MV
-│   ├── fallback.py              # Fallback 模板 + Agent 辅助
-│   ├── logger.py                # 结构化 Trace 日志
-│   ├── rate_limiter.py          # IP 速率限制中间件
-│   ├── config_loader.py         # 热更新配置加载器
-│   ├── individuality.py         # 特性名 → ID 解析
-│   ├── sync_chaldea.py          # Schema Mirror 同步
-│   ├── llm/                     # LLM 调度层
-│   │   ├── base.py              # 适配器抽象基类
-│   │   ├── provider.py          # Provider 配置 + 降级调度
-│   │   └── adapters/            # 各供应商适配器
-│   ├── skills/                  # Skill 框架
-│   │   ├── base.py              # 基类 + SKILL_REGISTRY
-│   │   ├── executor.py          # SkillExecutor 调度器
-│   │   ├── presets.py           # Preset 快捷预设
-│   │   ├── query/               # 15 个 QuerySkill 模块
-│   │   └── response/            # 5 个 ResponseSkill 模块
-│   ├── agent/                   # Agent 兜底系统
-│   │   ├── agent_loop.py        # 多轮循环引擎
-│   │   ├── agent_prompt.py      # Agent System Prompt
-│   │   ├── tool_defs.py         # Tool 定义
-│   │   └── tool_handlers.py     # Tool 执行处理器
-│   ├── admin/                   # Admin 后台
-│   ├── knowledge/               # 领域知识（自动生成）
-│   ├── config/                  # 可运营配置
-│   ├── data/                    # 运行时数据（MV）
-│   └── logs/                    # Trace 日志
-├── demo/                        # 前端静态文件
-│   ├── index.html               # 主页面
-│   ├── app.js                   # 前端逻辑
-│   ├── style.css                # 样式
-│   └── logs.html / logs.js      # 日志查看页
-├── admin/                       # Admin 后台前端
-├── tests/                       # 测试套件
-├── docs/                        # 文档
-│   ├── architecture.html        # 架构文档（开发者）
-│   ├── architecture.json        # 架构文档（Agent）
-│   ├── adr/                     # Architecture Decision Records
-│   └── reference/               # 参考资料
-├── AGENTS.md                    # 操作指南与全局约束
-├── MEMORY.md                    # 热层记忆索引
-├── SOUL.md                      # 身份与个性约束
-├── USER.md                      # 用户偏好
-└── 需求描述.md                    # 产品需求文档
-</code></pre>
+├── server/
+│   ├── main.py                 # FastAPI 应用、/api 端点、静态挂载、启动检查
+│   ├── pipeline.py             # 图构建与对外入口（handle_skill_mode / stream_chat_events / resume_skill_mode）
+│   ├── edges.py                # 条件边（after_classify / after_query_ir / after_share_link）
+│   ├── prompts.py              # 分类、Query IR 规划、生成 Prompt
+│   ├── schemas.py              # 分类器输出契约 ClassifierResponse
+│   ├── fallback.py             # 模板回复、sse_event
+│   ├── guide_retriever.py      # 攻略 BM25 检索
+│   ├── logger.py               # 追踪日志、ContextVar、Phase 常量
+│   ├── bi_index.py             # BI SQLite 索引
+│   ├── rate_limiter.py         # 限流中间件
+│   ├── sync_chaldea.py         # Schema Mirror 同步（生成 knowledge/）
+│   ├── requirements.txt        # 唯一依赖源
+│   ├── nodes/                  # classify · query_ir · share_link · guide · clarify · fallback · generate
+│   ├── graph/                  # engine · state · decorators · results · session · checkpointer
+│   ├── llm/                    # provider · base · adapters/（openai · obao · dashscope）
+│   ├── gamedata/               # L1–L4：snapshot · mooncell · builder · sync · chaldea_teams · ingest · quests ·
+│   │                           #        content · constants · battle_field · store · model · catalog · effect_schema ·
+│   │                           #        targets · naming · quest_terms · event_names · coronation · query ·
+│   │                           #        entity_view · content_query · ir · ir_exec · ir_eval · share_link · runtime · audit
+│   ├── calc/                   # L5：bond* · np* · damage* · attack · np_gain · battle · boards · roles · farm_*
+│   ├── monitor/                # metrics · alerter · health_checker
+│   ├── admin/                  # auth · routes
+│   ├── userdata/               # chaldea_backup · session_box（支线，默认关闭）
+│   ├── config/                 # 可运营配置（见 §14）
+│   ├── knowledge/              # Schema Mirror（自动生成）
+│   ├── data/                   # guides/（攻略文档，入库）；运行时生成：gamedata_*.sqlite、shared_teams.sqlite、
+│   │                           #   checkpoints.db、gamedata_sync_status.json、raw/（快照与共享队伍样本）
+│   └── logs/                   # query_trace.*.jsonl、bi_index.sqlite、app.log（运行时）
+├── demo/                       # 对话页 index.html · app.js · style.css；changelog.*；logs.*（日志查看）
+├── admin/                      # 管理后台页面
+├── deploy/                     # nginx.conf · deploy.sh · gamedata-sync/ · local/ · farm-plans/
+├── tests/                      # pytest；fixtures/（Chaldea 对照样本、Query IR 评测集、审计基线）
+├── extractor/                  # Mooncell 昵称抓取脚本（独立工具）
+├── docs/                       # architecture.* · adr/ · architecture-discussions/ · audits/ · sop/ · CHANGELOG.md · REFACTOR_PLAN.md
+├── Dockerfile · docker-entrypoint.sh · pyproject.toml
+└── AGENTS.md · MEMORY.md · 需求描述.md · README.md · PRODUCT.md</code></pre>
+
+<!-- 17 -->
+<h2 id="extend">17. 如何新增能力</h2>
+<div class="card">
+<div class="card-title">先归层，再动手（AGENTS.md §17）</div>
+<p>修复或新增前先判断根因 / 能力所在层，并在提交说明中写明。禁止在 Prompt、生成上下文、前端映射或单个工具里为个别效果 / 从者写特例。</p>
+</div>
+<table>
+<tr><th>要做的事</th><th>改哪里</th><th>测试</th></tr>
+<tr><td>新数据字段 / 新数据源</td><td>L1 <code>snapshot.py</code> / <code>mooncell.py</code> 下载；L2 <code>ingest.py</code> / <code>quests.py</code> / <code>content.py</code> 解析 + <code>store.py</code> 表结构；必要时提升解析器版本触发重建</td><td><code>tests/test_gamedata_l2_details.py</code>、<code>test_gamedata_invariants.py</code>；<code>audit.py</code> 全量检查</td></tr>
+<tr><td>效果搜不到 / 含义不对 / 新说法</td><td>L3：<code>effect_overrides.json</code>、<code>effect_semantics.json</code>、<code>effect_query_presets.json</code>、<code>trait_aliases.json</code> 等配置优先；规则性问题改 <code>catalog.py</code> / <code>naming.py</code> / <code>targets.py</code>。不得手改 <code>server/knowledge/</code></td><td><code>tests/test_gamedata_catalog.py</code>、<code>test_gamedata_l3_semantics.py</code></td></tr>
+<tr><td>新的问题维度（新筛选 / 新对象）</td><td>L4：在 <code>server/gamedata/ir.py</code> 增加中文字段（Pydantic，<code>extra="forbid"</code>，带 description，字段说明会自动进入规划 Prompt）；在 <code>ir_exec.py</code> 编译 / 分发并调用 L4 查询；输出全中文、条件写明；未实现的部分抛 <code>Unsupported</code> 而不是编造</td><td><code>tests/test_gamedata_query_ir.py</code>；评测集 <code>tests/fixtures/query_ir_eval.json</code>（<code>python -m server.gamedata eval-ir</code>，含术语泄露检查）</td></tr>
+<tr><td>新计算</td><td>L5：<code>server/calc/</code> 新模块（只读事实与语义，附分步依据）+ <code>*_view.py</code> 中文投影；IR <code>计算.类型</code> 增加取值并在 <code>_dispatch</code> 分发；口径写进结果「说明」</td><td><code>tests/test_calc_*.py</code>；尽量附 Chaldea 对照样本</td></tr>
+<tr><td>编排变化（新链路 / 新节点）</td><td>L6：节点放 <code>server/nodes/</code> 并 <code>@with_trace(Phase.NODE_*)</code>；新 phase 先加入 <code>Phase</code> 与 <code>PHASES</code>；条件边写在 <code>server/edges.py</code>（纯函数）；JSON 与流式两张图同步</td><td><code>tests/test_edges_dispatch.py</code>、<code>test_pipeline_query_ir.py</code>、<code>test_nodes_unit.py</code></td></tr>
+<tr><td>LLM 提供商 / 参数</td><td><code>server/llm/</code>：同时实现非流式与流式接口；调度变更覆盖两条路径（§15）</td><td><code>tests/test_llm_client.py</code>、<code>test_llm_retry.py</code></td></tr>
+<tr><td>页面展示</td><td>L7：<code>demo/</code>；改 CSS / JS 时递增 <code>demo/index.html</code> 中 <code>?v=N</code>（§12）</td><td>浏览器验证</td></tr>
+</table>
+<p>缺陷导向测试（§16.7）：新能力补「场景 × 缺陷类别」正例与反例；可泛化的缺陷写入 <code>server/gamedata/audit.py</code>，基线 <code>tests/fixtures/gamedata_audit_baseline.json</code> 只允许下降。新增第三方依赖必须写入 <code>server/requirements.txt</code>。每次完成后同步本文档与 <code>architecture.json</code>（§13）。</p>
+
+<!-- 18 -->
+<h2 id="migration">18. 从旧版迁移（1.0 已移除）</h2>
+<div class="card">
+<p>v1.0（R8）删除了 v0.5 的旧查询链路，数据问题全部改走 Query IR：</p>
+<ul>
+  <li><strong>旧图节点</strong>：route / merge_filters / execute / atlas / agent（含 Agent 多轮工具调用兜底、OneShot 路由与两阶段参数提取）。</li>
+  <li><strong>按维度拆分的查询 Skill</strong>（<code>@register_skill</code> / <code>SKILL_REGISTRY</code> / <code>SkillExecutor</code>）与对应路由 Prompt 规则；由 Query IR + 通用 L4 查询取代。</li>
+  <li><strong>旧数据产物</strong>：<code>data_loader</code> 烘焙的 <code>servants_db.json</code>、链路 B 的 <code>atlas_index.json</code>、从者头像（faces）；由事实库 <code>gamedata_{JP,CN}.sqlite</code> 取代。</li>
+  <li><strong>开关</strong> <code>LAPLACE_QUERY_PATH</code>（legacy / ir）移除。</li>
+  <li>容器启动时的数据重建（<code>REFRESH_DATA_ON_START</code>、版本戳触发重建）不再执行；数据由同步服务维护。</li>
+</ul>
+<p>兼容性：<code>/api/chat</code> 请求中的 <code>mode</code>、<code>preset_name</code>、<code>params</code>、<code>response_skill</code> 与流式接口的 <code>preset_name</code>、<code>confirmation_id</code> 仍被接受但不再使用。<code>Phase</code> 中保留了部分旧 phase 常量以便读取历史日志。</p>
 </div>
 
-<hr style="border-color: var(--border); margin: 3rem 0 1rem;">
-<p style="color: var(--text-muted); font-size: 0.85rem; text-align: center;">
-  Laplace Architecture Document · Generated for Developers · v0.2.6
-</p>
+<!-- 19 -->
+<h2 id="roadmap">19. 2.x 路线图</h2>
+<table>
+<tr><th>方向</th><th>现状</th><th>参考</th></tr>
+<tr><td>配队推荐扩展：本机预算发布、现场模拟兜底</td><td>代码已在（<code>server/calc/farm_plans.py</code>、<code>farm_recommend.py</code>）；在 <code>shared_team_scope.json</code>「推荐来源」加入「预算」「现场模拟」即启用</td><td><a href="adr/ADR-040-team-recommendation.md">ADR-040</a>、<a href="adr/ADR-042-shared-teams-first.md">ADR-042</a></td></tr>
+<tr><td>编队限制、多核编队、暴击队</td><td>模拟器尚不支持</td><td><a href="adr/ADR-039-farming-3t-simulation.md">ADR-039</a></td></tr>
+<tr><td>R6.6 配队思路知识入库（如「双娄希」）</td><td>计划</td><td>ADR-040</td></tr>
+<tr><td>黑话检索（llm-wiki + BM25）→ 剧情 RAG</td><td>已决策未实施</td><td><a href="adr/ADR-041-knowledge-retrieval.md">ADR-041</a></td></tr>
+<tr><td>R7 评测体系与本机 MCP</td><td>计划（Query IR 离线评测已有）</td><td><a href="REFACTOR_PLAN.md">REFACTOR_PLAN.md</a></td></tr>
+</table>
 
+<!-- 20 -->
+<h2 id="adr">20. ADR 索引</h2>
+<p>决策全文在 <code>docs/adr/</code>；讨论过程在 <code>docs/architecture-discussions/</code>（ADR-036 分享链接方案仅有讨论稿 <a href="architecture-discussions/ADR-036-team-search-from-chaldea.md">ADR-036-team-search-from-chaldea.md</a>）。标注「历史」的 ADR 描述的机制已在 1.0 被取代，仅供追溯。</p>
+<table>
+<tr><th>编号</th><th>标题</th><th>1.0 适用性</th></tr>
+<tr><td><a href="adr/ADR-001-fgo-np-data-precision.md">ADR-001</a></td><td>FGO NP 数据精度约定</td><td>有效</td></tr>
+<tr><td><a href="adr/ADR-002-data-fetching-strategy.md">ADR-002</a></td><td>数据获取方式</td><td>部分有效（数据源仍为 Atlas）</td></tr>
+<tr><td><a href="adr/ADR-003-ai-native-architecture.md">ADR-003</a></td><td>AI Native 架构 — LLM 意图解析 + Query Executor</td><td>理念有效，实现被 ADR-037 取代</td></tr>
+<tr><td><a href="adr/ADR-004-schema-mirror.md">ADR-004</a></td><td>Schema Mirror — 知识提取而非代码复制</td><td>有效</td></tr>
+<tr><td><a href="adr/ADR-005-structured-logging.md">ADR-005</a></td><td>全链路日志追踪</td><td>有效</td></tr>
+<tr><td><a href="adr/ADR-006-pre-digestion.md">ADR-006</a></td><td>数据后端预消化</td><td>有效（由 L4 全中文投影承担）</td></tr>
+<tr><td><a href="adr/ADR-007-llm-contract.md">ADR-007</a></td><td>LLM Contract — JSON Schema + Pydantic 校验</td><td>有效</td></tr>
+<tr><td><a href="adr/ADR-008-phase5-priority.md">ADR-008</a></td><td>Phase 5 架构治理优先级重排</td><td>历史</td></tr>
+<tr><td><a href="adr/ADR-009-filter-registry.md">ADR-009</a></td><td>Query Executor 采用 Filter Registry 模式</td><td>历史</td></tr>
+<tr><td><a href="adr/ADR-010-knowledge-config-separation.md">ADR-010</a></td><td>知识与配置物理分离</td><td>有效</td></tr>
+<tr><td><a href="adr/ADR-011-chaldea-dependency-boundary.md">ADR-011</a></td><td>Chaldea 依赖边界明确化</td><td>有效</td></tr>
+<tr><td><a href="adr/ADR-012-responses-api-migration.md">ADR-012</a></td><td>LLM 客户端迁移至 Responses API</td><td>有效</td></tr>
+<tr><td><a href="adr/ADR-013-thinking-steps-sse.md">ADR-013</a></td><td>Thinking Steps SSE 流式交互</td><td>有效</td></tr>
+<tr><td><a href="adr/ADR-014-np-charge-model.md">ADR-014</a></td><td>NP 充能数据模型优化</td><td>历史</td></tr>
+<tr><td><a href="adr/ADR-015-card-semantics.md">ADR-015</a></td><td>「蓝卡配卡」语义理解优化</td><td>历史</td></tr>
+<tr><td><a href="adr/ADR-016-np-effect-query.md">ADR-016</a></td><td>宝具效果查询支持</td><td>历史（已由 Query IR「来源：宝具」覆盖）</td></tr>
+<tr><td><a href="adr/ADR-017-ai-ready-data-model.md">ADR-017</a></td><td>从者数据模型的 AI-Ready 重构思考</td><td>历史</td></tr>
+<tr><td><a href="adr/ADR-018-skill-based-architecture.md">ADR-018</a></td><td>Skill-Based Architecture 架构决策</td><td>历史（1.0 移除）</td></tr>
+<tr><td><a href="adr/ADR-019-knowledge-layer-standard.md">ADR-019</a></td><td>Knowledge 层定位与 Validate 同步机制</td><td>部分有效</td></tr>
+<tr><td><a href="adr/ADR-020-effect-quantitative-filter.md">ADR-020</a></td><td>效果量化筛选</td><td>历史（由通用效果查询取代）</td></tr>
+<tr><td><a href="adr/ADR-021-agentic-tool-use-routing.md">ADR-021</a></td><td>Agentic Tool Use 路由模式</td><td>历史（1.0 移除）</td></tr>
+<tr><td><a href="adr/ADR-022-triple-pipeline-knowledge-qa.md">ADR-022</a></td><td>A→B→C 三级知识问答链路架构</td><td>部分有效（A / B 合并为 Query IR）</td></tr>
+<tr><td><a href="adr/ADR-023-link-a-clarification-mechanism.md">ADR-023</a></td><td>链路 A 用户确认机制（两阶段路由）</td><td>历史</td></tr>
+<tr><td><a href="adr/ADR-024-two-stage-routing.md">ADR-024</a></td><td>两阶段路由架构</td><td>部分有效（Stage 0 分类器保留）</td></tr>
+<tr><td><a href="adr/ADR-025-multiturn-state-design.md">ADR-025</a></td><td>多轮对话状态模块设计调研</td><td>参考</td></tr>
+<tr><td><a href="adr/ADR-026-aidata-architecture-reference.md">ADR-026</a></td><td>AI-DATA 架构参考——有向状态图与 Harness Agent</td><td>参考</td></tr>
+<tr><td><a href="adr/ADR-027-langgraph-migration-evaluation.md">ADR-027</a></td><td>Pipeline A 架构 vs LangGraph 迁移评估</td><td>有效（不迁移 LangGraph）</td></tr>
+<tr><td><a href="adr/ADR-028-declarative-pipeline-migration.md">ADR-028</a></td><td>声明式管线架构迁移 + 多轮对话状态设计</td><td>有效</td></tr>
+<tr><td><a href="adr/ADR-029-trace-contextvar.md">ADR-029</a></td><td>全链路 Trace 协程级传播 + Phase 常量化 + with_trace</td><td>有效</td></tr>
+<tr><td><a href="adr/ADR-030-bi-sqlite-index.md">ADR-030</a></td><td>BI 索引层（JSONL 事实源 + SQLite 索引层）</td><td>有效</td></tr>
+<tr><td><a href="adr/ADR-031-cross-turn-servant-brief-injection.md">ADR-031</a></td><td>跨轮从者基础数据注入 Pipeline C</td><td>有效</td></tr>
+<tr><td><a href="adr/ADR-032-classifier-fallback-and-rating-bi-sync.md">ADR-032</a></td><td>分类器 FALLBACK 链路与评分 BI 同步双修复</td><td>有效</td></tr>
+<tr><td><a href="adr/ADR-033-native-game-data-model.md">ADR-033</a></td><td>原生游戏数据模型与效果目录</td><td>有效（1.0 数据层基础）</td></tr>
+<tr><td><a href="adr/ADR-034-calculator-independent-with-chaldea-laplace-oracle.md">ADR-034</a></td><td>计算器独立实现，Chaldea 作为对照基准</td><td>有效</td></tr>
+<tr><td><a href="adr/ADR-035-v06-layered-architecture.md">ADR-035</a></td><td>正式分层架构与分层修复纪律</td><td>有效</td></tr>
+<tr><td><a href="adr/ADR-037-query-ir.md">ADR-037</a></td><td>受约束的查询中间语言（Query IR）+ 确定性编译</td><td>有效</td></tr>
+<tr><td><a href="adr/ADR-038-bond-calculator.md">ADR-038</a></td><td>羁绊计算与最大羁绊配队</td><td>有效</td></tr>
+<tr><td><a href="adr/ADR-039-farming-3t-simulation.md">ADR-039</a></td><td>周回本 3T 模拟与配队推荐</td><td>有效（推荐部分 2.x 启用）</td></tr>
+<tr><td><a href="adr/ADR-040-team-recommendation.md">ADR-040</a></td><td>配队推荐——指定角色、配队思路知识、难关搜索与离线预算</td><td>部分有效（预算 2.x）</td></tr>
+<tr><td><a href="adr/ADR-041-knowledge-retrieval.md">ADR-041</a></td><td>知识检索——黑话 llm-wiki + BM25，剧情 RAG</td><td>已决策未实施（2.x）</td></tr>
+<tr><td><a href="adr/ADR-042-shared-teams-first.md">ADR-042</a></td><td>配队推荐以 Chaldea 共享队伍为主，模拟器为兜底</td><td>有效（1.0 只用共享队伍）</td></tr>
+</table>
+
+<h3>相关文档</h3>
+<ul>
+  <li><a href="REFACTOR_PLAN.md">REFACTOR_PLAN.md</a> — 重构计划、1.0 范围与 2.x 规划</li>
+  <li><a href="CHANGELOG.md">CHANGELOG.md</a> — 里程碑历史</li>
+  <li><a href="DEPLOYMENT.md">DEPLOYMENT.md</a> — 部署说明</li>
+  <li><a href="sop/chaldea-shared-teams.md">sop/chaldea-shared-teams.md</a> — 共享队伍收集 SOP</li>
+  <li><code>docs/audits/</code> — 架构审计、伤害 / 3T 核对、增益来源、模型选型报告</li>
+</ul>
+
+<p style="color: var(--text-muted); font-size: 0.8rem; margin-top: 3rem; text-align:center;">Laplace v1.0 · 2026-11-29</p>
 </body>
 </html>

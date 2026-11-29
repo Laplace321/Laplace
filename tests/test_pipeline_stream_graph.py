@@ -1,0 +1,71 @@
+"""流式对话图端到端（缺陷：下线旧链路时流式节点被套上非生成器装饰器，所有流式请求报「服务异常」，
+单元测试未覆盖流式图）。打桩大模型，跑完整 stream_chat_events。"""
+
+from __future__ import annotations
+
+import json
+from unittest.mock import patch
+
+import pytest
+
+from server.pipeline import _build_graph, stream_chat_events
+
+
+def test_stream_graph_builds():
+    _build_graph(streaming=True)  # 流式节点必须是 async generator，否则建图即报错
+    _build_graph(streaming=False)
+
+
+async def _collect(message: str) -> list[tuple[str, dict]]:
+    out = []
+    async for raw in stream_chat_events(message, client_ip="t"):
+        event = raw.split("\n")[0].removeprefix("event: ")
+        data = json.loads(raw.split("\n")[1].removeprefix("data: "))
+        out.append((event, data))
+    return out
+
+
+@pytest.mark.asyncio
+async def test_greeting_streams_template_reply():
+    async def fake_classifier(**kwargs):
+        return {"pipeline": "FALLBACK", "confidence": 0.95, "turn_type": "MAJOR", "fallback_code": "greeting"}
+
+    with patch("server.nodes.classify.chat_completion", side_effect=fake_classifier):
+        events = await _collect("你好")
+    types = [e for e, _ in events]
+    assert "error" not in types and types[-1] == "done"
+    assert any(e == "delta" and "Laplace" in d.get("text", "") for e, d in events)
+
+
+@pytest.mark.asyncio
+async def test_data_question_streams_generated_answer(monkeypatch):
+    from server.graph.results import ExecutionResult
+    from server.nodes import query_ir as qi
+
+    async def fake_classifier(**kwargs):
+        return {"pipeline": "A", "confidence": 0.9, "turn_type": "MAJOR", "fallback_code": None}
+
+    async def fake_query_ir(state):
+        state.extras["query_ir"] = {"对象": "从者"}
+        state.extras["executor_result"] = ExecutionResult(
+            total_found=1, response_skill=qi.IRResponse(), custom_context={"状态": "结果", "名称": "千子村正"}
+        )
+        return state
+
+    async def fake_stream(**kwargs):
+        for chunk in ("千子村正", "的技能如下"):
+            yield chunk
+
+    with (
+        patch("server.nodes.classify.chat_completion", side_effect=fake_classifier),
+        patch("server.pipeline.query_ir_node", side_effect=fake_query_ir),
+        patch("server.nodes.generate.chat_completion_stream", side_effect=fake_stream),
+    ):
+        from server import pipeline
+
+        pipeline._GRAPHS.clear()
+        events = await _collect("千子村正的技能")
+        pipeline._GRAPHS.clear()
+    types = [e for e, _ in events]
+    assert "error" not in types and types[-1] == "done"
+    assert "".join(d.get("text", "") for e, d in events if e == "delta") == "千子村正的技能如下"

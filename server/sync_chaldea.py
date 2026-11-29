@@ -39,6 +39,14 @@ FUNC_DART = GAMEDATA_DIR / "func.dart"
 BUFF_DART = GAMEDATA_DIR / "buff.dart"
 EFFECT_DART = GAMEDATA_DIR / "effect.dart"
 COMMON_DART = GAMEDATA_DIR / "common.dart"
+CONST_DATA_DART = GAMEDATA_DIR / "const_data.dart"
+
+# const_data.dart 中定义数值百分比基数的三张表（Value ÷ base = 百分数）
+_VALUE_UNIT_TABLES = {
+    "funcTypePercentBase": ("kFuncValPercentType", "FuncType"),
+    "buffTypePercentBase": ("kBuffTypePercentType", "BuffType"),
+    "buffActionPercentBase": ("kBuffActionPercentTypes", "BuffAction"),
+}
 
 
 # ============================================================
@@ -149,6 +157,43 @@ def extract_trigger_buff_types(buff_dart: Path) -> list[str]:
     buff_types = re.findall(r"BuffType\.(\w+)", block)
     # 去重
     return sorted(set(buff_types))
+
+
+# ============================================================
+# 1d. 数值单位表提取（供 server/gamedata 效果目录换算百分比）
+# ============================================================
+
+
+def extract_value_units(const_data_dart: Path) -> dict[str, dict[str, int]]:
+    """从 const_data.dart 提取 FuncType / BuffType / BuffAction 的百分比基数。
+
+    Chaldea 用这三张表决定 Atlas 原始整数如何显示为百分数：
+    函数（如 gainNp=100）按 funcType 查表；Buff 先查 buffType，再经 buffType→BuffAction
+    映射（Atlas NiceBuffList.ActionList）查 BuffAction 表。缺表时抛出异常，避免静默生成空表。
+    """
+    content = const_data_dart.read_text(encoding="utf-8")
+    result: dict[str, dict[str, int]] = {}
+    for output_key, (const_name, enum_name) in _VALUE_UNIT_TABLES.items():
+        match = re.search(rf"const\s+{const_name}\s*=\s*(?:<[^>]*>)?\s*\{{", content)
+        if not match:
+            raise ValueError(f"const_data.dart 中未找到 {const_name}")
+        start = match.end() - 1
+        depth = 0
+        end = start
+        for i in range(start, len(content)):
+            if content[i] == "{":
+                depth += 1
+            elif content[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    end = i
+                    break
+        block = content[start:end]
+        entries = re.findall(rf"{enum_name}\.(\w+)\s*:\s*(\d+)", block)
+        if not entries:
+            raise ValueError(f"{const_name} 解析结果为空")
+        result[output_key] = {name: int(base) for name, base in entries}
+    return result
 
 
 # ============================================================
@@ -400,6 +445,51 @@ PLAYER_SLANG_ZH: dict[str, list[str]] = {
     "shortenSkill": ["减CD"],
     "triggerFunc": ["条件发动"],
 }
+
+
+# v0.6 语义层需要的枚举中文名（gamedata 命名规则使用）
+ENUM_NAME_KEYS = (
+    "buff_type",
+    "func_type",
+    "func_target_type",
+    "effect_type",
+    "restriction_type",
+    "td_effect_flag",
+    "event_type",
+    "attribute",
+    "gender",
+    "svt_class",
+    "item_category",
+    "purchase_type",
+    "shop_type",
+    "svt_obtain",
+    "ce_obtain",
+    "summon_type",
+)
+
+
+def extract_enum_names(enums: dict) -> dict[str, dict[str, str]]:
+    """从 chaldea-data mappings/enums.json 提取各枚举的中文名（缺国服译名时回退英文）。"""
+    result: dict[str, dict[str, str]] = {}
+    for key in ENUM_NAME_KEYS:
+        names = {}
+        for name, langs in (enums.get(key) or {}).items():
+            if not isinstance(langs, dict):
+                continue
+            text = langs.get("CN") or langs.get("NA")
+            if text:
+                names[name] = text
+        result[key] = names
+    if not any(result.values()):
+        raise ValueError("enums.json 中没有可用的枚举译名")
+    return result
+
+
+def download_enums_json() -> dict:
+    url = "https://raw.githubusercontent.com/chaldea-center/chaldea-data/main/mappings/enums.json"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=30) as response:
+        return json.loads(response.read().decode("utf-8"))
 
 
 def download_enum_translations() -> dict[str, dict[str, str]]:
@@ -685,6 +775,18 @@ def main():
         cat_count = sum(1 for e in effects if e["category"] == cat)
         print(f"      {cat}: {cat_count} 个")
 
+    # 枚举中文名（语义层命名：Buff / 函数 / 编队限制 / 宝具范围 / 活动类型等）
+    print("\n📋 Step 3f: 提取枚举中文名...")
+    enum_names = extract_enum_names(download_enums_json())
+    _write_json(OUTPUT_DIR / "enum_names.json", {"source": "chaldea-data mappings/enums.json", **enum_names})
+    print("   ✅ " + ", ".join(f"{k}={len(v)}" for k, v in enum_names.items() if v))
+
+    # 数值单位表（效果目录用来把 Atlas 原始整数换算成百分数）
+    print("\n📋 Step 3e: 提取数值单位表...")
+    value_units = extract_value_units(CONST_DATA_DART)
+    _write_json(OUTPUT_DIR / "value_units.json", {"source": "const_data.dart", **value_units})
+    print("   ✅ " + ", ".join(f"{k}={len(v)}" for k, v in value_units.items()))
+
     # --- Step 5: SvtClass 枚举 ---
     print("\n📋 Step 4: 解析 SvtClass 枚举...")
     svt_classes = parse_dart_enum(COMMON_DART, "SvtClass")
@@ -729,6 +831,7 @@ def main():
             "buff_types.json": len(buff_types),
             "effect_schema.json": len(effects),
             "class_mapping.json": len(svt_classes),
+            "value_units.json": sum(len(v) for v in value_units.values()),
         },
     }
     _write_json(OUTPUT_DIR / "_meta.json", meta)

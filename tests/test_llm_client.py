@@ -516,3 +516,35 @@ def test_extract_json_object_empty():
 def test_extract_json_object_no_json():
     with pytest.raises(ValueError, match="does not contain"):
         extract_json_object("hello world")
+
+
+def test_obao_invalid_argument_downgrades_and_is_remembered(monkeypatch):
+    """上游（如 Gemini）对不支持的 Schema 只回「invalid argument」：应降级 JSON 模式，并记住该模型。"""
+    from server.llm.adapters import obao_adapter
+
+    monkeypatch.setattr(obao_adapter, "_SCHEMA_UNSUPPORTED", set())
+    provider = _make_obao_provider(models=["gemini-x"])
+    monkeypatch.setattr(llm_provider, "PROVIDERS", [provider])
+    formats: list[str] = []
+
+    async def fake_create(**kwargs):
+        fmt = kwargs["response_format"]["type"]
+        formats.append(fmt)
+        if fmt == "json_schema":
+            raise RuntimeError("Error code: 400 - Request contains an invalid argument.")
+        return _make_openai_chat_response(content=VALID_JSON)
+
+    client = MagicMock()
+    client.chat.completions.create = AsyncMock(side_effect=fake_create)
+    monkeypatch.setattr(provider.adapter, "_client", client)
+    for _ in range(2):
+        result = run(
+            chat_completion(
+                system_prompt="s",
+                user_message="u",
+                response_schema=_custom_schema,
+                response_validator=_custom_validator_intent,
+            )
+        )
+        assert result["_response_format"] == "json_object"
+    assert formats == ["json_schema", "json_object", "json_object"]  # 第二次直接用 JSON 模式

@@ -31,15 +31,15 @@ class TestConfigAPI:
         data = resp.json()
         assert "configs" in data
         names = [c["name"] for c in data["configs"]]
-        assert "nicknames.json" in names
+        assert "entity_aliases.json" in names
         assert "translations.json" in names
 
     def test_get_config(self):
         cookies = _login()
-        resp = client.get("/api/admin/config/nicknames.json", cookies=cookies)
+        resp = client.get("/api/admin/config/entity_aliases.json", cookies=cookies)
         assert resp.status_code == 200
         data = resp.json()
-        assert data["name"] == "nicknames.json"
+        assert data["name"] == "entity_aliases.json"
         assert "content" in data
         # 内容应该是合法 JSON
         json.loads(data["content"])
@@ -52,7 +52,7 @@ class TestConfigAPI:
     def test_update_config_invalid_json(self):
         cookies = _login()
         resp = client.put(
-            "/api/admin/config/nicknames.json",
+            "/api/admin/config/entity_aliases.json",
             json={"content": "not valid json"},
             cookies=cookies,
         )
@@ -61,12 +61,12 @@ class TestConfigAPI:
     def test_update_config_valid(self):
         cookies = _login()
         # 先读取原内容
-        get_resp = client.get("/api/admin/config/nicknames.json", cookies=cookies)
+        get_resp = client.get("/api/admin/config/entity_aliases.json", cookies=cookies)
         original = get_resp.json()["content"]
 
         # 写回原内容（不改动）
         resp = client.put(
-            "/api/admin/config/nicknames.json",
+            "/api/admin/config/entity_aliases.json",
             json={"content": original},
             cookies=cookies,
         )

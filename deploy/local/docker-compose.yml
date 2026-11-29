@@ -1,0 +1,39 @@
+# 本地「类线上」环境（与线上同一 Dockerfile、同样的 nginx 路由与数据挂载）
+# 用法见 deploy/local/README.md；启动：deploy/local/up.sh
+name: laplace-local
+
+services:
+  app:
+    build:
+      context: ../..
+      args:
+        BUILD_VERSION: ${BUILD_VERSION:-unknown}
+    image: laplace:local
+    container_name: laplace-local
+    restart: unless-stopped
+    env_file: ../../.env
+    environment:
+      CONTAINER_NAME: laplace-local
+      # 会话检查点放在 Docker 卷里：macOS 目录挂载不支持 SQLite WAL（disk I/O error，多轮追问丢上下文）；线上为 Linux 磁盘，不受影响
+      LAPLACE_CHECKPOINT_DB: /app/state/checkpoints.db
+    volumes:
+      - ${LAPLACE_LOCAL_HOME:-~/LaplaceLocal}/data:/app/server/data
+      - ${LAPLACE_LOCAL_HOME:-~/LaplaceLocal}/logs:/app/server/logs
+      - laplace-local-state:/app/state
+    ports:
+      - "127.0.0.1:${LAPLACE_LOCAL_APP_PORT:-8001}:8000"   # 直连后端（线上为 127.0.0.1:8000，本机 8000 留给开发服务）
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: laplace-local-nginx
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "127.0.0.1:${LAPLACE_LOCAL_PORT:-8088}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../../demo:/opt/laplace/demo:ro
+
+volumes:
+  laplace-local-state:

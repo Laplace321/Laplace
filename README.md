@@ -4,37 +4,26 @@
 
 ## 项目简介
 
-Laplace 利用大语言模型（LLM）的意图识别能力，将传统的 FGO 工具软件转化为**对话式智能助手**。用户无需学习复杂的筛选 UI，只需用自然语言提问，即可获得精确的游戏数据。基于 **Schema Mirror** 架构，将 Chaldea Dart 核心领域知识无缝注入大模型。
+Laplace 利用大语言模型（LLM）的意图识别能力，将传统的 FGO 工具软件转化为**对话式智能助手**。用户无需学习复杂的筛选 UI，只需用自然语言提问，即可获得精确、带依据的游戏数据与计算结果。
 
-**Old Way**: 打开 App → 选择从者列表 → 点击筛选 → 勾选各种条件组合
+**Old Way**: 打开 App → 选择从者列表 → 点击筛选 → 勾选各种条件组合 → 再去另一个工具算伤害、查配队
 
-**Laplace**: 输入 "帮我找一下 30 自充的从者有哪些" 或 "有无敌技能的五星从者" → AI 直接返回结果
+**Laplace**: 输入「村正双斯卡蒂首回合能开宝具吗」「冠位戴冠战剑阶怎么配队」→ 直接给出结论、计算依据与每回合操作
+
+v1.0 的核心设计：大模型只负责把问题写成**中文字段的结构化查询（Query IR）**，由程序在分层的游戏事实库上确定性地执行与计算，回答只引用计算结果（ADR-033 / ADR-035 / ADR-037）。完整架构见 [`docs/architecture.html`](docs/architecture.html)。
 
 ## 功能特性
 
-- [x] 自然语言对话交互界面
-- [x] **自研 DAG 图引擎（v0.5.0）** — `server/graph/` 提供约 280 行的 StateGraph，零外部依赖，将原硬编码三管线重构为声明式节点 + 条件边，支持流式与同步统一 API、节点级 trace_id、Checkpointer 持久化与 interrupt/resume 续跑（详见 [docs/architecture.md](docs/architecture.md#4-dag-图引擎与节点拓扑v050)）。
-- [x] **多轮对话状态机（v0.5.0）** — turn_type 三类（MAJOR / MINOR / CORRECTION）+ SessionStore + SqliteCheckpointer（WAL 模式 + 30 分钟 TTL），MINOR 支持 4 种复用粒度（复用整套管线 / 追加过滤 / 切换 response_skill / 修正参数）。
-- [x] **SSE 节点级实时推送（v0.5.0）** — 三套图实例（confirmation_stream / direct_stream / a_stream）统一从 `stream_chat_events` 入口分发；流式节点立即 yield，普通节点 pending_events 缓冲，6 种事件契约（thinking / routing / data / token / clarification / done）。
-- [x] **三管线路由架构** — Stage 0 分类器自动分流到：Pipeline A（结构化技能链）/ Pipeline B（Atlas 知识 Agent 工具循环，最多 8 轮）/ Pipeline C（戴冠攻略 BM25 文档检索）。
-- [x] **Skill-Based Architecture** — 19 个查询技能 + 6 个回复技能，覆盖 servant / ce / coronation 三个域，通过 `@register_skill` 装饰器零侵入注册。
-- [x] **Atlas 知识 Agent** — Pipeline B 提供 7 个工具（search_servants / lookup_servant / list_effects / lookup_skill_detail 等）处理开放性机制询问，带事实核验。
-- [x] **戴冠攻略检索** — Pipeline C 基于中文 bigram + BM25 的文档级评分 + Tag 过滤，命中文档全文传入 LLM。
-- [x] LLM Skill 路由 — 自然语言 → Skill 调用组合（RoutingResponse JSON 契约）
-- [x] Schema Mirror 架构 — 同步提取开源项目 Chaldea 的游戏效果领域知识
-- [x] 全面从者查询 — 支持 30% NP 自充、55 种复杂技能效果（如无敌、毅力、加攻）、目标类型组合筛选
-- [x] 从者与特性深度解析 — 性别、阵营、配卡、宝具颜色类型、特性（Trait，如秩序善）
-- [x] 概念礼装（CE）查询 — 按名称/效果/稀有度/攻击血量类型/获取方式查找礼装
-- [x] 从者别名系统 — 两层昵称（Mooncell 自动同步基础层 + 手工覆盖优先层）
-- [x] 数据后端预消化 (Pre-digestion) — 所有英文枚举值构建时完成中文翻译，运行时零翻译开销，根除 LLM 翻译幻觉。
-- [x] 全链路日志追踪 (Tracing) — JSONL 结构化日志，15 种 Phase 覆盖完整请求生命周期，支持通过 TraceID 回溯。
-- [x] LLM Contract — 使用 JSON Schema + Pydantic 校验约束 Skill 路由输出，默认回归测试不消耗 LLM quota。
-- [x] Thinking Steps 流式交互 — SSE 6 种事件类型（thinking / servants / clarification / delta / done / error）分阶段展示 AI 思考过程，从者卡片先行渲染。
-- [x] **多供应商 LLM 容灾** — OpenAI / Obao / Dashscope 三个适配器，两层降级（同供应商多模型轮转 → 跨供应商降级）。
-- [x] **Preset 快捷查询** — 前端提供「周回筛选」「从者查询」「从者对比」「辅助推荐」四个快捷入口。
-- [x] **职阶克制查询** — 支持“克制伪装者的从者”等基于 Atlas API 克制关系数据的查询维度。
-- [x] **空结果智能提示** — 筛选无匹配时明确列出已识别条件并给出放宽建议。
-- [x] **监控与告警** — LLM 主动健康探测 + Prometheus 指标输出 + Bark / Telegram 双通道告警。
+- [x] **从者 / 礼装查询** — 详情（默认满级并写明条件）、按效果 / 职阶 / 属性 / 特性 / 宝具筛选、对比；国服与日服数据，日服独有内容也能查
+- [x] **活动 / 卡池 / 素材** — 当前活动、UP 卡池、素材掉落与刷取效率、练度所需素材与 QP
+- [x] **关卡与敌人** — 关卡敌人配置与血量；活动名 / 简称、「冠位戴冠战狂阶最终本」等说法直接识别
+- [x] **计算器** — 宝具伤害（A/B/C/D 乘区，与 Chaldea 样本一致）与逐波击破、首回合 NP、NP 回收、3T 模拟验证、羁绊与最大羁绊配队；职阶星图（默认不满树）/ 冠位强化盘 / 戴冠战试炼计入
+- [x] **配队推荐** — 冠位戴冠战与活动最终本的 Chaldea 共享队伍（每关前 30 支，可指定必须用 / 不用某从者）
+- [x] **Chaldea 分享链接讲解** — 本地解码，按回合讲解并核对首回合 NP
+- [x] **攻略问答** — 戴冠战攻略与机制的 BM25 文档检索
+- [x] **多轮追问与澄清** — 「满树呢」「换成 5 宝呢」在上一轮查询上修改；同名从者先追问
+- [x] **数据自动同步** — Atlas / Mooncell 每日检测变化、构建、诊断与告警，失败保留上一版
+- [x] **工程基础** — 自研图引擎、全链路 trace_id、BI 索引、多供应商 LLM 降级、监控告警、管理后台
 
 ## 技术栈
 
@@ -42,10 +31,11 @@ Laplace 利用大语言模型（LLM）的意图识别能力，将传统的 FGO �
 | :--- | :--- |
 | 前端 | HTML / Vanilla CSS / Vanilla JS（SSE 流式）|
 | 后端 | Python 3.12 / FastAPI / Uvicorn / SSE / BM25 |
-| 图引擎 | 自研 StateGraph（~280 行，零外部依赖，DAG + 流式 + Checkpointer）|
+| 图引擎 | 自研 StateGraph（零外部依赖，DAG + 流式 + Checkpointer）|
+| 事实库 | SQLite（`server/data/gamedata_{CN,JP}.sqlite`，由同步服务构建）|
 | 状态存储 | InMemoryCheckpointer + SqliteCheckpointer（WAL 模式 + 30 分钟 TTL）|
 | LLM | 多供应商适配：OpenAI / Obao / Dashscope |
-| 数据源 | Atlas Academy API（底层数据）+ Chaldea（领域知识）+ Mooncell Wiki（昵称） |
+| 数据源 | Atlas Academy API（游戏数据）+ Chaldea（领域知识、共享队伍）+ Mooncell Wiki（中文名与昵称） |
 
 ## 快速开始
 
@@ -70,8 +60,9 @@ pip install -e ".[dev]"
 cp .env.example .env
 # 编辑 .env 填入你的模型 API 密钥
 
-# 5. 下载从者数据（首次运行必需）
-python3 -m server.data_loader
+# 5. 构建事实库（首次运行必需；从 Atlas Academy / Mooncell 拉取并构建国服、日服事实库，约 5–10 分钟）
+python -m server.gamedata build --region CN --fetch
+python -m server.gamedata build --region JP --fetch
 
 # 6. 启动 FastAPI 服务端
 python3 -m uvicorn server.main:app --reload
@@ -80,7 +71,7 @@ python3 -m uvicorn server.main:app --reload
 # 在浏览器中直接打开 demo/index.html 即可使用
 ```
 
-> **部署 vs 开发**：纯部署只需步骤 1-2-4-5-6（`requirements.txt` 包含运行所需的全部依赖）。步骤 3 安装的 ruff + pytest 仅用于本地开发和代码检查。步骤 5 会从 Atlas Academy API 下载从者数据，生成 `server/data/servants_db.json`（该文件不纳入 git 版本控制）。
+> **部署 vs 开发**：纯部署只需步骤 1-2-4-5-6（`requirements.txt` 包含运行所需的全部依赖）。步骤 3 安装的 ruff + pytest 仅用于本地开发和代码检查。步骤 5 生成 `server/data/gamedata_{CN,JP}.sqlite` 事实库（不纳入 git 版本控制）；配队推荐所需的共享队伍数据包 `server/data/shared_teams.sqlite` 按 [`docs/sop/chaldea-shared-teams.md`](docs/sop/chaldea-shared-teams.md) 收集构建。
 
 ### 知识库与数据同步
 
@@ -92,13 +83,21 @@ source .venv/bin/activate
 # 1. 解析 Chaldea 源码生成枚举与效果知识库 (Effect Schema)
 python3 server/sync_chaldea.py
 
-# 2. 根据知识库去 Atlas API 抓取从者全量数据
-python3 -m server.data_loader
 ```
+
+**事实库（v1.0 唯一数据层，ADR-033 / ADR-035）**：
+
+```bash
+python -m server.gamedata build --fetch          # 检测 Atlas / Mooncell 变化并构建日服事实库
+python -m server.gamedata build --region CN --fetch
+python -m server.gamedata sync --no-alert        # 定时同步入口（锁 + 诊断 + 状态文件 + 告警）
+```
+
+服务器定时同步部署见 [`deploy/gamedata-sync/README.md`](deploy/gamedata-sync/README.md)；配队预算的本机计算与发布见 [`deploy/farm-plans/README.md`](deploy/farm-plans/README.md)；本地「类线上」验证环境见 [`deploy/local/README.md`](deploy/local/README.md)；中文名与社区昵称部分来自 [Mooncell](https://fgo.wiki/)（CC BY-NC-SA 4.0）。
 
 **Chaldea 依赖说明**：
 - `chaldea-center/chaldea` **不是 runtime 强依赖**，仅在运行 `sync_chaldea.py` 更新领域知识时需要。
-- 普通运行只依赖已生成的 `server/knowledge/*.json` 与 `server/data/servants_db.json`。
+- 普通运行只依赖已生成的 `server/knowledge/*.json` 与 `server/data/gamedata_{CN,JP}.sqlite`。
 - 运行 `sync_chaldea.py` 时，脚本会**自动管理** Chaldea 源码：
   - 不存在 → 自动 `git clone --depth 1`（浅克隆节省磁盘）
   - 已存在 → 自动 `git pull` 更新到最新
@@ -213,16 +212,13 @@ docker run -d \
   laplace
 ```
 
-容器首次启动时会自动从 Atlas Academy 下载从者数据（约 30 秒）。后续重建镜像后，entrypoint 会通过版本戳自动检测代码是否更新，如有变更则重建数据库，无变更则跳过。
+容器启动不构建数据（v1.0）：事实库由同步服务（`python -m server.gamedata sync`，见 [`deploy/gamedata-sync/README.md`](deploy/gamedata-sync/README.md)）构建并原子替换到挂载的 `server/data/`；缺少事实库时启动日志会提示，数据问题回复「暂不可用」。
 
 **常用操作**：
 
 ```bash
 # 查看日志
 docker logs -f laplace
-
-# 强制刷新从者数据
-docker run -d --env-file .env -e REFRESH_DATA_ON_START=1 -p 8000:8000 laplace
 
 # 更新部署（拉取最新代码后）
 docker build --build-arg BUILD_VERSION=$(git rev-parse --short HEAD) -t laplace:latest . && docker rm -f laplace && docker run -d --name laplace --env-file .env -p 8000:8000 -v laplace-logs:/app/server/logs -v $(pwd)/.env:/app/.env:ro --restart unless-stopped laplace:latest
@@ -243,73 +239,41 @@ echo -n "your-password" | sha256sum | awk '{print $1}'
 >
 > | 变量 | 说明 | 默认值 |
 > | :--- | :--- | :--- |
-> | `REFRESH_DATA_ON_START` | 启动时强制重新下载从者数据 | `0` |
 > | `UVICORN_WORKERS` | uvicorn worker 进程数 | `1` |
 
 ## 项目结构
 
 ```
 Laplace/
-├── README.md              # 项目主页
-├── SOUL.md / AGENTS.md / USER.md / MEMORY.md  # AI 系统级 Prompt 与记忆
-├── 需求描述.md             # 详细需求与架构规划
-├── docs/                   # 架构文档
-│   ├── architecture.md             # 项目架构总览（基于源码生成）
-│   ├── adr/ + architecture-discussions/  # ADR 决策记录
-│   └── 产品/部署/展示等补充文档
-├── demo/                   # Web 前端（SSE 流式 + 卡片渲染）
-│   ├── index.html
-│   ├── style.css
-│   └── app.js
-├── admin/                  # 后台管理界面静态资源（index.html / admin.css / admin.js）
-├── server/                 # Python FastAPI 后端
-│   ├── main.py             # FastAPI 入口（CORS / RateLimit / 路由注册 / SSE 入口 stream_chat_events）
-│   ├── pipeline.py         # 图实例编排与缓存（Pipeline A/B/C + Direct + Confirmation 共 7 个图）
-│   ├── edges.py            # DAG 条件边路由函数（after_classify / after_route / _dispatch_bail_out 等）
-│   ├── graph/              # 自研 StateGraph 图引擎（v0.5.0）
-│   │   ├── engine.py       # ~280 行 StateGraph 核心（add_node / add_stream_node / run / run_stream / resume）
-│   │   ├── state.py        # GraphState TypedDict（query / skill_calls / turn_type / prev_turn 等）
-│   │   ├── checkpointer.py # InMemoryCheckpointer + SqliteCheckpointer（WAL + 30 分钟 TTL）
-│   │   ├── session.py      # SessionStore：thread_id 维度的多轮会话管理
-│   │   └── decorators.py   # @traced_node / @async_traced_node（节点级 trace_id 注入）
-│   ├── nodes/              # DAG 图节点目录（11 个节点单一职责）
-│   │   ├── classify.py     # Stage 0 分类器节点（A/B/C 链路 + turn_type 判定）
-│   │   ├── route.py        # Pipeline A 路由节点（LLM OneShot 解析 SkillCall 列表）
-│   │   ├── merge_filters.py # MINOR/CORRECTION 多轮节点（复用 prev_turn 参数）
-│   │   ├── execute.py      # Skill 执行节点（SkillExecutor 调度）
-│   │   ├── generate.py     # Pipeline A 生成节点（流式 yield token）
-│   │   ├── atlas.py        # Pipeline B Atlas 索引节点（流式）
-│   │   ├── guide.py        # Pipeline C 攻略检索节点（流式）
-│   │   ├── agent_fallback.py # Agent Tool-Use 降级节点（流式）
-│   │   ├── clarify.py      # Clarification 节点（interrupt 等待用户确认）
-│   │   ├── template_fallback.py # 模板兜底节点
-│   │   └── direct_response.py # preset_name / confirmation_id 直达节点
-│   ├── prompts.py          # 分类器 / 路由器 / 生成 Prompt 模板
-│   ├── schemas.py          # RoutingResponse / 工具结果 Pydantic 契约
-│   ├── context_builder.py  # LLM 上下文构建（从者/CE 详情格式化）
-│   ├── translation.py      # 职阶中英映射、效果翻译、过滤条件中文化
-│   ├── query_executor.py   # 数据加载 + 效果匹配 + 昵称解析
-│   ├── guide_retriever.py  # Pipeline C 戴冠攻略 BM25 检索
-│   ├── data_loader.py      # 从 Atlas API 构建从者/CE 数据库
-│   ├── sync_chaldea.py     # 从 Chaldea Dart 源码同步 Schema 知识
-│   ├── fallback.py         # Agent 标签解析（GREETING/OUT_OF_SCOPE/UNSUPPORTED）
-│   ├── face_proxy.py       # 从者头像反代
-│   ├── logger.py           # JSONL 结构化日志（15 种 Phase）
-│   ├── rate_limiter.py     # 滑动窗口速率限制中间件
-│   ├── llm/                # LLM 多适配器（base / openai / obao / dashscope / provider）
-│   ├── skills/             # Skill-Based Architecture 模块
-│   │   ├── base.py         # QuerySkill / ResponseSkill 基类 + @register_skill
-│   │   ├── executor.py     # 技能执行器（域分组 + AND 合并 + 四级降级）
-│   │   ├── presets.py      # 4 个 Preset 快捷查询定义
-│   │   ├── query/          # 19 个查询技能（servant / ce / coronation 三个域）
-│   │   └── response/       # 6 个回复技能
-│   ├── agent/              # Pipeline B Agent 系统（agent_loop / tool_defs / tool_handlers）
-│   ├── admin/              # Admin 路由（routes.py）+ 认证（auth.py）
-│   ├── monitor/            # 监控（metrics + alerter + health_checker）
-│   ├── data/               # 生成的数据库（servants_db / craft_essences_db / atlas_index / guides/）
-│   ├── config/             # 可热更新配置（昵称、术语别名、效果覆盖、戴冠攻略元数据）
-│   └── knowledge/          # Chaldea 派生知识（class_mapping / effect_schema / mappings）
-├── extractor/              # 数据提取脚本（sync_mooncell_nicknames.py / np_charge_filter.py）
+├── README.md / PRODUCT.md / 需求描述.md
+├── SOUL.md / AGENTS.md / USER.md / MEMORY.md   # AI 系统级 Prompt、工作规范与记忆
+├── docs/
+│   ├── architecture.html / architecture.json   # 技术架构文档（v1.0）
+│   ├── REFACTOR_PLAN.md / CHANGELOG.md         # 重构进度与里程碑
+│   ├── adr/ + architecture-discussions/        # 架构决策记录
+│   ├── audits/ / sop/ / release/               # 审计与核对报告、SOP、发版草稿
+├── demo/                   # Web 前端（SSE 流式对话、更新日志页）
+├── admin/                  # 管理后台静态资源
+├── deploy/                 # nginx、线上同步服务、本地类线上环境、配队预算（2.x）
+├── server/
+│   ├── main.py             # FastAPI 入口（CORS / 限流 / 路由 / SSE）
+│   ├── pipeline.py         # 对话图：分类 → 查询中间语言 / 分享链接 / 攻略检索 → 生成 / 澄清
+│   ├── edges.py            # 条件边路由
+│   ├── graph/              # 自研图引擎、会话检查点、节点结果类型
+│   ├── nodes/              # classify / query_ir / share_link / guide / clarify / fallback / generate
+│   ├── prompts.py          # 分类、查询规划、回答生成 Prompt
+│   ├── schemas.py          # 分类器结构化输出契约
+│   ├── gamedata/           # L1 同步 · L2 事实 · L3 语义 · L4 工具（事实库、查询中间语言、分享链接、共享队伍）
+│   ├── calc/               # L5 计算（羁绊、NP、伤害、3T 模拟、星图 / 冠位强化盘、配队）
+│   ├── llm/                # 模型适配器与降级调度
+│   ├── guide_retriever.py  # 攻略 BM25 检索
+│   ├── sync_chaldea.py     # 从 Chaldea 源码同步领域知识（build-time）
+│   ├── logger.py / bi_index.py / monitor/      # 追踪日志、BI 索引、监控告警
+│   ├── admin/ / userdata/  # 管理后台接口、Chaldea 用户数据导入（默认关闭）
+│   ├── data/               # 事实库、共享队伍、攻略文档、原始快照（不进 git 的部分）
+│   ├── config/             # 可运营配置（别名、术语、效果语义、收集范围等）
+│   └── knowledge/          # Chaldea 派生知识（sync_chaldea.py 生成，禁止手改）
+├── extractor/              # 独立工具脚本（Mooncell 昵称同步）
 ├── tests/                  # pytest 回归测试
 └── chaldea-center/         # Chaldea 参考源码（可选，仅 sync_chaldea.py 需要）
 ```
@@ -318,157 +282,19 @@ Laplace/
 - `chaldea-center/` — 仅在需要更新领域知识时存在，普通运行不需要
 - `extractor/` — 独立的数据提取脚本集（如 Mooncell 昵称同步），不参与 runtime
 
-## 如何新增 Skill
+## 如何新增能力
 
-Skill-Based Architecture 将查询逻辑拆分为独立模块，新增查询维度（如按礼装、按素材）或分析模板只需以下步骤。
+v1.0 不再按查询维度拆分 Skill。新增能力时先判断问题属于哪一层，**在根因层实现与修复**（AGENTS.md §17）：
 
-### 新增 Query Skill（查询类）
+| 需要 | 放在 | 说明 |
+| :--- | :--- | :--- |
+| 新的原始数据（字段、关卡明细、导出文件） | L1 `server/gamedata/snapshot.py` / `builder.py`，L2 `ingest.py` / `store.py` | 改解析器时递增 `store.PARSER_VERSION` |
+| 效果含义、命名、玩家用语 | L3 `server/config/*.json`（效果语义、别名、术语）与 `catalog.py` / `naming.py` | 配置优先，禁止在 Prompt 里写特例 |
+| 新的查询维度或参数 | L4 `server/gamedata/ir.py`（中文字段契约）+ `ir_exec.py`（执行） | 同步补 `tests/fixtures/query_ir_eval.json` 评测用例 |
+| 新的计算 | L5 `server/calc/` | 附对照样本或不变量测试 |
+| 路由与回答方式 | L6 `server/prompts.py`、`server/nodes/` | 分类规则、规划示例、生成原则 |
 
-以"按礼装筛选"为例，需要修改 **4 个文件**，新建 **1 个文件**：
-
-#### 1. 创建 Skill 模块
-
-新建 `server/skills/query/search_by_craft_essence.py`：
-
-```python
-"""Skill: 按礼装筛选从者。"""
-
-from pydantic import BaseModel
-from server.skills.base import QuerySkill, register_skill
-
-
-class Params(BaseModel):
-    """参数模型 — Pydantic 自动校验，校验失败会跳过该 Skill。"""
-    ce_name: str  # 礼装名称
-
-
-@register_skill
-class SearchByCraftEssence(QuerySkill):
-    name = "search_by_craft_essence"          # 唯一标识，LLM 路由使用
-    description = "按礼装名称筛选从者"          # LLM 路由时的能力描述
-    domain = "servant"                         # 数据域（servant / ce / coronation）
-
-    @property
-    def params_schema(self) -> type[BaseModel]:
-        return Params
-
-    def filter(self, servant: dict, params: dict) -> bool:
-        """单从者匹配逻辑。返回 True 表示命中。"""
-        ce_name = params.get("ce_name", "")
-        # 实现你的筛选逻辑...
-        return ce_name.lower() in str(servant.get("recommendCE", "")).lower()
-```
-
-**关键约定**：
-- `@register_skill` 装饰器自动将 Skill 实例注册到全局 `SKILL_REGISTRY`
-- `name` 必须唯一，LLM 路由结果中会引用此名称
-- `description` 会被注入 LLM 路由 Prompt，描述越清晰，路由越准确
-- `params_schema` 返回 Pydantic 模型，`SkillExecutor` 会自动校验参数
-- `filter()` 是核心匹配逻辑，对数据库中每个从者调用一次
-- 如果需要自定义执行逻辑（如不是简单 filter），可以重写 `execute(db, params)` 方法
-
-#### 2. 注册模块导入
-
-在 `server/skills/__init__.py` 的 `_SKILL_MODULES` 列表中追加一行：
-
-```python
-_SKILL_MODULES = [
-    # Query Skills
-    ...
-    "server.skills.query.search_by_craft_essence",  # 新增
-    # Response Skills
-    ...
-]
-```
-
-#### 3. 前端 Skill 中文名映射
-
-在 `demo/app.js` 的 `SKILL_DISPLAY_NAMES` 中追加一行：
-
-```javascript
-const SKILL_DISPLAY_NAMES = {
-  ...
-  search_by_craft_essence: "礼装筛选",  // 新增
-};
-```
-
-#### 4. 回归测试
-
-在 `tests/test_skill_framework.py` 中为新 Skill 补充单元测试。
-
----
-
-### 新增 Response Skill（分析模板）
-
-以"从者编队推荐"为例：
-
-#### 1. 创建 Response Skill 模块
-
-新建 `server/skills/response/respond_team_recommendation.py`：
-
-```python
-"""Response Skill: 编队推荐分析。"""
-
-from server.skills.base import ResponseSkill, register_skill
-
-
-@register_skill
-class RespondTeamRecommendation(ResponseSkill):
-    name = "respond_team_recommendation"
-    description = "根据筛选结果推荐编队搭配"
-
-    def build_prompt(self, user_message: str, context_json: str) -> str:
-        return (
-            "你是 FGO 编队搭配专家。用户的问题是：\n"
-            f"「{user_message}」\n\n"
-            f"以下是候选从者数据：\n{context_json}\n\n"
-            "请根据从者的技能效果和宝具类型，推荐 1-2 个编队方案。"
-        )
-```
-
-#### 2. 注册模块导入
-
-同样在 `server/skills/__init__.py` 的 `_SKILL_MODULES` 列表中追加。
-
----
-
-### 新增 Preset（快捷查询）
-
-如果希望新 Skill 也有前端快捷入口，还需修改 **2 个额外文件**：
-
-#### 1. 后端注册 Preset
-
-在 `server/skills/presets.py` 中追加：
-
-```python
-Preset(
-    name="ce_search",
-    display_name="礼装筛选",
-    query_skills=["search_by_craft_essence"],
-    response_skill="respond_servant_list",
-    param_template={
-        "search_by_craft_essence": {"ce_name": "黑圣杯"},  # 默认参数
-    },
-),
-```
-
-#### 2. 前端注册 Preset
-
-在 `demo/app.js` 的 `PRESETS` 数组中追加对应条目。
-
----
-
-### Checklist 速查
-
-| 步骤 | 文件 | 操作 |
-|:-----|:-----|:-----|
-| **1. 创建 Skill** | `server/skills/query/<name>.py` 或 `response/<name>.py` | 新建，实现 `filter()` 或 `build_prompt()` |
-| **2. 注册导入** | `server/skills/__init__.py` | 追加模块路径到 `_SKILL_MODULES` |
-| **3. 前端中文名** | `demo/app.js` → `SKILL_DISPLAY_NAMES` | 追加 `skill_name: "中文名"` |
-| **4. 单元测试** | `tests/test_skill_framework.py` | 补充 filter/execute 测试 |
-| **5. (可选) Preset** | `server/skills/presets.py` + `demo/app.js` → `PRESETS` | 注册快捷入口 |
-
-> **注意**：无需修改 `server/main.py`、`server/prompts.py` 或路由逻辑。Skill 的 `description` 字段会被自动注入 LLM 路由 Prompt，`@register_skill` 装饰器自动完成注册，`SkillExecutor` 自动识别并执行新 Skill。
+提交前按 AGENTS.md 执行 `ruff check` / `ruff format --check` / `pytest`。
 
 ## 支持项目
 

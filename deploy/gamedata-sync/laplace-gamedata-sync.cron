@@ -1,0 +1,5 @@
+# /etc/cron.d/laplace-gamedata-sync
+# 每 6 小时检查一次 Atlas / Mooncell 数据变化（无变化时只发少量请求，约 5 秒结束）
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+17 */6 * * * root /opt/laplace-sync/deploy/gamedata-sync/run.sh

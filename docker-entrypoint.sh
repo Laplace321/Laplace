@@ -11,38 +11,16 @@ if [ -f "/app/.env" ]; then
     set +a
 fi
 
-# ── 数据初始化（版本戳机制：代码更新时自动重建） ──
-NEED_REBUILD=0
+# ── 数据检查（v1.0：事实库由同步服务 `python -m server.gamedata sync` 构建并原子替换，容器启动不再构建数据） ──
 BUILD_VER=$(cat /app/.build_version 2>/dev/null || echo "unknown")
-DATA_VER=$(cat server/data/.data_build_version 2>/dev/null || echo "")
-
-if [ ! -f "server/data/servants_db.json" ]; then
-    echo "[init] servants_db.json not found, will build..."
-    NEED_REBUILD=1
-elif [ ! -f "server/data/atlas_index.json" ]; then
-    echo "[init] atlas_index.json not found, will build..."
-    NEED_REBUILD=1
-elif [ "$BUILD_VER" != "$DATA_VER" ]; then
-    echo "[init] Build version changed ($DATA_VER -> $BUILD_VER), rebuilding data..."
-    NEED_REBUILD=1
-else
-    echo "[init] Data files up-to-date (version: $DATA_VER), skipping."
-fi
-
-# REFRESH_DATA_ON_START=1 可手动强制刷新
-if [ "$NEED_REBUILD" = "1" ] || [ "${REFRESH_DATA_ON_START}" = "1" ]; then
-    python3 -m server.data_loader
-    echo "$BUILD_VER" > server/data/.data_build_version
-    echo "[init] Data build complete (version: $BUILD_VER)."
-fi
-
-# ── 从者头像同步（增量下载） ──
-if [ "$NEED_REBUILD" = "1" ] || [ ! -d "server/data/faces" ]; then
-    echo "[init] Downloading servant face images..."
-    python3 -m server.download_faces || echo "[init] WARNING: Some face downloads failed (non-fatal)"
-else
-    echo "[init] Faces directory exists, running incremental sync..."
-    python3 -m server.download_faces || echo "[init] WARNING: Some face downloads failed (non-fatal)"
+echo "[init] Build version: ${BUILD_VER}"
+for f in server/data/gamedata_CN.sqlite server/data/gamedata_JP.sqlite; do
+    if [ ! -f "$f" ]; then
+        echo "[init] WARNING: $f not found — data questions will reply '暂不可用' until the gamedata sync has run"
+    fi
+done
+if [ ! -f "server/data/shared_teams.sqlite" ]; then
+    echo "[init] WARNING: server/data/shared_teams.sqlite not found — team recommendations will report no shared teams"
 fi
 
 # ── 持久化应用日志（防止 docker rm 后丢失） ──

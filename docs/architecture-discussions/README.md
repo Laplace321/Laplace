@@ -66,6 +66,12 @@ ADR-XXX-主题.md
 
 | 编号 | 主题 | 状态 | 日期 |
 |:----|:----|:----|:----|
+| [ADR-038](./ADR-038-bond-calculator.md) | 羁绊计算与「最大羁绊」配队（对话式） | 已决策 | 2026-11-29 |
+| [ADR-037](./ADR-037-question-to-query-ir.md) | 问题 → 查询：受约束的查询中间语言（Query IR） | 已决策 | 2026-11-28 |
+| [ADR-036](./ADR-036-team-search-from-chaldea.md) | 基于 Chaldea 玩家队伍的配队检索 | 部分决策 | 2026-11-28 |
+| [ADR-035](./ADR-035-v06-layered-architecture.html) | v0.6 分层架构与问题归属（含 get_entity 范围） | 已决策 | 2026-11-28 |
+| [ADR-034](./ADR-034-chaldea-laplace-reuse.md) | R6 计算器如何利用 chaldea-laplace | 已决策 | 2026-11-28 |
+| [ADR-033](./ADR-033-evidence-backed-fgo-agent.md) | FGO 对话助手技术审计与重构提案 | 讨论中 | 2026-11-28 |
 | [ADR-013](./ADR-013-skill-architecture.md) | Skill 架构与 AI 技术方案讨论 | 已演进至 ADR-018 | 2026-05-06 |
 
 ## 工作流程

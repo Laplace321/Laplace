@@ -15,6 +15,8 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+KNOWN_SKILL_NAMES = frozenset({"query_ir", "share_link"})
+
 
 @dataclass
 class _MinuteBucket:
@@ -230,19 +232,10 @@ class MetricsCollector:
             self._pipeline_requests[(pipeline or "unknown", turn_type or "unknown", status or "unknown")] += 1
 
     def record_skill_call(self, skill_name: str, domain: str, status: str) -> None:
-        """记录一次 Skill 调用（execute_node 内）。
-
-        skill_name 必须 ∈ SKILL_REGISTRY.keys()，未注册名归到 ``unknown``，
-        避免 label 基数失控（单测 ``test_metrics_skill_label_cardinality`` 锁定）。
-        """
-        # 延迟导入避免循环：metrics 不应在 import 时拉起 skills
-        try:
-            from server.skills.base import SKILL_REGISTRY
-
-            if skill_name not in SKILL_REGISTRY:
-                skill_name = "unknown"
-        except Exception:  # noqa: BLE001
-            skill_name = skill_name or "unknown"
+        """记录一次查询调用。skill_name 只接受已知名称（查询中间语言、分享链接），其余归到 ``unknown``，
+        避免 label 基数失控（单测 ``test_metrics_skill_label_cardinality`` 锁定）。"""
+        if skill_name not in KNOWN_SKILL_NAMES:
+            skill_name = "unknown"
         with self._lock:
             self._skill_calls[(skill_name, domain or "unknown", status or "unknown")] += 1
 

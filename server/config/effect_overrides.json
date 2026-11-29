@@ -47,7 +47,7 @@
       "funcTypes": [],
       "buffTypes": ["upCommandall", "upCommandatk", "upCommandstar", "upCommandnp"],
       "validate": {"type": "buff_ckSelfIndv_contains", "trait": "cardArts", "traitValue": 4001},
-      "aliases_zh": ["Arts提升", "蓝卡提升", "蓝卡增伤", "A卡提升", "A卡增伤", "蓝魔放"],
+      "aliases_zh": ["Arts提升", "蓝卡提升", "蓝卡增伤", "A卡提升", "A卡增伤", "蓝魔放", "蓝卡性能提升", "Arts性能提升", "蓝卡性能", "蓝卡魔放"],
       "description": "提升Arts卡(蓝卡)的性能，增加Arts指令卡伤害和NP获取"
     },
     {
@@ -57,7 +57,7 @@
       "funcTypes": [],
       "buffTypes": ["upCommandall", "upCommandatk", "upCommandstar", "upCommandnp"],
       "validate": {"type": "buff_ckSelfIndv_contains", "trait": "cardBuster", "traitValue": 4002},
-      "aliases_zh": ["Buster提升", "红卡提升", "红卡增伤", "B卡提升", "B卡增伤", "红魔放"],
+      "aliases_zh": ["Buster提升", "红卡提升", "红卡增伤", "B卡提升", "B卡增伤", "红魔放", "红卡性能提升", "Buster性能提升", "红卡性能", "红卡魔放"],
       "description": "提升Buster卡(红卡)的性能，增加Buster指令卡伤害"
     },
     {
@@ -67,7 +67,7 @@
       "funcTypes": [],
       "buffTypes": ["upCommandall", "upCommandatk", "upCommandstar", "upCommandnp"],
       "validate": {"type": "buff_ckSelfIndv_contains", "trait": "cardQuick", "traitValue": 4003},
-      "aliases_zh": ["Quick提升", "绿卡提升", "绿卡增伤", "Q卡提升", "Q卡增伤", "绿魔放"],
+      "aliases_zh": ["Quick提升", "绿卡提升", "绿卡增伤", "Q卡提升", "Q卡增伤", "绿魔放", "绿卡性能提升", "Quick性能提升", "绿卡性能", "绿卡魔放"],
       "description": "提升Quick卡(绿卡)的性能，增加Quick指令卡伤害、NP获取和产星"
     },
     {
@@ -275,7 +275,7 @@
       "name": "avoidFunctionExecuteSelf",
       "category": "others",
       "funcTypes": [],
-      "buffTypes": [],
+      "buffTypes": ["avoidFunctionExecuteSelf"],
       "aliases_zh": ["回避成功时", "闪避成功时"],
       "description": "从者闪避/回避成功时触发的追加效果"
     },

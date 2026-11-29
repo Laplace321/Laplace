@@ -10,12 +10,10 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 from typing import Any
-from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from server.graph.state import PipelineState
-from server.nodes.agent import agent_fallback_node
 from server.nodes.clarify import clarify_node
 from server.nodes.fallback import template_fallback_node
 
@@ -67,89 +65,6 @@ def _base_state(reason: str, **extras_kwargs) -> PipelineState:
 # ────────────────────────────────────────────────────────────
 # agent_fallback_node — 6 个 reason
 # ────────────────────────────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_agent_node_low_confidence_success():
-    state = _base_state("low_confidence_agent")
-    state.classifier_confidence = 0.4
-    fake = _FakeAgentResult(reply="问候回复", rounds=1, total_tokens=50)
-    with patch("server.nodes.agent.agent_route", new=AsyncMock(return_value=fake)):
-        out = await agent_fallback_node(state)
-    assert out.reply == "问候回复"
-    assert out.count == 0
-    assert out.query["mode"] == "agent_fallback"
-    assert out.query["classifier_confidence"] == 0.4
-    assert out.model_used == "agent_1r"
-
-
-@pytest.mark.asyncio
-async def test_agent_node_routing_failed_error_uses_error_model():
-    state = _base_state("routing_failed", routing_error="boom")
-    with patch("server.nodes.agent.agent_route", new=AsyncMock(side_effect=RuntimeError("boom"))):
-        out = await agent_fallback_node(state)
-    assert out.reply == "抱歉，Skill 路由遇到问题，请稍后重试。"
-    assert out.model_used == "error"
-    assert out.query == {}
-
-
-@pytest.mark.asyncio
-async def test_agent_node_fallback_no_match_uses_routing_query_on_error():
-    routing_result = {
-        "fallback": {"code": "no_match", "message": "未找到结果，请尝试更具体的描述。"},
-    }
-    state = _base_state("fallback_no_match", routing_result=routing_result)
-    with patch("server.nodes.agent.agent_route", new=AsyncMock(side_effect=RuntimeError("err"))):
-        out = await agent_fallback_node(state)
-    assert out.reply == "未找到结果，请尝试更具体的描述。"
-    assert out.query == routing_result
-    # 默认 error_model=None：保留 state.model_used="skill_mode"
-    assert out.model_used == "skill_mode"
-
-
-@pytest.mark.asyncio
-async def test_agent_node_empty_skill_calls_default_message():
-    state = _base_state("empty_skill_calls", routing_result={"foo": "bar"})
-    with patch("server.nodes.agent.agent_route", new=AsyncMock(side_effect=RuntimeError("err"))):
-        out = await agent_fallback_node(state)
-    assert out.reply == "无法从你的问题中识别出查询条件，请尝试更具体的描述。"
-    assert out.query == {"foo": "bar"}
-
-
-@pytest.mark.asyncio
-async def test_agent_node_execution_fallback_passes_oneshot_context():
-    """execution_fallback 必须把 build_oneshot_context 结果作为 oneshot_context 传给 agent_route。"""
-    fake = _FakeAgentResult(reply="智能搜索结果", rounds=3, servants_data=[{"id": 1}, {"id": 2}])
-    state = _base_state("execution_fallback")
-    state.skill_calls = [{"skill_name": "search_servants", "params": {}}]
-    state.extras["executor_result"] = _FakeExecutorResult(is_fallback=True, fallback_message="未找到结果。")
-
-    captured: dict[str, Any] = {}
-
-    async def fake_agent_route(*args, **kwargs):
-        captured["args"] = args
-        captured["kwargs"] = kwargs
-        return fake
-
-    with patch("server.nodes.agent.agent_route", side_effect=fake_agent_route):
-        out = await agent_fallback_node(state)
-
-    assert "oneshot_context" in captured["kwargs"]
-    assert out.reply == "智能搜索结果"
-    assert out.count == 2
-    assert out.model_used == "agent_3r"
-    assert out.query == {"mode": "agent_fallback"}
-
-
-@pytest.mark.asyncio
-async def test_agent_node_execution_fallback_error_keeps_executor_message():
-    state = _base_state("execution_fallback")
-    state.skill_calls = []
-    state.extras["executor_result"] = _FakeExecutorResult(is_fallback=True, fallback_message="未找到XXX。")
-    with patch("server.nodes.agent.agent_route", new=AsyncMock(side_effect=RuntimeError("err"))):
-        out = await agent_fallback_node(state)
-    assert out.reply == "未找到XXX。"
-    assert out.query == {"mode": "execution_fallback"}
 
 
 # ────────────────────────────────────────────────────────────
