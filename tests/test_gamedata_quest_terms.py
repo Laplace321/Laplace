@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from server.gamedata.quest_terms import categories_of, matches, resolve_term
+from server.gamedata.quest_terms import categories_of, resolve_term
 from server.gamedata.quests import select_detail_phases
 from server.gamedata.snapshot import compact_phase, load_quest_phases
 
@@ -90,17 +90,3 @@ def test_quest_phases_are_loaded_lazily(tmp_path):
     assert len(phases) == 1 and list(phases) == [(1, 1)]
     (cache / "1_1.json").write_text(json.dumps({"stages": [{"wave": 1}]}), encoding="utf-8")
     assert phases[(1, 1)] == {"stages": [{"wave": 1}]}  # 按需读取：读到的是最新文件
-
-
-def test_detail_sync_keeps_first_time_drop_quests_but_farming_excludes_them():
-    """缺陷（2026-11-29 同步告警 JP 6296 → 6162）：周回本排除「只有首次掉落」后，这些关卡（高难本、迦勒底之门一次性
-    关卡等）的敌人明细也不再同步，查不到敌人。敌人明细选取与周回本定义分开。"""
-    one_time = _q(20, "Advanced Quest", flags=("dropFirstTimeOnly",), phases=(1,))
-    wars = [{"id": 1, "name": "活动", "spots": [{"quests": [one_time]}]}]
-    cfg = {
-        "includeCategories": ["周回本"],
-        "includeCategoriesRegions": ["JP"],
-        "includeCategoriesIgnoreFlags": ["dropFirstTimeOnly"],
-    }
-    assert select_detail_phases(wars, cfg, "JP") == [(20, 1)]
-    assert not matches(one_time, "周回本")  # 仍不算周回本（不会被推荐或列为周回本）

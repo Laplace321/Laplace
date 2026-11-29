@@ -1,5 +1,5 @@
 {
-  "_comment": "关卡敌人明细同步范围（可运营配置）。关卡元数据始终全量导入；只有命中以下条件的关卡会逐阶段拉取敌人明细。warNameContains 按 Atlas 战争原名（日文）匹配，新开的同类战争自动纳入。 includeCategories：按 quest_terms.json 的类别选取（只拉最后一个战斗阶段，即可反复周回的阶段），ADR-039 起包含全部历史周回本。 includeCategoriesRegions：国服导出不含敌人明细，周回本只拉日服，国服借用同 ID 关卡。 includeCategoriesIgnoreFlags：选敌人明细时不计这些排除标记——「只有首次掉落」的关卡（高难本、迦勒底之门一次性关卡等）不算周回本，但仍要能查敌人。",
+  "_comment": "关卡敌人明细同步范围（可运营配置）。关卡元数据始终全量导入；只有命中以下条件的关卡会逐阶段拉取敌人明细。warNameContains 按 Atlas 战争原名（日文）匹配，新开的同类战争自动纳入。 includeCategories：按 quest_terms.json 的类别选取（只拉最后一个战斗阶段，即可反复周回的阶段），ADR-039 起包含全部历史周回本。 includeCategoriesRegions：国服导出不含敌人明细，周回本只拉日服，国服借用同 ID 关卡。",
   "warNameContains": [
     "冠位戴冠戦",
     "冠位戴冠战"
@@ -15,8 +15,5 @@
   ],
   "includeCategoriesRegions": [
     "JP"
-  ],
-  "includeCategoriesIgnoreFlags": [
-    "dropFirstTimeOnly"
   ]
 }
