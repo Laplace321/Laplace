@@ -24,6 +24,8 @@ NP_FUNC = "gainNp"
 SPECIAL_NP_FUNCS = ("gainNpTargetSum", "gainNpIndividualSum", "gainNpBuffIndividualSum", "gainNpFromTargets")
 FRONT = (0, 1, 2)
 GAUGE_MAX = 300  # NP 槽上限（%）
+# 能开宝具的 NP（%）：游戏中 99% 会近似为 100% 而可以开宝具（Laplace 2026-11-29）
+NP_READY_PCT = 99
 APPEND_MANA_LOADING = 101  # Atlas 附加技能编号从 100 起：101 为附加技能 2「魔力装填」
 
 

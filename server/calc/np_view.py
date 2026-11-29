@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from server.calc.np import GAUGE_MAX, NpMember, first_turn_np
+from server.calc.np import GAUGE_MAX, NP_READY_PCT, NpMember, first_turn_np
 from server.gamedata.entity_view import entity_label, resolve_entity
 from server.gamedata.naming import Naming
 from server.gamedata.query import AmbiguousQuery, NotFound
@@ -76,7 +76,9 @@ def first_turn_np_view(
         ],
         "主力": entity_label(store.entities[main.entity_id], naming),
         "首回合出卡前NP": f"{main.total:g}%",
-        "结论": "首回合可以开宝具" if main.total >= 100 else f"首回合还差 {100 - main.total:g}% 才能开宝具",
+        "结论": "首回合可以开宝具"
+        if main.total >= NP_READY_PCT
+        else f"首回合还差 {NP_READY_PCT - main.total:g}% 才能开宝具",
         "充能来源": [f"{s.label} +{s.percent:g}%" for s in main.sources],
     }
     if raw_total > GAUGE_MAX:

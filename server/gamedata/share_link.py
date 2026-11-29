@@ -562,7 +562,7 @@ def _board_start_np(store: FactStore, m: ShareMember) -> tuple[tuple[str, float]
 
 def _share_first_turn_np(team: ShareTeam, store: FactStore, names: _Names) -> list[dict] | None:
     """按记录的首回合操作重放充能（R6.2），核对第一次出卡时宝具是否攒够 NP。"""
-    from server.calc.np import NpMember, ReplayAction, replay_first_turn
+    from server.calc.np import NP_READY_PCT, NpMember, ReplayAction, replay_first_turn
 
     first_attack = next((i for i, a in enumerate(team.actions) if a.kind == "attack"), None)
     if first_attack is None:
@@ -603,11 +603,11 @@ def _share_first_turn_np(team: ShareTeam, store: FactStore, names: _Names) -> li
     for pos, mb in result.items():
         row = {"从者": names.short(mb.entity_id), "NP": f"{mb.total:g}%"}
         if pos in td_order:
-            if mb.total >= 100:
+            if mb.total >= NP_READY_PCT:  # 99% 即可开宝具
                 row["本回合宝具"] = "够"
             elif td_order.index(pos) > 0:  # 同一回合后出的宝具：前面宝具的充能或回收可能补足（这里只核对出卡前）
-                row["本回合宝具"] = "出卡前不足 100%，由同回合前面的宝具充能或回收补足"
+                row["本回合宝具"] = "出卡前不足 99%，由同回合前面的宝具充能或回收补足"
             else:
-                row["本回合宝具"] = "按记录 NP 不足 100%（可能依赖未计入的充能来源，如条件触发或活动加成）"
+                row["本回合宝具"] = "按记录 NP 不足 99%（可能依赖未计入的充能来源，如条件触发或活动加成）"
         rows.append(row)
     return rows

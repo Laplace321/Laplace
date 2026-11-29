@@ -2,7 +2,7 @@
 
 目标：周回本「一回合一面」——第 t 回合只靠宝具清掉第 t 波。每回合：
 1. 放技能（前排从者技能、御主技能、换人），单体效果指定给某位队友
-2. 开宝具（NP ≥ 100% 的前排从者，顺序可选；第 2、3 个宝具 OC +1、+2）
+2. 开宝具（NP ≥ 99% 的前排从者，游戏中 99% 近似为 100%，顺序可选；第 2、3 个宝具 OC +1、+2）
    宝具内：伤害前效果 → 伤害（逐 Hit 拆分，随机数取最低 0.9）→ NP 回收（过量击杀 ×1.5）→ 伤害后效果
 3. 回合结束：回合末充能（regainNp）、前排 Buff 回合数 -1、前排技能与御主技能冷却 -1
 
@@ -42,7 +42,8 @@ from server.gamedata.store import FactStore
 from server.gamedata.targets import TargetSpec, target_spec
 
 GAUGE_MAX = 30000  # 0.01% 单位
-NP_READY = 10000
+NP_READY = 9900  # 0.01% 单位；99% 即可开宝具（游戏近似为 100%，Laplace 2026-11-29）
+NP_UNIT = 10000  # 100%：OC 档位按 100% / 200% / 300% 划分
 FRONT = (0, 1, 2)
 MAX_OC = 5
 # 与模拟相关的 Buff 动作：伤害乘区 + NP 获取 + OC + 回合末充能
@@ -485,7 +486,7 @@ class Simulator:
         u = state.units[pos]
         f = u.fighter
         np_v, facts = self._np_facts(pos)
-        oc = 1 + max(0, min(2, (u.np - NP_READY) // NP_READY)) + chain_index + self._sum_buff(u, "chagetd")
+        oc = 1 + max(0, min(2, (u.np - NP_UNIT) // NP_UNIT)) + chain_index + self._sum_buff(u, "chagetd")
         oc = max(1, min(MAX_OC, oc))
         np_before = u.np
         u.np = 0
@@ -749,7 +750,7 @@ class Simulator:
         """返回 True（后续回合全部成立）、"short"（本面打不穿或 NP 不足）或 False（本面能清但后续不成立）。"""
         ready = [p for p in st.front if st.units[p].np >= NP_READY]
         if not any(self._setup(p) for p in ready):
-            self._record(wave, logs, actions, [], st, "没有能开宝具的输出从者（NP 不足 100%）")
+            self._record(wave, logs, actions, [], st, "没有能开宝具的输出从者（NP 不足 99%）")
             return "short"
         any_clear = False
         # 宝具组合：输出从者至少一人；辅助宝具可选；顺序全排列
@@ -782,7 +783,7 @@ class Simulator:
                             [],
                             [],
                             s2,
-                            "输出从者的 NP 加上本回合所有可用充能也到不了 100%",
+                            "输出从者的 NP 加上本回合所有可用充能也到不了 99%（可开宝具）",
                         )
                         continue
                     logs.append(TurnLog(wave + 1, actions, hits, np_after, True))
@@ -792,7 +793,7 @@ class Simulator:
         return False if any_clear else "short"
 
     def _np_reachable(self, st: State) -> bool:
-        """必要条件：下回合至少一名输出从者能到 100% NP（现有 NP + 可用技能 / 御主技能的最大充能）。"""
+        """必要条件：下回合至少一名输出从者能到可开宝具的 NP（99%）（现有 NP + 可用技能 / 御主技能的最大充能）。"""
         mc_np = sum(e.value for m in self.mc if st.mc_cds.get(m.index, 0) == 0 for e in m.effects if e.kind == "np")
         can_swap = any(m.order_change and st.mc_cds.get(m.index, 0) == 0 for m in self.mc) and st.back
         pool = list(st.front) + (list(st.back) if can_swap else [])

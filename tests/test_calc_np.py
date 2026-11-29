@@ -197,3 +197,11 @@ def test_real_double_skadi_plugsuit():
         assert r.swap == (1, 3) and r.attacker_np == 200
     finally:
         st.close()
+
+
+def test_np_ready_threshold_is_99_percent():
+    """Laplace 2026-11-29：游戏中 99% 会近似为 100% 而可以开宝具；OC 档位仍按 100% / 200% / 300%。"""
+    from server.calc import battle
+    from server.calc.np import NP_READY_PCT
+
+    assert NP_READY_PCT == 99 and battle.NP_READY == 9900 and battle.NP_UNIT == 10000
