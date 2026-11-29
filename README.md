@@ -104,7 +104,7 @@ python -m server.gamedata build --region CN --fetch
 python -m server.gamedata sync --no-alert        # 定时同步入口（锁 + 诊断 + 状态文件 + 告警）
 ```
 
-服务器定时同步部署见 [`deploy/gamedata-sync/README.md`](deploy/gamedata-sync/README.md)；配队预算的本机计算与发布见 [`deploy/farm-plans/README.md`](deploy/farm-plans/README.md)；中文名与社区昵称部分来自 [Mooncell](https://fgo.wiki/)（CC BY-NC-SA 4.0）。
+服务器定时同步部署见 [`deploy/gamedata-sync/README.md`](deploy/gamedata-sync/README.md)；配队预算的本机计算与发布见 [`deploy/farm-plans/README.md`](deploy/farm-plans/README.md)；本地「类线上」验证环境见 [`deploy/local/README.md`](deploy/local/README.md)；中文名与社区昵称部分来自 [Mooncell](https://fgo.wiki/)（CC BY-NC-SA 4.0）。
 
 **Chaldea 依赖说明**：
 - `chaldea-center/chaldea` **不是 runtime 强依赖**，仅在运行 `sync_chaldea.py` 更新领域知识时需要。
