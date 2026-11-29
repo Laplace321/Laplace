@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = ROOT / "server" / "data"
 CONFIG_DIR = ROOT / "server" / "config"
 WHITELIST = CONFIG_DIR / "farm_whitelist.json"
-RULE_FILES = (CONFIG_DIR / "farm_supports.json", CONFIG_DIR / "quest_terms.json")
+RULE_FILES = (CONFIG_DIR / "farm_supports.json",)  # 只影响编队结果的规则；白名单与用语只决定算哪些关卡
 UPCOMING_SECONDS = 7 * 86400
 BATCH_CANDIDATES = 40
 BATCH_PER_CANDIDATE = 3.0
@@ -70,17 +70,30 @@ def data_fingerprint(store: FactStore, enemy_store: FactStore | None) -> str:
 # ── 白名单 ──────────────────────────────────────────────────
 
 
-def whitelist_quests(store: FactStore, *, now: int | None = None) -> list[int]:
+def whitelist_quests(store: FactStore, *, jp_store: FactStore | None = None, now: int | None = None) -> list[int]:
+    """白名单关卡 ID。「来源：日服」的规则按日服关卡列表选取（国服预算也覆盖日服已实装的活动）。"""
+    from server.gamedata.event_names import QUEST_EVENT_TYPES, _ref, farming_quests
     from server.gamedata.quest_terms import matches
 
     cfg = json.loads(WHITELIST.read_text(encoding="utf-8"))
     ts = int(time.time()) if now is None else now
     ids: set[int] = set(int(x) for x in cfg.get("关卡ID", []))
-    quests = [store.quest(r[0]) for r in store._conn.execute("SELECT id FROM quest")]
+    jp = jp_store or store
     for rule in cfg.get("规则", []):
         if rule.get("启用") is False:
             continue
-        for q in quests:
+        src = jp if rule.get("来源") == "日服" else store
+        if rule.get("活动最终本"):
+            for (eid,) in src._conn.execute("SELECT event_id FROM event_ref"):
+                ref = _ref(src, eid)
+                if ref is None or ref.type not in QUEST_EVENT_TYPES:
+                    continue
+                quests = farming_quests([src], ref)
+                if quests:
+                    ids.add(quests[0].id)
+            continue
+        for (qid,) in src._conn.execute("SELECT id FROM quest"):
+            q = src.quest(qid)
             if q is None:
                 continue
             if rule.get("类别") and not any(matches(q, c) for c in rule["类别"]):
@@ -137,7 +150,7 @@ def build(region: str, *, limit: int | None = None, force: bool = False, out: Pa
         if not force
         else set()
     )
-    targets = whitelist_quests(store)
+    targets = whitelist_quests(store, jp_store=ctx.stores.get("JP"))
     if limit:
         targets = targets[:limit]
     cfg = farm_recommend.load_templates()
@@ -147,7 +160,9 @@ def build(region: str, *, limit: int | None = None, force: bool = False, out: Pa
         if qid in done:
             stats["skipped"] += 1
             continue
-        q = store.quest(qid)
+        q = store.quest(qid) or (enemy_store.quest(qid) if enemy_store else None)
+        if q is None:
+            continue
         phase = max(q.phases_with_enemies or q.phases or (1,))
         waves_map = quest_waves(store, qid, phase) or (quest_waves(enemy_store, qid, phase) if enemy_store else {})
         conn.execute("DELETE FROM plan WHERE quest_id=?", (qid,))

@@ -177,13 +177,18 @@ def _pages_path(root: Path) -> Path:
     return root / "mooncell" / "servant_pages.json"
 
 
-def fetch_servant_page_nicknames(
-    root: Path = RAW_DIR, *, force: bool = False, session: requests.Session | None = None
+def _sync_category(
+    category: str,
+    path: Path,
+    parse,
+    *,
+    force: bool = False,
+    session: requests.Session | None = None,
+    with_redirects: bool = False,
 ) -> bool:
-    """同步从者页面的「昵称」字段：列出分类成员 → 批量取修订号 → 只下载有变化的页面。返回是否有更新。"""
+    """按分类增量同步页面：列出成员 → 批量取修订号（可同时取重定向）→ 只下载有变化的页面并解析。返回是否有更新。"""
     http = session or requests.Session()
     http.headers.setdefault("User-Agent", USER_AGENT)
-    path = _pages_path(root)
     cached = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     pages: dict[str, dict] = cached.get("pages", {})
     titles: list[str] = []
@@ -192,7 +197,7 @@ def fetch_servant_page_nicknames(
         "format": "json",
         "formatversion": "2",
         "list": "categorymembers",
-        "cmtitle": SERVANT_CATEGORY,
+        "cmtitle": category,
         "cmlimit": 500,
         "cmtype": "page",
     }
@@ -205,28 +210,31 @@ def fetch_servant_page_nicknames(
             break
         params.update(data["continue"])
     if not titles:
-        raise ValueError("Mooncell 从者分类为空")
+        raise ValueError(f"Mooncell 分类为空：{category}")
     stale: list[tuple[str, int]] = []
+    redirects: dict[str, list[str]] = {}
     for i in range(0, len(titles), PAGE_BATCH):
-        resp = http.get(
-            MOONCELL_API,
-            params={
-                "action": "query",
-                "format": "json",
-                "formatversion": "2",
-                "prop": "revisions",
-                "rvprop": "ids",
-                "titles": "|".join(titles[i : i + PAGE_BATCH]),
-            },
-            timeout=30,
-        )
+        q = {
+            "action": "query",
+            "format": "json",
+            "formatversion": "2",
+            "prop": "revisions|redirects" if with_redirects else "revisions",
+            "rvprop": "ids",
+            "titles": "|".join(titles[i : i + PAGE_BATCH]),
+        }
+        if with_redirects:
+            q["rdlimit"] = "max"
+        resp = http.get(MOONCELL_API, params=q, timeout=30)
         resp.raise_for_status()
         for pg in resp.json().get("query", {}).get("pages", []):
             if not pg.get("revisions"):
                 continue
+            if with_redirects:
+                redirects[pg["title"]] = [r["title"] for r in pg.get("redirects", [])]
             revid = int(pg["revisions"][0]["revid"])
             if force or pages.get(pg["title"], {}).get("revid") != revid:
                 stale.append((pg["title"], revid))
+    changed = bool(stale)
     for i in range(0, len(stale), PAGE_BATCH):
         batch = stale[i : i + PAGE_BATCH]
         resp = http.get(
@@ -246,18 +254,21 @@ def fetch_servant_page_nicknames(
         for pg in resp.json().get("query", {}).get("pages", []):
             rev = (pg.get("revisions") or [{}])[0]
             text = rev.get("slots", {}).get("main", {}).get("content", "")
-            no, nicks = parse_page_nicknames(text)
-            pages[pg["title"]] = {"revid": int(rev.get("revid", 0)), "no": no, "nicknames": nicks}
+            pages[pg["title"]] = {"revid": int(rev.get("revid", 0)), **parse(text)}
+    for title, alias in redirects.items():
+        if title in pages and pages[title].get("redirects") != alias:
+            pages[title]["redirects"] = alias
+            changed = True
     live = set(titles)
     removed = [t for t in pages if t not in live]
     for t in removed:
         del pages[t]
-    if not stale and not removed and path.exists():
+    if not changed and not removed and path.exists():
         return False
     payload = {
         "fetched_at": datetime.now(UTC).isoformat(),
-        "category": SERVANT_CATEGORY,
-        "source_url": "https://fgo.wiki/w/" + SERVANT_CATEGORY,
+        "category": category,
+        "source_url": "https://fgo.wiki/w/" + category,
         "pages": pages,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -265,6 +276,46 @@ def fetch_servant_page_nicknames(
     tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)
     return True
+
+
+def fetch_servant_page_nicknames(
+    root: Path = RAW_DIR, *, force: bool = False, session: requests.Session | None = None
+) -> bool:
+    """同步从者页面的「昵称」字段（按页面修订号增量）。返回是否有更新。"""
+
+    def parse(text: str) -> dict:
+        no, nicks = parse_page_nicknames(text)
+        return {"no": no, "nicknames": nicks}
+
+    return _sync_category(SERVANT_CATEGORY, _pages_path(root), parse, force=force, session=session)
+
+
+EVENT_CATEGORY = "Category:有活动信息的页面"
+_EVENT_FIELDS = ("名称cn", "名称ha", "名称jp", "快捷方式", "开始时间jp", "开始时间cn", "类型")
+
+
+def parse_event_page(text: str) -> dict:
+    """活动页「活动信息」模板：国服名、Mooncell 译名、日服原名、快捷方式（简称）、日服 / 国服开始时间。"""
+    fields: dict[str, str] = {}
+    m = re.search(r"\{\{活动信息(.*?)\n\}\}", text, re.S)
+    body = m.group(1) if m else ""
+    for line in body.splitlines():
+        if line.startswith("|") and "=" in line:
+            key, value = line[1:].split("=", 1)
+            if key.strip() in _EVENT_FIELDS and value.strip():
+                fields[key.strip()] = value.strip()
+    return fields
+
+
+def event_pages_path(root: Path = RAW_DIR) -> Path:
+    return root / "mooncell" / "event_pages.json"
+
+
+def fetch_event_pages(root: Path = RAW_DIR, *, force: bool = False, session: requests.Session | None = None) -> bool:
+    """同步活动页（活动信息模板 + 指向该页的重定向标题，后者常为社区简称），按页面修订号增量。"""
+    return _sync_category(
+        EVENT_CATEGORY, event_pages_path(root), parse_event_page, force=force, session=session, with_redirects=True
+    )
 
 
 def load_mooncell_names(root: Path = RAW_DIR) -> MooncellNames:

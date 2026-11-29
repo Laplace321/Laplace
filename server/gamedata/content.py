@@ -143,6 +143,9 @@ class ContentIngestResult:
     drops: list[Drop] = field(default_factory=list)
     mystic_codes: list[MysticCode] = field(default_factory=list)
     constants: GameConstants | None = None  # 计算用常量与关系表（R6.0）
+    # 活动名称与别名（含国服库中的日服活动，ADR-040）：EventRef 与 (活动 ID, 别名, 归一化别名, 来源)
+    event_refs: list = field(default_factory=list)
+    event_aliases: list = field(default_factory=list)
 
 
 def _signed_traits(items) -> tuple[int, ...]:

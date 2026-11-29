@@ -126,7 +126,7 @@ def farm_view(
     naming: Naming,
     *,
     servants: list[str],
-    quest: str,
+    quest: str | int,
     ces: list[str] | None = None,
     mystic_code: str | None = None,
     mystic_code_level: int = 10,
@@ -137,7 +137,7 @@ def farm_view(
     time_limit: float = 8.0,
 ) -> dict:
     team = build_team(store, naming, servants, ces, {i: np_level for i in range(6)}, fou)
-    q, ph = resolve_battle_quest(store, quest, phase)
+    q, ph = resolve_battle_quest(store, quest, phase, enemy_store)
     waves_map = quest_waves(store, q.id, ph)
     borrowed = False
     if not waves_map and enemy_store is not None:
@@ -218,7 +218,7 @@ def farm_recommend_view(
     store: FactStore,
     naming: Naming,
     *,
-    quest: str,
+    quest: str | int,
     must_use: list[str] | None = None,
     phase: int | None = None,
     enemy_store: FactStore | None = None,
@@ -227,7 +227,7 @@ def farm_recommend_view(
     """给定关卡 → 推荐能稳定 3T 的编队（每个主力一种配法），附每回合操作。"""
     from server.calc.farm_recommend import recommend
 
-    q, ph = resolve_battle_quest(store, quest, phase)
+    q, ph = resolve_battle_quest(store, quest, phase, enemy_store)
     waves_map = quest_waves(store, q.id, ph)
     borrowed = False
     if not waves_map and enemy_store is not None:
