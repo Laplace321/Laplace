@@ -209,6 +209,24 @@ def _battle_field(region: str, fetch: bool, force: bool, pairs, content) -> None
         fetched, failed = fetch_field_ais(ids, region, RAW_DIR, force=force)
         print(f"场地效果：{len(ids)} 个，本次拉取 {fetched}，失败 {len(failed)}")
     content.field_buffs = parse_field_buffs(phase_ais, load_field_ais(ids, region, RAW_DIR))
+    _grand_bond_np(region, fetch, force, content)
+
+
+def _grand_bond_np(region: str, fetch: bool, force: bool, content) -> None:
+    """冠位从者羁绊礼装可改为「冠位接续」技能（开场自身充能），数值取自游戏常量引用的技能，存为派生常量。"""
+    from server.gamedata.battle_field import GRAND_BOND_NP_KEY, GRAND_BOND_SKILL_KEY, grand_bond_start_np
+    from server.gamedata.snapshot import fetch_skill_cached, load_skill_cached
+
+    consts = content.constants
+    skill_id = consts.values.get(GRAND_BOND_SKILL_KEY) if consts else None
+    if not skill_id:
+        return
+    skill = fetch_skill_cached(skill_id, region, RAW_DIR, force=force) if fetch else None
+    value = grand_bond_start_np(skill or load_skill_cached(skill_id, region, RAW_DIR))
+    if value:
+        consts.values[GRAND_BOND_NP_KEY] = value
+    else:
+        print(f"冠位接续技能 {skill_id} 未取得或无开场充能，分享队伍重放不计入")
 
 
 def build_region(region: str, fetch: bool, force: bool, refresh_triggers: bool = False) -> dict | None:

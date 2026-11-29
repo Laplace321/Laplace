@@ -368,6 +368,29 @@ def fetch_field_ais(
     return fetched, failed
 
 
+def skill_cache_dir(region: str, root: Path = RAW_DIR) -> Path:
+    """按 ID 单独拉取的技能缓存（如常量引用的冠位接续技能）。"""
+    return root / f"{region}_skills"
+
+
+def fetch_skill_cached(skill_id: int, region: str, root: Path = RAW_DIR, *, force: bool = False) -> dict | None:
+    """读缓存中的技能，缺失（或 force）时从 Atlas 拉取；拉取失败时沿用旧缓存。"""
+    path = skill_cache_dir(region, root) / f"{skill_id}.json"
+    if force or not path.exists():
+        found, _missing = fetch_trigger_skills([skill_id], region)
+        if skill_id in found:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(found[skill_id], ensure_ascii=False), encoding="utf-8")
+            tmp.replace(path)
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def load_skill_cached(skill_id: int, region: str, root: Path = RAW_DIR) -> dict | None:
+    path = skill_cache_dir(region, root) / f"{skill_id}.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
 def load_field_ais(ids: Iterable[int], region: str, root: Path = RAW_DIR) -> dict[int, dict]:
     cache = field_ai_cache_dir(region, root)
     out = {}

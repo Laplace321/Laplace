@@ -125,6 +125,9 @@ class ShareMember:
     class_board_squares: frozenset[int] = frozenset()
     grand_board_squares: frozenset[int] = frozenset()
     class_stats: tuple[tuple[int, int], ...] = ()
+    # 冠位从者的羁绊礼装（第二礼装）效果改为「冠位接续」（开场 NP）——Chaldea「grandBondEquipSkillChange」
+    bond_ce: int | None = None
+    bond_ce_swapped: bool = False
 
 
 @dataclass(frozen=True)
@@ -204,6 +207,8 @@ def _member(slot: int, raw) -> ShareMember | None:
             for x in (board.get("classStatistics") or [])
             if isinstance(x, dict)
         ),
+        bond_ce=_opt_int((raw.get("equip2") or {}).get("id")) if isinstance(raw.get("equip2"), dict) else None,
+        bond_ce_swapped=bool(board.get("grandBondEquipSkillChange")),
     )
 
 
@@ -355,6 +360,16 @@ def _member_view(m: ShareMember, names: _Names) -> dict:
         view["礼装"] = f"{ce}（{'满破' if m.ce_limit_break else '未满破'}" + (
             f"，Lv.{m.ce_level}）" if m.ce_level else "）"
         )
+    if m.grand:
+        view["冠位从者"] = "是（冠位戴冠战中可同时装备第二、第三礼装）"
+        extra = []
+        for ce_id, limit_break in m.extra_ces:
+            text = f"{names.short(ce_id, '未收录的礼装')}（{'满破' if limit_break else '未满破'}）"
+            if ce_id == m.bond_ce and _grand_bond_active(m):
+                text += "：羁绊礼装效果改为「冠位接续」（开场 NP）"
+            extra.append(text)
+        if extra:
+            view["冠位礼装"] = extra
     if m.support in SUPPORT_TYPES:
         view["来源"] = SUPPORT_TYPES[m.support]
     return view
@@ -560,6 +575,29 @@ def _board_start_np(store: FactStore, m: ShareMember) -> tuple[tuple[str, float]
     return tuple(out)
 
 
+def _grand_bond_active(m: ShareMember) -> bool:
+    return m.grand and m.bond_ce_swapped and m.bond_ce is not None
+
+
+def _grand_extra_ces(m: ShareMember) -> tuple[tuple[int, bool], ...]:
+    """冠位从者的第二 / 第三礼装；羁绊礼装改为「冠位接续」时其原效果不再生效。"""
+    if not m.grand:
+        return ()
+    if _grand_bond_active(m):
+        return tuple(ce for ce in m.extra_ces if ce[0] != m.bond_ce)
+    return m.extra_ces
+
+
+def _grand_bond_np(store: FactStore, m: ShareMember) -> tuple[tuple[str, float], ...]:
+    """冠位从者羁绊礼装改为「冠位接续」时的开场自身充能（数值取自游戏常量引用的技能）。"""
+    from server.gamedata.battle_field import GRAND_BOND_NP_KEY
+
+    if not _grand_bond_active(m):
+        return ()
+    value = store.constant(GRAND_BOND_NP_KEY)
+    return (("羁绊礼装改为「冠位接续」开场", value / 100),) if value else ()
+
+
 def _share_first_turn_np(team: ShareTeam, store: FactStore, names: _Names) -> list[dict] | None:
     """按记录的首回合操作重放充能（R6.2），核对第一次出卡时宝具是否攒够 NP。"""
     from server.calc.np import NP_READY_PCT, NpMember, ReplayAction, replay_first_turn
@@ -576,8 +614,9 @@ def _share_first_turn_np(team: ShareTeam, store: FactStore, names: _Names) -> li
             ce_id=m.ce_id,
             ce_limit_break=m.ce_limit_break,
             support=m.support in SUPPORT_TYPES,
-            extra_ces=m.extra_ces if m.grand else (),
-            extra_sources=_board_start_np(store, m),
+            extra_ces=_grand_extra_ces(m),
+            extra_sources=_board_start_np(store, m) + _grand_bond_np(store, m),
+            skill_ids=m.skill_ids,
         )
         for m in team.members
         if m is not None
@@ -608,6 +647,6 @@ def _share_first_turn_np(team: ShareTeam, store: FactStore, names: _Names) -> li
             elif td_order.index(pos) > 0:  # 同一回合后出的宝具：前面宝具的充能或回收可能补足（这里只核对出卡前）
                 row["本回合宝具"] = "出卡前不足 99%，由同回合前面的宝具充能或回收补足"
             else:
-                row["本回合宝具"] = "按记录 NP 不足 99%（可能依赖未计入的充能来源，如条件触发或活动加成）"
+                row["本回合宝具"] = "不足 99%，按记录的操作这一回合放不出宝具"
         rows.append(row)
     return rows

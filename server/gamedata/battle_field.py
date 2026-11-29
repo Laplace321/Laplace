@@ -198,6 +198,22 @@ def parse_grand_graphs(graphs: Iterable[dict]) -> list[GrandGraph]:
     return out
 
 
+GRAND_BOND_SKILL_KEY = "GRAND_FRIENDSHIP_EQUIP_SKILL_ID"  # NiceConstant：冠位从者羁绊礼装可替换成的技能
+GRAND_BOND_NP_KEY = "GRAND_FRIENDSHIP_EQUIP_NP"  # 派生常量：该技能的开场自身充能（1/100 %）
+
+
+def grand_bond_start_np(skill: dict | None) -> int | None:
+    """冠位从者羁绊礼装替换技能（「冠位接续」）的开场自身充能；没有无条件自身充能时返回 None。"""
+    total = 0
+    for func in (skill or {}).get("functions") or []:
+        if func.get("funcType") != "gainNp" or func.get("funcTargetType") != "self":
+            continue
+        svals = func.get("svals") or []
+        if svals and isinstance(svals[0], dict):
+            total += int(svals[0].get("Value") or 0)
+    return total or None
+
+
 def field_ai_ids(phases: Mapping[tuple[int, int], dict]) -> dict[tuple[int, int], list[int]]:
     """关卡阶段 → 场地 AI 编号（按波次顺序去重）。"""
     out: dict[tuple[int, int], list[int]] = {}
