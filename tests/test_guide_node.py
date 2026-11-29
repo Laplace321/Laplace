@@ -22,11 +22,22 @@ def _state(message: str) -> PipelineState:
 
 
 @pytest.mark.asyncio
-async def test_guide_no_match_returns_canned_reply():
+async def test_guide_no_match_hands_over_to_query_ir():
+    """缺陷（线上 2026-11-29）：「术阶戴冠战怎么打」攻略库没有术阶攻略，直接回答「未找到」。改为交给查询中间语言。"""
+    from server.edges import after_guide
+
     with patch("server.nodes.guide._prepare_guide_context", return_value=None):
-        state = await guide_node(_state("某个冷门关卡"))
-    assert "未找到相关内容" in state.reply
-    assert state.servants == [] and state.count == 0
+        state = await guide_node(_state("术阶戴冠战怎么打"))
+    assert state.extras.get("guide_miss") and not state.reply
+    assert after_guide(state) == "query_ir"
+
+
+@pytest.mark.asyncio
+async def test_guide_hit_ends():
+    from server.edges import after_guide
+    from server.graph.engine import END
+
+    assert after_guide(_state("x")) == END
 
 
 @pytest.mark.asyncio

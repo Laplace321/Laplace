@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from server.gamedata.share_link import find_share_links
+from server.graph.engine import END
 from server.graph.state import PipelineState
 
 _CLARIFY_REASONS = frozenset({"clarification", "execution_clarification"})
@@ -53,3 +54,10 @@ def after_share_link(state: PipelineState) -> str:
     if reason:
         return _dispatch_bail_out(state, reason)
     return "generate"
+
+
+def after_guide(state: PipelineState) -> str:
+    """攻略检索后：攻略库没有相关内容 → 交给查询中间语言；否则结束。"""
+    if state.extras.get("guide_miss"):
+        return "query_ir"
+    return END

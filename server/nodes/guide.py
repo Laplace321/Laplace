@@ -221,22 +221,8 @@ async def guide_node(state: PipelineState) -> PipelineState:
     )
 
     if result is None:
-        state.reply = "抱歉，我在攻略库中未找到相关内容。你可以尝试更具体的关键词，如职阶名或关卡名。"
-        state.servants = []
-        state.count = 0
-        state.query = {"mode": "guide_pipeline"}
-        state.metric_labels.update({"pipeline": "C", "error_reason": "guide_no_match"})
-        await log_trace_event(
-            state.trace_id,
-            "final",
-            {
-                "total_time_ms": round((time.monotonic() - state.request_start) * 1000, 2),
-                "result": "guide_no_match",
-                "mode": "guide_pipeline",
-                "total_tokens": state.trace_total_tokens,
-                "metric_labels": dict(state.metric_labels),
-            },
-        )
+        # 攻略库没有相关内容：交给查询中间语言（如「术阶戴冠战怎么打」→ 共享队伍推荐），不直接回答「未找到」
+        state.extras["guide_miss"] = True
         return state
 
     chunks, source_labels, source_authors = result
@@ -335,24 +321,9 @@ async def guide_stream_node(state: PipelineState) -> AsyncGenerator[dict | Pipel
     )
 
     if result is None:
-        no_match_reply = "抱歉，我在攻略库中未找到相关内容。你可以尝试更具体的关键词，如职阶名或关卡名。"
-        state.reply = no_match_reply
-        state.servants = []
-        state.count = 0
-        state.query = {"mode": "guide_pipeline"}
-        state.metric_labels.update({"pipeline": "C", "error_reason": "guide_no_match"})
-        yield {"type": "delta", "data": {"text": no_match_reply}}
-        await log_trace_event(
-            state.trace_id,
-            "final",
-            {
-                "total_time_ms": round((time.monotonic() - state.request_start) * 1000, 2),
-                "result": "guide_no_match",
-                "mode": "guide_pipeline",
-                "total_tokens": state.trace_total_tokens,
-                "metric_labels": dict(state.metric_labels),
-            },
-        )
+        # 攻略库没有相关内容：交给查询中间语言（如「术阶戴冠战怎么打」→ 共享队伍推荐）
+        state.extras["guide_miss"] = True
+        yield {"type": "thinking", "data": {"phase": "routing", "message": "攻略库没有相关内容，改为查询游戏数据..."}}
         yield state
         return
 
