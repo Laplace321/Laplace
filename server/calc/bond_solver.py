@@ -20,6 +20,7 @@ v1 范围（回答中写明）：
 from __future__ import annotations
 
 import itertools
+import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 
@@ -30,6 +31,7 @@ FRONT_OWN = (0, 1)  # 助战在第 3 位（2）
 BACK_OWN = (3, 4, 5)
 SUPPORT_POSITION = 2
 NEG = -(10**12)
+SOLVE_SECONDS = 12.0  # 单次求解的时间上限：超时返回目前最好的队伍（未证明最优），一个都没有则报错，绝不无限等待
 PER_GROUP_KEEP = 5  # 同组最多可能选入的人数（自有位置数）
 SUBSTITUTE_SHOWN = 6  # 每个位置列出的等价替换从者数
 
@@ -185,7 +187,13 @@ def solve_max_bond(
     with_support: bool = True,
     rules: BondRules | None = None,
     alternatives: int = 2,
+    no_ce: frozenset[int] = frozenset(),
+    time_limit: float = SOLVE_SECONDS,
+    required_front: bool = False,
 ) -> SolveResult:
+    """no_ce：这些必选从者不带羁绊礼装（礼装位留给 NP 礼装等）；time_limit：时间上限（秒）；
+    required_front：必选从者按给定顺序优先占前排（要出场战斗的从者），前排放不下的才排后排。"""
+    deadline = time.monotonic() + time_limit
     rules = rules or default_rules()
     box = box or Box()
     if quest_bond <= 0:
@@ -198,6 +206,10 @@ def solve_max_bond(
     own_slots = n_front + n_back
     if len(required) > own_slots:
         raise SolverError(f"指定的从者超过 {own_slots} 名")
+    if len(set(required)) != len(required):  # 同一从者自己只能带一名（第二名只能是助战，由调用方处理）
+        raise SolverError("同一从者自己只能带一名；想再借一名同样的从者作助战，请把它放在助战位")
+    if not no_ce <= set(required):
+        raise SolverError("「不带羁绊礼装」的从者必须同时是指定要带的从者")
 
     # 从者池
     pool: list[tuple[int, int, frozenset[int]]] = []  # (ID, COST, 特性)
@@ -216,6 +228,9 @@ def solve_max_bond(
     if missing:
         raise SolverError("指定的从者不在可用范围内（未持有或已达羁绊上限）")
     req_index = {svt: i for i, svt in enumerate(required)}
+    cost_of = {p[0]: p[1] for p in pool}
+    if sum(cost_of[r] for r in required) > budget:  # 必选从者本身就超 COST：不用搜索
+        raise SolverError(f"指定的从者 COST 合计 {sum(cost_of[r] for r in required)}，超过队伍 COST 上限 {budget}")
 
     classes = ce_classes(store, event_id, box, rules, own_slots)
     targets_used = sorted({c.targets for c in classes if c.targets})
@@ -263,33 +278,57 @@ def solve_max_bond(
         return rate, add
 
     def upper_bound(counts, sup) -> int:
-        """忽略 COST 与必选约束的最好情形：同组成员得分相同，按组得分从高到低填满前排与后排。"""
-        rows = []
+        """忽略 COST 的最好情形：必选从者先各占一个前 / 后排位置（枚举站位），其余位置按得分从高到低填自由成员。
+        必选约束进入上界后剪枝才有效（原先忽略必选，指定从者越多评估的组合越多）。"""
+        free_f: list[int] = []
+        free_b: list[int] = []
+        req: list[tuple[int, int]] = []
         for g in group_info:
             rate, add = profile_rate(counts, sup, g[3])
-            rows.append(
-                (
-                    len(g[1]),
-                    _member_score(quest_bond, True, rate, add, cap, rules),
-                    _member_score(quest_bond, False, rate, add, cap, rules),
-                )
-            )
-        total = 0
-        for idx, need in ((1, n_front), (2, n_back)):
-            for row in sorted(rows, key=lambda r: -r[idx]):
-                take = min(row[0], need)
-                total += take * row[idx]
-                need -= take
-                if not need:
-                    break
-        return total
+            sf = _member_score(quest_bond, True, rate, add, cap, rules)
+            sb = _member_score(quest_bond, False, rate, add, cap, rules)
+            if g[0][0] == "req":
+                req.append((sf, sb, g[0][1]))
+            else:
+                free_f += [sf] * len(g[1])
+                free_b += [sb] * len(g[1])
+        free_f.sort(reverse=True)
+        free_b.sort(reverse=True)
+        pf = [0]
+        for v in free_f[:n_front]:
+            pf.append(pf[-1] + v)
+        pb = [0]
+        for v in free_b[:n_back]:
+            pb.append(pb[-1] + v)
+        best = NEG
+        if required_front:  # 必选从者的站位固定：按指定顺序先占前排
+            front_set = {k for k, r in enumerate(req) if r[2] < n_front}
+            a, b = len(front_set), len(req) - len(front_set)
+            if b > n_back:
+                return NEG
+            sc = sum(req[k][0] if k in front_set else req[k][1] for k in range(len(req)))
+            return sc + pf[min(n_front - a, len(pf) - 1)] + pb[min(n_back - b, len(pb) - 1)]
+        for a in range(0, min(len(req), n_front) + 1):
+            b = len(req) - a
+            if b > n_back:
+                continue
+            for front_set in itertools.combinations(range(len(req)), a):
+                sc = sum(req[k][0] if k in front_set else req[k][1] for k in range(len(req)))
+                free_front = min(n_front - a, len(pf) - 1)
+                free_back = min(n_back - b, len(pb) - 1)
+                best = max(best, sc + pf[free_front] + pb[free_back])
+        return best
 
     scored = sorted(((upper_bound(c, s), c, cc, s) for c, cc, s in combos), key=lambda x: -x[0])
     full_mask = (1 << len(required)) - 1
     best_total, best_plan = NEG, None
     found: list[tuple[int, tuple]] = []
     evaluated = 0
+    timed_out = False
     for ub, counts, ce_cost, sup in scored:
+        if time.monotonic() > deadline:
+            timed_out = True
+            break
         if best_plan is not None and ub <= best_total and len(found) > alternatives:
             break
         if ub < (found[-1][0] if len(found) > alternatives else NEG):
@@ -300,6 +339,9 @@ def solve_max_bond(
         # dp[(f, b, mask)] = list over cost → (score, picks)
         dp: dict[tuple[int, int, int], dict[int, tuple[int, tuple]]] = {(0, 0, 0): {0: (0, ())}}
         for gi, (key, members, cost, profile) in enumerate(group_info):
+            if time.monotonic() > deadline:
+                timed_out = True
+                break
             rate, add = profile_rate(counts, sup, profile)
             s_front = _member_score(quest_bond, True, rate, add, cap, rules)
             s_back = _member_score(quest_bond, False, rate, add, cap, rules)
@@ -310,6 +352,8 @@ def solve_max_bond(
                 for a in range(0, min(size, n_front - f) + 1):
                     for c in range(0, min(size - a, n_back - b) + 1):
                         if a == 0 and c == 0:
+                            continue
+                        if is_req and required_front and (a, c) != ((1, 0) if key[1] < n_front else (0, 1)):
                             continue
                         add_cost = (a + c) * cost
                         new_mask = mask | (1 << key[1]) if is_req else mask
@@ -323,9 +367,11 @@ def solve_max_bond(
                             if cand > tgt.get(nc, (NEG,))[0]:
                                 tgt[nc] = (cand, (*picks, (gi, a, c)))
             dp = nxt
+        if timed_out:  # 这一组合的动态规划没算完，结果不完整，丢弃
+            break
         best_here = (NEG, None, 0)
         for (f, b, mask), by_cost in dp.items():
-            if mask != full_mask or f + b < n_ce:
+            if mask != full_mask or f + b - len(no_ce) < n_ce:  # 不带羁绊礼装的成员不占礼装位
                 continue
             for spent, (score, picks) in by_cost.items():
                 if score > best_here[0]:
@@ -338,9 +384,11 @@ def solve_max_bond(
         if best_here[0] > best_total:
             best_total, best_plan = best_here[0], plan
     if best_plan is None:
+        if timed_out:
+            raise SolverError("计算超时：条件太多，暂时没算出结果，可以放宽限制（如去掉部分必带从者）后再问")
         raise SolverError("在当前 COST 与条件下找不到可行的队伍")
-    # 没有节点预算：循环只在「剩余组合的上界都不超过当前最好值」时提前结束，因此结果总是已证明最优
-    proven = True
+    # 没超时：循环只在「剩余组合的上界都不超过当前最好值」时提前结束，因此结果已证明最优；超时则只是目前最好的
+    proven = not timed_out
 
     def materialize(plan) -> tuple[list[BondMember], int]:
         _score, counts, sup, picks, cost_used = plan
@@ -356,17 +404,21 @@ def solve_max_bond(
             members.append(BondMember(pos, svt))
         for pos, svt in zip(back_slots, back_ids, strict=False):
             members.append(BondMember(pos, svt))
-        # 礼装与佩戴者无关：依次分给已选成员
-        members = [
-            BondMember(
-                m.position,
-                m.entity_id,
-                ce_id=ce_list[i][0] if i < len(ce_list) else None,
-                ce_limit_break=ce_list[i][1] if i < len(ce_list) else True,
+        # 礼装效果是全队的，与佩戴者无关：依次分给可以佩戴的成员（「不带羁绊礼装」的成员跳过）
+        slots = iter(range(len(ce_list)))
+        assigned: list[BondMember] = []
+        for m in members:
+            i = None if m.entity_id in no_ce else next(slots, None)
+            assigned.append(
+                BondMember(
+                    m.position,
+                    m.entity_id,
+                    ce_id=ce_list[i][0] if i is not None else None,
+                    ce_limit_break=ce_list[i][1] if i is not None else True,
+                )
             )
-            for i, m in enumerate(members)
-        ]
-        assert len(ce_list) <= len(wearers)
+        members = assigned
+        assert len(ce_list) <= len([w for w in wearers if w not in no_ce])
         if with_support:
             members.append(BondMember(SUPPORT_POSITION, None, support=True, ce_id=sup[0]))
         return sorted(members, key=lambda m: m.position), cost_used

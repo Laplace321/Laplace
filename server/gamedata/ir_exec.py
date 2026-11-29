@@ -776,6 +776,7 @@ def _bond_max(q: Query, store, naming, region_note: str, box) -> Outcome:
         budget=rec.cost_cap,
         teapot=rec.teapot,
         box=box,
+        no_bond_ce=rec.no_bond_ce,
     )
     view["数据说明"] = region_note
     return Outcome("结果", view)

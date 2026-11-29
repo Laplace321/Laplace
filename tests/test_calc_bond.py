@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import itertools
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -428,3 +429,88 @@ def test_and_condition_only_for_receivers_with_all_traits(tmp_path, where):
         assert [f.target_groups for f, _ in st.facts_of_entity(9407850)] == [((LAWFUL, GOOD),)]
     finally:
         st.close()
+
+
+# ── 求解器不能卡死（2026-11-30：「千子村正不带羁绊礼装，带上双C呆」线上必现卡死） ──
+
+
+def test_duplicate_required_fails_fast_not_hangs(store):
+    """同一从者在「必须使用」里出现两次曾让求解器永远凑不齐必选集合，把几千种组合全算一遍。"""
+    import time
+
+    box = Box(servants=frozenset({1, 2, 4, 5}), ces={c: True for c in (9400970, 9308100, 9500000)})
+    t = time.monotonic()
+    with pytest.raises(SolverError, match="只能带一名"):
+        solve_max_bond(store, 1000, budget=40, required=(1, 1), rules=RULES, box=box)
+    assert time.monotonic() - t < 1
+
+
+def test_required_cost_over_budget_fails_fast(store):
+    t = __import__("time").monotonic()
+    with pytest.raises(SolverError, match="COST"):
+        solve_max_bond(store, 1000, budget=20, required=(1, 2), rules=RULES)  # 16 + 12 > 20
+    assert __import__("time").monotonic() - t < 1
+
+
+def test_time_limit_is_respected(store):
+    """时间上限用完：返回目前最好的队伍（未证明最优）或明确报错，绝不无限等待。"""
+    import time
+
+    t = time.monotonic()
+    try:
+        result = solve_max_bond(store, 1000, budget=40, rules=RULES, time_limit=0.0)
+        assert not result.proven_optimal
+    except SolverError as exc:
+        assert "超时" in str(exc)
+    assert time.monotonic() - t < 2
+
+
+def test_no_ce_member_does_not_wear_bond_ce(store):
+    box = Box(servants=frozenset({1, 2, 4, 5}), ces={c: True for c in (9400970, 9308100, 9500000)})
+    free = solve_max_bond(store, 1000, budget=45, required=(1,), rules=RULES, box=box)
+    held = solve_max_bond(store, 1000, budget=45, required=(1,), rules=RULES, box=box, no_ce=frozenset({1}))
+    me = next(m for m in held.members if m.entity_id == 1)
+    assert me.ce_id is None  # 1 号从者不带羁绊礼装
+    assert held.total <= free.total  # 少一个礼装位，只会更低或相等
+    with pytest.raises(SolverError):
+        solve_max_bond(store, 1000, budget=45, required=(2,), rules=RULES, box=box, no_ce=frozenset({1}))  # 不在必选里
+
+
+def test_tighter_upper_bound_keeps_optimum(store):
+    """更紧的上界只能加速，不能改变最优值：带必选 / 不带礼装的结果仍与暴力枚举一致。"""
+    box = Box(servants=frozenset({1, 2, 4, 5}), ces={c: True for c in (9400970, 9401060, 9308100, 9500000)})
+    for required in ((), (1,), (1, 2)):
+        r = solve_max_bond(store, 1000, budget=45, required=required, rules=RULES, box=box)
+        assert r.proven_optimal and r.total == _brute_force(store, 1000, 45, required)
+
+
+def test_max_bond_view_double_means_own_plus_support(store, monkeypatch):
+    """「双C呆」= 自己带一名 + 借一名同样的助战：不再把重复名字交给求解器。"""
+    from server.calc import bond_view
+
+    seen = {}
+
+    def fake_solve(_store, base, **kw):
+        seen.update(kw)
+        raise SolverError("stop")
+
+    monkeypatch.setattr(bond_view, "solve_max_bond", fake_solve)
+    monkeypatch.setattr(bond_view, "resolve_bond_quest", lambda *_a: (SimpleNamespace(id=1), 1, 1000))
+    monkeypatch.setattr(bond_view, "quest_event_id", lambda *_a: 0)
+    monkeypatch.setattr(
+        bond_view, "resolve_entity", lambda _s, name, **_k: SimpleNamespace(id={"甲": 1, "乙": 2}[name])
+    )
+    with pytest.raises(Exception, match="stop"):
+        bond_view.max_bond_view(store, None, quest_name="x", required=["甲", "乙", "乙"], no_bond_ce=["甲"])
+    assert seen["required"] == (1, 2) and seen["no_ce"] == frozenset({1})
+    with pytest.raises(Exception, match="助战只能借一名"):
+        bond_view.max_bond_view(store, None, quest_name="x", required=["甲", "甲", "乙", "乙"])
+
+
+def test_required_front_puts_required_servants_in_front(store):
+    box = Box(servants=frozenset({1, 2, 4, 5}), ces={c: True for c in (9400970, 9308100, 9500000)})
+    r = solve_max_bond(store, 1000, budget=60, required=(5, 4), rules=RULES, box=box, required_front=True)
+    front = {m.position: m.entity_id for m in r.members if not m.support and m.position in (0, 1, 2)}
+    assert {5, 4} <= set(front.values())  # 5、4 号从者都在前排（自有前排只有 2 个位置）
+    anywhere = solve_max_bond(store, 1000, budget=60, required=(5, 4), rules=RULES, box=box)
+    assert r.total <= anywhere.total  # 固定站位只会更低或相等

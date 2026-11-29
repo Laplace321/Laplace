@@ -26,6 +26,8 @@ from server.logger import Phase, log_trace_event
 from server.prompts import build_query_ir_prompt, build_query_ir_user_message, get_ir_generation_prompt
 from server.userdata import session_box
 
+EXEC_TIMEOUT_SECONDS = 40.0  # 单次计算的总等待上限（求解器自身另有 12 秒时间上限）
+
 MAX_REPAIRS = 2
 NOT_UNDERSTOOD = "我没能理解要查什么，可以换个说法，或者说得更具体一些吗？"
 
@@ -115,7 +117,12 @@ async def _plan(
         ir = response
         state.extras["ir_attempts"] = attempt + 1
         box = session_box.get(state.session_id) if userdata_import_enabled() else None  # 支线功能，默认不用玩家数据
-        outcome = await asyncio.to_thread(run, ir, ctx, box)
+        try:  # 计算类问题绝不无限等待：求解器自带时间上限，这里再兜底一层
+            outcome = await asyncio.wait_for(asyncio.to_thread(run, ir, ctx, box), timeout=EXEC_TIMEOUT_SECONDS)
+        except TimeoutError:
+            outcome = Outcome(
+                "无法执行", {"原因": ["计算超时，没有算出结果；可以放宽条件（少指定几个从者或限制）后再问"]}
+            )
         await log_trace_event(
             state.trace_id,
             Phase.QUERY_IR_PLAN,
