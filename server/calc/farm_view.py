@@ -184,6 +184,36 @@ def farm_view(
     return view
 
 
+def _precomputed_view(
+    store: FactStore, q, required: set[int], limit: int, enemy_store: FactStore | None
+) -> dict | None:
+    from server.calc.farm_plans import is_stale, lookup
+
+    region = store.snapshot().get("region", "CN")
+    res = lookup(region, q.id, must_use=required or None, limit=limit)
+    if res is None:
+        return None
+    notes = [f"预先计算于 {res['计算时间'][:10]}（满练、默认宝具等级、按最低随机数模拟验证）"]
+    if is_stale(res["指纹"], store, enemy_store):
+        notes.append("游戏数据或推荐规则在计算之后有更新，结果待重算")
+    if res["状态"] == "无解":
+        margin = res["最高比值"] or 0
+        conclusion = "预先计算没有找到能稳定 3T 的单核编队" + (
+            f"：技能全开时单发宝具最多只能打掉最难一波敌人血量的 {margin:.0%}，需要更高宝具等级或多名输出"
+            if margin
+            else ""
+        )
+    elif res["状态"] == "无敌人明细":
+        conclusion = "这个关卡没有敌人明细，无法模拟"
+    elif not res["编队"]:
+        if required:
+            return None  # 预算方案里没有包含指定从者的：交给现场计算 / 难关提示
+        conclusion = "预先计算没有找到能稳定 3T 的编队"
+    else:
+        conclusion = f"找到 {len(res['编队'])} 套能稳定 3T 的编队（预先计算，按最低随机数）"
+    return {"推荐编队": res["编队"], "结论": conclusion, "说明": notes}
+
+
 def farm_recommend_view(
     store: FactStore,
     naming: Naming,
@@ -208,6 +238,31 @@ def farm_recommend_view(
     waves = [waves_map[w] for w in sorted(waves_map)]
     traits = quest_field_traits(store, q.id, ph, enemy_store)
     required = {resolve_entity(store, n, kind="servant", naming=naming).id for n in must_use or []}
+    header: dict = {
+        "关卡": {"名称": q.name or q.spot_name, "所属": q.war_name, "阶段": ph, "波数": len(waves)}
+        | ({"敌人数据": "取自日服同一关卡（国服数据不含敌人明细）"} if borrowed else {}),
+        "敌人": [
+            {
+                "波次": f"第 {i + 1} 波",
+                "敌人": [f"{e.name}（{naming.class_name(e.class_name) or e.class_name}，{e.hp[0]:,}）" for e in wave],
+            }
+            for i, wave in enumerate(waves)
+        ],
+    }
+    # 1. 预算结果（ADR-040）：命中白名单时直接检索
+    precomputed = _precomputed_view(store, q, required, limit, enemy_store)
+    if precomputed is not None:
+        return header | precomputed
+    # 2. 难关不做现场计算
+    from server.calc.farm_plans import is_hard_quest
+
+    if is_hard_quest(q):
+        return header | {
+            "推荐编队": [],
+            "结论": "这个关卡属于难关（90++ / 高难 / 冠位戴冠战），配队方案尚未预算；可以告诉我你的编队，我来验证能否 3T",
+            "说明": ["难关的配队方案由离线批量计算后发布，暂未覆盖这个关卡"],
+        }
+    # 3. 简单关卡：限时现场计算
     stats: dict = {}
     found, tried, timed_out = recommend(
         store, waves, must_use=required or None, limit=limit, quest_traits=traits, stats=stats

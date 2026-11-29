@@ -27,3 +27,9 @@
 
 - L5 新增：候选生成（角色判定、辅助池、配队思路）、批量预算与结果包；L4 新增结果检索与过滤；L3 新增 `farm_whitelist.json`、排序规则与配队思路知识。
 - 运维新增「本机预算 → 发布」流程，需写入部署文档。
+
+## 实施记录
+
+- 2026-11-29 R6.5 指定打手 / 辅助：`server/calc/roles.py`、`farm_recommend.role_candidates`，排序规则在 `config/farm_supports.json`。
+- 2026-11-29 R6.7 本机预算与发布：`server/calc/farm_plans.py`（build / publish / status）、白名单 `config/farm_whitelist.json`，流程见 `deploy/farm-plans/README.md`；在线先检索结果包，难关不做现场计算。冠位戴冠战规则暂停（编队限制与冠位强化未模拟）。
+- R6.6 配队思路知识入库：Laplace 决定列为后续建设计划（2026-11-29）。
