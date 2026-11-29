@@ -1,8 +1,7 @@
-"""运行时入口：进程内共享的查询上下文与新查询链路开关（ADR-037 / R5.6）。
+"""运行时入口：进程内共享的查询上下文（ADR-037）。
 
-- 事实库由定时同步原子替换；这里按文件修改时间判断是否需要重新打开，避免服务重启。
-- 开关 ``LAPLACE_QUERY_PATH``：``legacy``（默认，旧查询 Skill）/ ``ir``（查询中间语言）。
-  v0.6 一次上线：R8 切换时改为默认 ``ir`` 并删除旧链路；在此之前新链路只在显式开启时生效。
+事实库由定时同步原子替换；这里按文件修改时间判断是否需要重新打开，避免服务重启。
+v1.0 起数据问题只走查询中间语言（旧查询链路与开关 ``LAPLACE_QUERY_PATH`` 已移除）。
 """
 
 from __future__ import annotations
@@ -13,24 +12,18 @@ import threading
 
 from server.gamedata.ir_exec import QueryContext
 
-QUERY_PATH_ENV = "LAPLACE_QUERY_PATH"
 REGIONS = ("CN", "JP")
 
 _lock = threading.Lock()
 _cached: tuple[tuple, QueryContext] | None = None
 
 
-def query_ir_enabled() -> bool:
-    return os.getenv(QUERY_PATH_ENV, "legacy").strip().lower() == "ir"
-
-
 USERDATA_IMPORT_ENV = "LAPLACE_USERDATA_IMPORT"
 
 
 def userdata_import_enabled() -> bool:
-    """导入 Chaldea 用户数据：低优先级支线（ADR-038 修订），默认关闭；需同时开启新查询链路。"""
-    flag = os.getenv(USERDATA_IMPORT_ENV, "").strip().lower() in ("1", "true", "on", "yes")
-    return flag and query_ir_enabled()
+    """导入 Chaldea 用户数据：低优先级支线（ADR-038 修订），默认关闭。"""
+    return os.getenv(USERDATA_IMPORT_ENV, "").strip().lower() in ("1", "true", "on", "yes")
 
 
 def _paths():

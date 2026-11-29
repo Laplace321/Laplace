@@ -300,11 +300,9 @@ def test_import_endpoint_respects_flag_and_session(store, monkeypatch):
     from server.main import app
 
     client = TestClient(app)
-    monkeypatch.delenv("LAPLACE_QUERY_PATH", raising=False)
     assert client.get("/api/userdata/chaldea/status").json() == {"enabled": False, "imported": False}
     assert client.post("/api/userdata/chaldea?session_id=s", content=_backup()).status_code == 404
 
-    monkeypatch.setenv("LAPLACE_QUERY_PATH", "ir")
     assert client.get("/api/userdata/chaldea/status").json()["enabled"] is False  # 支线默认关闭（ADR-038 修订）
     assert client.post("/api/userdata/chaldea?session_id=s", content=_backup()).status_code == 404
     monkeypatch.setenv("LAPLACE_USERDATA_IMPORT", "1")
@@ -338,7 +336,6 @@ async def test_query_node_uses_session_box(store, monkeypatch):
     async def planner(**_kwargs):
         return {"对象": "从者", "意图": "计数", "条件": {"属性": {"稀有度": 5}}, "_model": "m", "_usage": {}}
 
-    monkeypatch.setenv("LAPLACE_QUERY_PATH", "ir")
     monkeypatch.setenv("LAPLACE_USERDATA_IMPORT", "1")
     box = Box(servants=frozenset({1}))
     session_box.put("sess-box", box)
@@ -362,7 +359,6 @@ async def test_query_node_ignores_player_data_by_default(store, monkeypatch):
     from server.graph.state import PipelineState
     from server.nodes.query_ir import query_ir_node
 
-    monkeypatch.setenv("LAPLACE_QUERY_PATH", "ir")
     monkeypatch.delenv("LAPLACE_USERDATA_IMPORT", raising=False)
     seen = {}
 

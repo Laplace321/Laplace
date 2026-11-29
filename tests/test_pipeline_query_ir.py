@@ -73,19 +73,12 @@ async def _run(message, planner, generator, **kwargs):
 # ── 开关 ─────────────────────────────────────────────────
 
 
-def test_flag_off_keeps_legacy_route(monkeypatch):
-    monkeypatch.delenv("LAPLACE_QUERY_PATH", raising=False)
-    assert after_classify(PipelineState(classified_pipeline="A", classifier_confidence=0.9)) == "route"
-    assert after_classify(PipelineState(classified_pipeline="B", classifier_confidence=0.9)) == "atlas"
-
-
-def test_flag_on_routes_data_questions_to_query_ir(monkeypatch):
-    monkeypatch.setenv("LAPLACE_QUERY_PATH", "ir")
+def test_data_questions_route_to_query_ir():
     assert after_classify(PipelineState(classified_pipeline="A", classifier_confidence=0.9)) == "query_ir"
     assert after_classify(PipelineState(classified_pipeline="B", classifier_confidence=0.9)) == "query_ir"
     assert after_classify(PipelineState(classified_pipeline="C", classifier_confidence=0.9)) == "guide"
     low = PipelineState(classified_pipeline="A", classifier_confidence=0.3)
-    assert after_classify(low) == "agent_fallback"
+    assert after_classify(low) == "query_ir"  # 低置信度也交给规划器（旧链路的 agent 兜底已下线）
 
 
 # ── 主路径 ───────────────────────────────────────────────

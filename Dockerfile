@@ -27,12 +27,12 @@ COPY admin/ admin/
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
 RUN chmod +x /app/docker-entrypoint.sh
 
-# ── 版本戳（用于 entrypoint 判断是否需要重建数据） ──
+# ── 版本戳（启动日志与排障用） ──
 ARG BUILD_VERSION=unknown
 RUN echo "${BUILD_VERSION}" > /app/.build_version
 
-# 确保日志、数据和头像缓存目录存在
-RUN mkdir -p server/logs server/data server/data/faces
+# 确保日志与数据目录存在（数据由挂载的 server/data 提供，事实库由同步服务构建）
+RUN mkdir -p server/logs server/data
 
 EXPOSE 8000
 

@@ -15,10 +15,10 @@ from server.gamedata.share_link import (
     parse_share_team,
 )
 from server.graph.decorators import with_trace
+from server.graph.results import ExecutionResult
 from server.graph.state import PipelineState
 from server.logger import Phase, log_trace_event
 from server.prompts import get_share_generation_prompt
-from server.skills.executor import ExecutionResult
 
 
 class ShareResponse:
