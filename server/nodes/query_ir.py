@@ -139,6 +139,7 @@ async def query_ir_node(state: PipelineState) -> PipelineState:
     if ctx is None:  # 事实库不可用：回到旧链路的兜底节点
         state.extras["bail_out"] = "routing_failed"
         state.extras["routing_error"] = "query_context_unavailable"
+        state.metric_labels["error_reason"] = "query_context_unavailable"  # 缺事实库或 Buff 规则表：写入追踪，便于排查
         return state
 
     ir, outcome, problems = await _plan(state, ctx)

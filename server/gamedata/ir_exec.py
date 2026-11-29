@@ -785,6 +785,9 @@ def _event_quest(store, jp_store, event_text: str, level: str | None) -> tuple[i
         "关卡": f"{chosen.name or chosen.spot_name}（推荐等级 {chosen.recommend_lv}）"
         + ("" if level else "，活动最终本"),
     }
+    if event.name_jp and event.name_jp != event.name:
+        note["日服名称"] = event.name_jp
+        note["名称说明"] = "国服与日服是同一活动；国服约晚一年开放，活动名中的年份可能不同"
     if store.quest(chosen.id) is None:
         note["说明"] = "本服尚未开放这个活动，关卡与敌人按日服数据"
     return chosen.id, note
