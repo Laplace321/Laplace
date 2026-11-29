@@ -182,6 +182,21 @@ def target_filter_text(naming: Naming, functvals: tuple[int, ...]) -> str:
     return "或".join(dict.fromkeys(naming.trait(t) or "特殊特性" for t in functvals))
 
 
+def _plain_trait(name: str | None) -> str:
+    """「属性:秩序」「性别:女性」→「秩序」「女性」（组合条件里前缀只会让句子难读）。"""
+    return (name or "特殊特性").split(":", 1)[-1]
+
+
+def target_condition_text(naming: Naming, functvals: tuple[int, ...], groups: tuple[tuple[int, ...], ...]) -> str:
+    """作用对象条件的中文：functvals 满足其一用「或」；groups 内须同时具有用「且」（如「秩序且善」），组间用「或」。"""
+    parts = []
+    if functvals:
+        parts.append(target_filter_text(naming, functvals))
+    for g in groups:
+        parts.append("且".join(dict.fromkeys(_plain_trait(naming.trait(t)) for t in g)))
+    return "或".join(dict.fromkeys(parts))
+
+
 def describe_fact(
     catalog: EffectCatalog,
     naming: Naming,
@@ -222,8 +237,14 @@ def describe_fact(
         if extras:
             line["附加"] = "；".join(extras)
         line["对象"] = naming.target(fact.target.raw) or "特定对象"
-        if fact.functvals:  # 作用对象的特性筛选（如「仅男性队友」）不能丢（ADR-037 第七节）
-            line["限定"] = f"仅对{target_filter_text(naming, fact.functvals)}生效"
+        if fact.functvals or fact.target_groups:  # 作用对象的特性筛选（如「仅男性队友」）不能丢（ADR-037 第七节）
+            line["限定"] = f"仅对{target_condition_text(naming, fact.functvals, fact.target_groups)}生效"
+        if fact.func_type == "servantFriendshipUp":  # 羁绊类：固定加点没有「RateCount」，数值单独取
+            add = fact.field_at("AddCount", **lv)
+            if add and "数值" not in line:
+                line["数值"] = f"+{add} 点"
+            elif "数值" in line:
+                line["数值"] = "+" + line["数值"]
         rate = fact.field_at("Rate", **lv)
         if rate is not None and 0 < rate < 1000:
             line["成功率"] = f"{rate / 10:g}%"

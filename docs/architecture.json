@@ -266,6 +266,7 @@
     "grandServant": "IR 冠位从者 指定；或关卡要求冠位从者（myGrandSvt 限制）时自动认定编队中第一个符合职阶者",
     "questField": "关卡场地 AI（如冠位戴冠战试炼）：开场无条件我方 Buff 计入，有条件的只列出；带 raid 的场地 AI（第一部魔神柱战）记为有条件；「改写职阶相性」（终章「異聞編纂」）改写敌方被攻击相性",
     "progressEffects": "第二部终章决断战（「终章柱子战」默认指此）：server/config/progress_effects.json 记进度技能编号与说法，数值取自技能「空想別離」（已击破 n 柱：特殊耐性下降 10%×n；3 柱起对全体宝具防御力下降 20%，4 柱起再 30%）；IR 计算.已击破柱数，不填对比 0 / 4 / 7 柱，没说哪根柱子时逐根计算；server/gamedata/progress.py 解析说法",
+    "targetConditions": "作用对象条件 = functvals（满足其一）+ target_groups（同时具有，Atlas overWriteTvalsList / script.overwriteTvals，如「秩序且善」）；羁绊计算按「多组满足其一、组内全部满足」匹配",
     "eventBonusTiers": "活动加成按羁绊分档（如终章「流星之绊」E–EX = 羁绊 5–10）：同槽位只取最高档，默认羁绊 10 级",
     "npReady": "NP ≥ 99% 即视为可开宝具（server/calc/battle.py NP_READY = 9900）"
   },

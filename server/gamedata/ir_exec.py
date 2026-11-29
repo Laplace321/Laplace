@@ -31,7 +31,7 @@ from server.gamedata.content_query import (
     item_usage,
     materials_for,
 )
-from server.gamedata.entity_view import entity_label, filter_entities, get_entity, resolve_entity, target_filter_text
+from server.gamedata.entity_view import entity_label, filter_entities, get_entity, resolve_entity, target_condition_text
 from server.gamedata.ir import AttrCond, Clause, EffectCond, Params, Query, explain_errors, parse_query
 from server.gamedata.model import Entity
 from server.gamedata.naming import Naming
@@ -311,8 +311,8 @@ def evidence_line(ev: Evidence, catalog: EffectCatalog, naming: Naming) -> str:
     if value:
         parts[0] += f" {value}"
     parts.append(f"对象：{naming.target(ev.target_type) or '特定对象'}")
-    if ev.target_traits:
-        parts.append(f"仅对{target_filter_text(naming, ev.target_traits)}生效")
+    if ev.target_traits or ev.target_groups:
+        parts.append(f"仅对{target_condition_text(naming, ev.target_traits, ev.target_groups)}生效")
     if ev.turns and ev.turns > 0:
         parts.append(f"{ev.turns}回合")
     if ev.count and ev.count > 0:

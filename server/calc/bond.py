@@ -73,7 +73,7 @@ class BondEffect:
     support_rate: int | None  # 助战佩戴时的倍率（None：助战佩戴不生效）
     support_add: int | None
     wearer_trait: int  # 0 = 无条件
-    target_traits: tuple[int, ...]  # 空 = 不限；多个满足其一；负数为「不具有」
+    target_traits: tuple[tuple[int, ...], ...]  # 接收者条件：空 = 不限；多组满足其一，组内须全部满足；负数为「不具有」
     event_id: int  # 0 = 不限活动
 
     @property
@@ -117,16 +117,22 @@ def _effect(fact: FuncFact, rules: BondRules) -> BondEffect:
         support_rate=int(follower.get("RateCount", 0) or 0) if follower else None,
         support_add=int(follower.get("AddCount", 0) or 0) if follower else None,
         wearer_trait=int(sv.get("Individuality", 0) or 0),
-        target_traits=fact.functvals,
+        target_traits=target_condition(fact),
         event_id=int(sv.get("EventId", 0) or 0),
     )
 
 
-def _traits_match(required: tuple[int, ...], traits: frozenset[int]) -> bool:
-    """多个特性满足其一；负数表示「不具有该特性」。"""
+def target_condition(fact: FuncFact) -> tuple[tuple[int, ...], ...]:
+    """作用对象条件归一为「多组满足其一、组内全部满足」：functvals 的每个特性各成一组（满足其一），
+    overWriteTvalsList 的每个列表成一组（如「秩序且善」= 秩序 与 善 同时具有）。"""
+    return tuple((t,) for t in fact.functvals) + tuple(g for g in fact.target_groups if g)
+
+
+def _traits_match(required: tuple[tuple[int, ...], ...], traits: frozenset[int]) -> bool:
+    """多组满足其一，组内全部满足；负数表示「不具有该特性」。"""
     if not required:
         return True
-    return any((t > 0 and t in traits) or (t < 0 and -t not in traits) for t in required)
+    return any(all((t > 0 and t in traits) or (t < 0 and -t not in traits) for t in group) for group in required)
 
 
 # ── 编队与结果 ─────────────────────────────────────────────

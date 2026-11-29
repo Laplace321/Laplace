@@ -51,6 +51,12 @@ def trait_ids(items: Iterable) -> tuple[int, ...]:
     return tuple(out)
 
 
+def _target_groups(func: dict) -> tuple[tuple[int, ...], ...]:
+    """作用对象的「同时具有」特性组：日服在 overWriteTvalsList，国服该字段为空、同一内容在 script.overwriteTvals。"""
+    raw = func.get("overWriteTvalsList") or (func.get("script") or {}).get("overwriteTvals") or []
+    return tuple(trait_ids(g) for g in raw if g)
+
+
 def _value_row(svals: list | None, key: str = "Value") -> tuple[int | None, ...]:
     return tuple(sv.get(key) if isinstance(sv, dict) else None for sv in svals or ())
 
@@ -92,6 +98,7 @@ def _make_fact(
         functvals=trait_ids(func.get("functvals")),
         trait_vals=trait_ids(func.get("traitVals")),
         values=tuple(_value_row(r) for r in raw_rows),
+        target_groups=_target_groups(func),
         trigger=trigger,
         turns=tuple(_value_row(r, "Turn") for r in raw_rows),
         counts=tuple(_value_row(r, "Count") for r in raw_rows),

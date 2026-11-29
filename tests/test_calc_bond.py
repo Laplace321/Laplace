@@ -387,3 +387,44 @@ def test_solver_reports_equivalent_substitutes(store):
         assert svt in chosen and not set(subs) & chosen
         cost = store.detail(svt).cost
         assert all(store.detail(s).cost == cost for s in subs)  # 等价替换：同 COST
+
+
+# ── 「A 且 B」条件（检查报告 = 秩序且善；日服 overWriteTvalsList，国服 script.overwriteTvals） ──
+
+LAWFUL, GOOD, NEUTRAL = 300, 303, 301
+
+
+def _and_ce(cid, where):
+    ce = _ce(cid, 1, 12, "ptFull", {"Individuality": 0, "RateCount": 200})
+    func = ce["skills"][0]["functions"][0]
+    groups = [[{"id": LAWFUL, "name": "alignmentLawful"}, {"id": GOOD, "name": "alignmentGood"}]]
+    if where == "jp":
+        func["overWriteTvalsList"] = groups
+    else:
+        func["overWriteTvalsList"] = []
+        func["script"] = {"overwriteTvals": groups}
+    return ce
+
+
+@pytest.mark.parametrize("where", ["jp", "cn"])
+def test_and_condition_only_for_receivers_with_all_traits(tmp_path, where):
+    servants = [
+        _svt(1, 1, 5, (LAWFUL, GOOD)),  # 秩序·善：吃到
+        _svt(2, 2, 5, (LAWFUL, NEUTRAL)),  # 秩序·中庸：只有一半特性，不能吃到
+        _svt(3, 3, 5, (GOOD,)),
+    ]
+    data = ingest_servants(servants, cn_names_by_id={1: "甲", 2: "乙", 3: "丙"})
+    ingest_equips([_and_ce(9407850, where)], cn_names_by_id={9407850: "检查报告"}, result=data)
+    content = ContentIngestResult()
+    content.constants = GameConstants(values={"MAX_FRIEND_SHIP_UP_RATIO": 5000}, user_levels={200: (40, 150)})
+    path = tmp_path / f"{where}.sqlite"
+    build_store(path, data, _catalog(), SnapshotMeta("CN", "t", "h", 1, "now", {}), None, content)
+    st = FactStore(path)
+    try:
+        members = [BondMember(0, 1, ce_id=9407850), BondMember(1, 2), BondMember(2, 3)]
+        team = team_bond(st, 1000, members, rules=RULES)
+        rates = {m.entity_id: m.applied_rate for m in team.members}
+        assert rates == {1: 200, 2: 0, 3: 0}
+        assert [f.target_groups for f, _ in st.facts_of_entity(9407850)] == [((LAWFUL, GOOD),)]
+    finally:
+        st.close()
