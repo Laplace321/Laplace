@@ -259,6 +259,7 @@ def _team_view(store, naming, rec) -> list[str]:
     return [
         f"{POSITIONS[f.position]}：{entity_label(store.entities[f.entity_id], naming)}"
         + (f"（宝具{f.np_level}）" if f.position == 0 and f.np_level > 1 else "")
+        + (f"，礼装「{store.entities[f.ce_id].name_cn or '礼装'}」（满级）" if f.ce_id else "")
         for f in rec.candidate.team
     ]
 

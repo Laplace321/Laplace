@@ -46,11 +46,51 @@ class Recommendation:
     result: BattleResult
 
 
+def default_bond_ce(store: FactStore) -> int | None:
+    """主力默认礼装：羁绊加成礼装中，不带开场充能、羁绊加成无条件生效、满级攻击力最高者（同攻击力取羁绊倍率高者）。
+
+    礼装按满级计算攻击力（Laplace 2026-11-29）。结果按事实库缓存。
+    """
+    cache = store.__dict__.setdefault("_default_bond_ce", {})
+    if "id" in cache:
+        return cache["id"]
+    from server.calc.bond import ce_bond_effects
+
+    best, best_key = None, None
+    ids = {
+        r[0]
+        for r in store._conn.execute(
+            "SELECT DISTINCT entity_id FROM func_fact WHERE func_type='servantFriendshipUp' AND source='equip'"
+        )
+    }
+    for ce_id in ids:
+        detail = store.detail(ce_id)
+        if detail is None or ce_id not in store.entities:
+            continue
+        effects = ce_bond_effects(store, ce_id, True)
+        if not effects or any(x.target_traits or x.wearer_trait or x.event_id for x in effects):
+            continue
+        if any(f.func_type == "gainNp" for f, _ in store.facts_of_entity(ce_id)):
+            continue
+        atk = detail.atk_growth[detail.lv_max - 1] if detail.atk_growth else detail.atk_max
+        key = (atk, max(x.rate for x in effects))
+        if best_key is None or key > best_key:
+            best, best_key = ce_id, key
+    cache["id"] = best
+    return best
+
+
 def _fighter(store: FactStore, pos: int, entity_id: int) -> Fighter:
     rarity = store.entities[entity_id].rarity
     np_level = 5 if pos == 0 and rarity <= LOW_RARITY_NP5 else 1
+    ce = default_bond_ce(store) if pos == 0 and load_templates().get("主力礼装") == "羁绊礼装" else None
     return Fighter(
-        pos, entity_id, atk_fou=DEFAULT_FOU if pos == 0 else 0, np_level=np_level, append_levels=FULL_APPENDS
+        pos,
+        entity_id,
+        atk_fou=DEFAULT_FOU if pos == 0 else 0,
+        np_level=np_level,
+        append_levels=FULL_APPENDS,
+        ce_id=ce,
     )
 
 
@@ -195,11 +235,15 @@ def role_candidates(
     return out[:top]
 
 
+def _has_start_np(store: FactStore, ce_id: int) -> bool:
+    return any(f.func_type == "gainNp" and f.source == "equip" for f, _ in store.facts_of_entity(ce_id))
+
+
 def rank_key(store: FactStore, rec: Recommendation, order: list[str]) -> tuple:
     """ADR-040 排序：不需要初始 NP 礼装优先 → 宝具等级低 → 稀有度低 → 不依赖助战 → 余量大。"""
     team = rec.candidate.team
     attacker = team[0]
-    needs_np_ce = any(f.ce_id for f in team)  # 推荐编队默认不带礼装；带开场充能礼装的方案排后
+    needs_np_ce = any(f.ce_id and _has_start_np(store, f.ce_id) for f in team)  # 需要开场充能礼装的方案排后
     ids = [f.entity_id for f in team[1:3]]
     values = {
         "初始NP礼装": int(needs_np_ce),
