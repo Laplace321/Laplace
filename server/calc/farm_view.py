@@ -335,7 +335,7 @@ def farm_recommend_view(
             + ("中包含指定从者的队伍" if required else ""),
             "说明": ["可以把你的编队或 Chaldea 分享链接发给我，我来验证能否 3T"],
         }
-    # 2. 预算结果（ADR-040，2.x）：命中白名单时直接检索
+    # 2. 预算结果（ADR-040，1.x）：命中白名单时直接检索
     precomputed = _precomputed_view(store, q, required, limit, enemy_store) if "预算" in sources else None
     if precomputed is not None:
         return header | precomputed

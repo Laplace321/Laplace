@@ -254,7 +254,7 @@ Laplace/
 │   ├── audits/ / sop/ / release/               # 审计与核对报告、SOP、发版草稿
 ├── demo/                   # Web 前端（SSE 流式对话、更新日志页）
 ├── admin/                  # 管理后台静态资源
-├── deploy/                 # nginx、线上同步服务、本地类线上环境、配队预算（2.x）
+├── deploy/                 # nginx、线上同步服务、本地类线上环境、配队预算（1.x）
 ├── server/
 │   ├── main.py             # FastAPI 入口（CORS / 限流 / 路由 / SSE）
 │   ├── pipeline.py         # 对话图：分类 → 查询中间语言 / 分享链接 / 攻略检索 → 生成 / 澄清

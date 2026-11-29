@@ -269,7 +269,7 @@
   },
   "teamRecommendation": {
     "decision": "docs/adr/ADR-042-shared-teams-first.md",
-    "sourcesConfig": "server/config/shared_team_scope.json 推荐来源 = [\"共享队伍\"]（预算 / 现场模拟为 2.x）",
+    "sourcesConfig": "server/config/shared_team_scope.json 推荐来源 = [\"共享队伍\"]（预算 / 现场模拟为 1.x）",
     "collection": {
       "tool": "python -m server.gamedata.chaldea_teams targets|fetch|add|stats|build|publish",
       "method": "首选 Chaldea 队伍接口（客户端版本头、User-Agent LaplaceBot、每关一次请求、间隔数秒）；界面操作为备用",
@@ -350,8 +350,8 @@
         "farm_view.py",
         "boards.py",
         "roles.py",
-        "farm_recommend.py（2.x）",
-        "farm_plans.py（2.x）"
+        "farm_recommend.py（1.x）",
+        "farm_plans.py（1.x）"
       ]
     },
     "llm": {
@@ -686,8 +686,8 @@
     "server/config/quest_sync.json": "敌人明细同步范围",
     "server/config/bond_rules.json": "羁绊计算规则",
     "server/config/shared_team_scope.json": "共享队伍收集范围、Chaldea 接口与版本、推荐来源",
-    "server/config/farm_supports.json": "配队辅助模板与排序（2.x）",
-    "server/config/farm_whitelist.json": "配队预算白名单（2.x）",
+    "server/config/farm_supports.json": "配队辅助模板与排序（1.x）",
+    "server/config/farm_whitelist.json": "配队预算白名单（1.x）",
     "server/config/uvicorn_log_config.json": "Uvicorn 日志配置",
     "server/config/coronation/": "冠位戴冠战结构化资料（1.0 代码未读取）",
     "server/knowledge/": "Schema Mirror（effect_schema / value_units / enum_names / mappings / class_mapping / class_relation / _meta），由 sync_chaldea.py 生成，禁止手改"
@@ -698,7 +698,7 @@
     "production": "nginx（deploy/nginx.conf）反代 /api/ 与 /admin 到 127.0.0.1:8000；容器 -p 8000:8000；挂载 /opt/laplace/server/{data,logs}；见 AGENTS.md §11、docs/DEPLOYMENT.md",
     "local": "deploy/local/（docker-compose.yml、nginx.conf、up.sh）：页面 127.0.0.1:8088，后端 127.0.0.1:8001，检查点在 Docker 卷",
     "dataSync": "deploy/gamedata-sync/（run.sh、cron、logrotate）",
-    "farmPlans": "deploy/farm-plans/README.md（2.x）",
+    "farmPlans": "deploy/farm-plans/README.md（1.x）",
     "authorization": "线上部署与同步任务安装需 Laplace 明确授权"
   },
   "businessFlows": [
@@ -1111,19 +1111,19 @@
       "id": "ADR-039",
       "title": "周回本 3T 模拟与配队推荐（R6.3c–R6.4）",
       "path": "docs/adr/ADR-039-farming-3t-simulation.md",
-      "status1_0": "有效（推荐部分 2.x 启用）"
+      "status1_0": "有效（推荐部分 1.x 启用）"
     },
     {
       "id": "ADR-040",
       "title": "配队推荐——指定角色、配队思路知识、难关搜索与离线预算",
       "path": "docs/adr/ADR-040-team-recommendation.md",
-      "status1_0": "部分有效（预算 2.x）"
+      "status1_0": "部分有效（预算 1.x）"
     },
     {
       "id": "ADR-041",
       "title": "知识检索——黑话用 llm-wiki + BM25，剧情与人物用 RAG + 摘要导航",
       "path": "docs/adr/ADR-041-knowledge-retrieval.md",
-      "status1_0": "已决策未实施（2.x）"
+      "status1_0": "已决策未实施（1.x）"
     },
     {
       "id": "ADR-042",

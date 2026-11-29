@@ -207,7 +207,7 @@ li { margin-bottom: 0.3rem; }
   <li><a href="#file-map">16. 目录结构</a></li>
   <li><a href="#extend">17. 如何新增能力</a></li>
   <li><a href="#migration">18. 从旧版迁移（1.0 已移除）</a></li>
-  <li><a href="#roadmap">19. 2.x 路线图</a></li>
+  <li><a href="#roadmap">19. 1.x 路线图</a></li>
   <li><a href="#adr">20. ADR 索引</a></li>
 </ul>
 </div>
@@ -473,7 +473,7 @@ li { margin-bottom: 0.3rem; }
 
 <!-- 8 -->
 <h2 id="teams">8. 配队推荐：Chaldea 共享队伍（ADR-042）</h2>
-<p>1.0 的「通关推荐」<strong>只使用 Chaldea 共享队伍</strong>：<code>server/config/shared_team_scope.json</code> 的 <code>"推荐来源": ["共享队伍"]</code>。<code>farm_recommend_view</code> 按该列表依次尝试「共享队伍 → 预算 → 现场模拟」；后两者代码保留，留到 2.x。</p>
+<p>1.0 的「通关推荐」<strong>只使用 Chaldea 共享队伍</strong>：<code>server/config/shared_team_scope.json</code> 的 <code>"推荐来源": ["共享队伍"]</code>。<code>farm_recommend_view</code> 按该列表依次尝试「共享队伍 → 预算 → 现场模拟」；后两者代码保留，留到 1.x。</p>
 <div class="grid-2">
   <div class="card">
     <div class="card-title">收集（本机，L1）</div>
@@ -605,8 +605,8 @@ python server/sync_chaldea.py                                   # 从 Chaldea �
 <tr><td><code>quest_sync.json</code></td><td>敌人明细同步范围（战争名、关卡类型、类别、区服）</td><td><code>quests.py</code>、<code>builder.py</code></td></tr>
 <tr><td><code>bond_rules.json</code></td><td>羁绊规则（前排 +20%、前排助战 +4%、羁绊 15 +25%、唯一组等）</td><td><code>server/calc/bond.py</code></td></tr>
 <tr><td><code>shared_team_scope.json</code></td><td>共享队伍收集范围、Chaldea 接口地址与客户端版本、<strong>推荐来源</strong>（1.0 只有「共享队伍」）</td><td><code>chaldea_teams.py</code>、<code>farm_view.py</code></td></tr>
-<tr><td><code>farm_supports.json</code></td><td>配队辅助模板、魔术礼装、排序规则、主力礼装选取（2.x 现场 / 预算推荐用）</td><td><code>farm_recommend.py</code>、<code>farm_plans.py</code></td></tr>
-<tr><td><code>farm_whitelist.json</code></td><td>配队预算白名单（2.x）</td><td><code>farm_plans.py</code></td></tr>
+<tr><td><code>farm_supports.json</code></td><td>配队辅助模板、魔术礼装、排序规则、主力礼装选取（1.x 现场 / 预算推荐用）</td><td><code>farm_recommend.py</code>、<code>farm_plans.py</code></td></tr>
+<tr><td><code>farm_whitelist.json</code></td><td>配队预算白名单（1.x）</td><td><code>farm_plans.py</code></td></tr>
 <tr><td><code>uvicorn_log_config.json</code></td><td>Uvicorn 日志配置（容器启动参数引用）</td><td><code>docker-entrypoint.sh</code></td></tr>
 <tr><td><code>coronation/</code>（<code>guide.json</code>、<code>boss/saber.json</code>、<code>team/saber.json</code>）</td><td>冠位戴冠战结构化资料；1.0 代码未读取（攻略检索使用 <code>server/data/guides/</code>）</td><td>—</td></tr>
 </table>
@@ -648,7 +648,7 @@ python server/sync_chaldea.py                                   # 从 Chaldea �
   <li><strong>启动</strong>：<code>docker-entrypoint.sh</code> 加载挂载的 <code>.env</code>、检查数据文件、启动 uvicorn（<code>UVICORN_WORKERS</code>，默认 1）。不构建数据。</li>
   <li><strong>线上</strong>：nginx 反代 <code>/api/</code>、<code>/admin</code> 到 <code>127.0.0.1:8000</code>，静态页直出 <code>demo/</code>；容器端口映射必须 <code>-p 8000:8000</code>，标准 <code>docker run</code> 与健康检查重试见 AGENTS.md §11 与 <a href="DEPLOYMENT.md">DEPLOYMENT.md</a>。</li>
   <li><strong>本机类线上</strong>：<code>deploy/local/</code>（<code>docker-compose.yml</code> + <code>nginx.conf</code> + <code>up.sh</code>），页面 <code>127.0.0.1:8088</code>，后端 <code>127.0.0.1:8001</code>；会话检查点放在 Docker 卷。</li>
-  <li><strong>数据同步</strong>：<code>deploy/gamedata-sync/</code>（<code>run.sh</code>、cron、logrotate）。配队预算发布说明 <code>deploy/farm-plans/README.md</code>（2.x）。</li>
+  <li><strong>数据同步</strong>：<code>deploy/gamedata-sync/</code>（<code>run.sh</code>、cron、logrotate）。配队预算发布说明 <code>deploy/farm-plans/README.md</code>（1.x）。</li>
   <li>任何线上部署、同步任务安装都需要 Laplace 明确授权。</li>
 </ul>
 
@@ -726,7 +726,7 @@ python server/sync_chaldea.py                                   # 从 Chaldea �
 </div>
 
 <!-- 19 -->
-<h2 id="roadmap">19. 2.x 路线图</h2>
+<h2 id="roadmap">19. 1.x 路线图</h2>
 <table>
 <tr><th>方向</th><th>现状</th><th>参考</th></tr>
 <tr><td>配队推荐扩展：本机预算发布、现场模拟兜底</td><td>代码已在（<code>server/calc/farm_plans.py</code>、<code>farm_recommend.py</code>）；在 <code>shared_team_scope.json</code>「推荐来源」加入「预算」「现场模拟」即启用</td><td><a href="adr/ADR-040-team-recommendation.md">ADR-040</a>、<a href="adr/ADR-042-shared-teams-first.md">ADR-042</a></td></tr>
@@ -778,15 +778,15 @@ python server/sync_chaldea.py                                   # 从 Chaldea �
 <tr><td><a href="adr/ADR-035-v06-layered-architecture.md">ADR-035</a></td><td>正式分层架构与分层修复纪律</td><td>有效</td></tr>
 <tr><td><a href="adr/ADR-037-query-ir.md">ADR-037</a></td><td>受约束的查询中间语言（Query IR）+ 确定性编译</td><td>有效</td></tr>
 <tr><td><a href="adr/ADR-038-bond-calculator.md">ADR-038</a></td><td>羁绊计算与最大羁绊配队</td><td>有效</td></tr>
-<tr><td><a href="adr/ADR-039-farming-3t-simulation.md">ADR-039</a></td><td>周回本 3T 模拟与配队推荐</td><td>有效（推荐部分 2.x 启用）</td></tr>
-<tr><td><a href="adr/ADR-040-team-recommendation.md">ADR-040</a></td><td>配队推荐——指定角色、配队思路知识、难关搜索与离线预算</td><td>部分有效（预算 2.x）</td></tr>
-<tr><td><a href="adr/ADR-041-knowledge-retrieval.md">ADR-041</a></td><td>知识检索——黑话 llm-wiki + BM25，剧情 RAG</td><td>已决策未实施（2.x）</td></tr>
+<tr><td><a href="adr/ADR-039-farming-3t-simulation.md">ADR-039</a></td><td>周回本 3T 模拟与配队推荐</td><td>有效（推荐部分 1.x 启用）</td></tr>
+<tr><td><a href="adr/ADR-040-team-recommendation.md">ADR-040</a></td><td>配队推荐——指定角色、配队思路知识、难关搜索与离线预算</td><td>部分有效（预算 1.x）</td></tr>
+<tr><td><a href="adr/ADR-041-knowledge-retrieval.md">ADR-041</a></td><td>知识检索——黑话 llm-wiki + BM25，剧情 RAG</td><td>已决策未实施（1.x）</td></tr>
 <tr><td><a href="adr/ADR-042-shared-teams-first.md">ADR-042</a></td><td>配队推荐以 Chaldea 共享队伍为主，模拟器为兜底</td><td>有效（1.0 只用共享队伍）</td></tr>
 </table>
 
 <h3>相关文档</h3>
 <ul>
-  <li><a href="REFACTOR_PLAN.md">REFACTOR_PLAN.md</a> — 重构计划、1.0 范围与 2.x 规划</li>
+  <li><a href="REFACTOR_PLAN.md">REFACTOR_PLAN.md</a> — 重构计划、1.0 范围与 1.x 规划</li>
   <li><a href="CHANGELOG.md">CHANGELOG.md</a> — 里程碑历史</li>
   <li><a href="DEPLOYMENT.md">DEPLOYMENT.md</a> — 部署说明</li>
   <li><a href="sop/chaldea-shared-teams.md">sop/chaldea-shared-teams.md</a> — 共享队伍收集 SOP</li>
