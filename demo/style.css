@@ -1994,12 +1994,11 @@ body {
 }
 .result-chevron {
   display: block;
-  width: 7px;
-  height: 7px;
-  margin: 0 2px 3px;
+  width: 8px;
+  height: 8px;
   border: solid currentColor;
   border-width: 0 1.5px 1.5px 0;
-  transform: rotate(45deg);
+  transform: translateY(-2px) rotate(45deg);
 }
 .result-team-toggle {
   grid-area: toggle;
@@ -2007,15 +2006,11 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 4px 8px;
+  width: 32px;
+  height: 32px;
   border: 1px solid var(--cyan-border);
   background: var(--cyan-soft);
   color: var(--ink);
-  font-size: .85em;
-  font-weight: 600;
-  white-space: nowrap;
 }
 .result-team-summary:hover .result-team-toggle,
 .result-team-summary:focus-visible .result-team-toggle { border-color: var(--ink); }
@@ -2024,13 +2019,11 @@ body {
   border-color: var(--rule);
   color: var(--ink-soft);
 }
-.result-toggle-collapse,
-.result-team[open] > summary .result-toggle-expand { display: none; }
-.result-team[open] > summary .result-toggle-collapse { display: inline; }
+/* Saved conversations can still contain the previous labels. */
+.result-toggle-expand,
+.result-toggle-collapse { display: none; }
 .result-team[open] > summary .result-chevron {
-  margin-top: 4px;
-  margin-bottom: 0;
-  transform: rotate(225deg);
+  transform: translateY(2px) rotate(225deg);
 }
 @media (max-width: 480px) {
   .result-team-summary {

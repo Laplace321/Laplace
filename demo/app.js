@@ -607,11 +607,7 @@ function renderSharedTeam(team, index) {
       <span class="result-team-title"><span class="result-team-number">队伍 ${index + 1}</span>
         <span class="result-team-names">${escapeHtml(names.join("、"))}</span>
       </span>
-      ${total}<span class="result-team-toggle" aria-hidden="true">
-        <span class="result-toggle-expand">展开</span>
-        <span class="result-toggle-collapse">收起</span>
-        <span class="result-chevron"></span>
-      </span>
+      ${total}<span class="result-team-toggle" aria-hidden="true"><span class="result-chevron"></span></span>
     </summary>
     <div class="result-team-body">
       ${source ? `<p class="result-meta">${escapeHtml(source)}</p>` : ""}
