@@ -1204,13 +1204,14 @@ function appendWelcomeMessage() {
     <div class="message-avatar">⧫</div>
     <div class="message-content">
       <div class="message-bubble">
-        <p>你好，Master！我是 <strong>Laplace</strong>，你的 FGO 数据助手。</p>
-        <p>你可以用自然语言向我提问，例如：</p>
+        <p><strong>Master，今天想查什么？</strong></p>
+        <p>我是 Laplace。你可以查国服和日服的从者、礼装、素材与关卡，也可以找戴冠战和活动最终本的通关队伍，或算宝具伤害、首回合 NP 和羁绊。</p>
+        <p>直接问就行。想查日服，在问题里加上「日服」。</p>
         <div class="suggestion-chips">
-          <button class="chip" data-query="五星自充Caster">五星自充 Caster</button>
-          <button class="chip" data-query="50%初始NP的五星礼装">50% 初始 NP 礼装</button>
-          <button class="chip" data-query="秩序女性从者">秩序·女性从者</button>
-          <button class="chip" data-query="剑阶戴冠战攻略">剑阶戴冠战攻略</button>
+          <button class="chip" data-query="千子村正的技能是什么？">查村正技能</button>
+          <button class="chip" data-query="国服凤凰羽毛去哪刷？">找凤凰羽毛</button>
+          <button class="chip" data-query="术阶戴冠战最终本有哪些共享队伍？">找术阶戴冠战队伍</button>
+          <button class="chip" data-query="千子村正在蛇龙的恶作剧一场能拿多少羁绊？">算一场羁绊</button>
         </div>
       </div>
     </div>
@@ -1286,10 +1287,10 @@ function createHelpModal() {
       <div class="help-section">
         <div class="help-section-title">试试这样问</div>
         <div class="help-examples">
-          <span class="help-example-chip" data-query="30自充以上的五星术阶">30自充五星术阶</span>
+          <span class="help-example-chip" data-query="哪些五星术阶能自充至少 30%？">五星术阶自充 ≥30%</span>
           <span class="help-example-chip" data-query="千子村正的技能">千子村正的技能</span>
           <span class="help-example-chip" data-query="村正加两个术阶斯卡蒂，首回合能开宝具吗">首回合能开宝具吗</span>
-          <span class="help-example-chip" data-query="千子村正宝具对剑阶能打多少">宝具能打多少</span>
+          <span class="help-example-chip" data-query="二宝千子村正打狂阶，宝具能打多少？">宝具能打多少</span>
           <span class="help-example-chip" data-query="冠位戴冠战剑阶怎么配队">戴冠战剑阶配队</span>
           <span class="help-example-chip" data-query="冠位戴冠战狂阶最终本的敌人">戴冠战狂阶敌人</span>
           <span class="help-example-chip" data-query="凤凰羽毛去哪刷">凤凰羽毛去哪刷</span>
