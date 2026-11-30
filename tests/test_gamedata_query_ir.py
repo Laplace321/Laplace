@@ -235,6 +235,16 @@ def test_np_attribute_match_and_named_check_look_at_same_form(np_ctx):
     assert _np_list(np_ctx, {"属性": {"宝具卡色": "绿卡"}}).body["总数"] == 0
 
 
+def test_switchable_np_count_uses_available_forms_not_effects_or_old_versions(np_ctx):
+    condition = {"属性": {"最少可切换宝具数": 2}}
+    out = _np_list(np_ctx, condition)
+    assert _names(out) == ["双宝具（剑阶）"]
+    assert len(out.body["结果"][0]["命中的宝具"]) == 2
+    assert "强化前" not in str(out.body)
+    assert _names(_np_list(np_ctx, {"属性": {"最少可切换宝具数": 3}})) == []
+    assert _names(_np_list(np_ctx, {"属性": {"最少可切换宝具数": 2, "宝具范围": "辅助"}})) == []
+
+
 def test_same_np_joins_effects_by_variant_not_servant(np_ctx):
     charge = {"名称": "NP增加", "最小值": 25}
     atk = {"名称": "攻击力提升", "最小值": 20}

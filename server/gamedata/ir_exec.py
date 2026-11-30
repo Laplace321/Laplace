@@ -207,6 +207,7 @@ def _compile_attr(cond: AttrCond, kind: str) -> AttrNode:
         ("rarity", "rarity", "稀有度"),
         ("np_card", "np_card", "宝具卡色"),
         ("np_target", "np_target", "宝具范围"),
+        ("min_np_forms", "min_np_forms", "最少可切换宝具数"),
         ("attribute", "attribute", "属性"),
         ("gender", "gender", "性别"),
     ):
@@ -225,7 +226,7 @@ def compile_clause(clause: Clause, kind: str, params: Params, catalog: EffectCat
         return _compile_effect(clause.effect, kind, params, catalog)
     if clause.attr is not None:
         node = _compile_attr(clause.attr, kind)
-        if clause.attr.np_card or clause.attr.np_target:
+        if clause.attr.np_card or clause.attr.np_target or clause.attr.min_np_forms:
             lv = level_kwargs(params, kind)
             node.kwargs.update(variant=lv["variant"], limit_count=lv["limit_count"])
         return node
@@ -337,8 +338,16 @@ def _eval(node: Node, store: FactStore, ctx: QueryContext, naming: Naming, kind:
             attrs = dict(node.kwargs)
             card, target = attrs.pop("np_card", None), attrs.pop("np_target", None)
             mode, limit_count = attrs.pop("variant", "latest"), attrs.pop("limit_count", None)
+            min_forms = attrs.pop("min_np_forms", None)
+            if min_forms is not None:
+                if kind != "servant":
+                    raise Unsupported("可切换宝具数只适用于从者")
+                if mode != "latest":
+                    raise Unsupported("可切换宝具数按当前可用形态统计，请使用强化后版本")
+                if not store.has_canonical_np_variants:
+                    raise Unsupported("此区服的资料尚未更新到可统计宝具形态的版本")
             entities = filter_entities(store, naming, limit=1_000_000, **attrs)
-            if not (card or target):
+            if not (card or target or min_forms):
                 return {e.id: Hit() for e in entities}
             hits = {}
             for entity in entities:
@@ -347,7 +356,7 @@ def _eval(node: Node, store: FactStore, ctx: QueryContext, naming: Naming, kind:
                     for f in select_np_variants(store, entity.id, mode, limit_count)
                     if np_attributes_match(f, card, target)
                 )
-                if forms:
+                if len(forms) >= (min_forms or 1):
                     hits[entity.id] = Hit(forms=forms)
             return hits
         except QueryError as exc:

@@ -371,7 +371,7 @@ li { margin-bottom: 0.3rem; }
 <!-- 5 -->
 <h2 id="query-ir">5. 查询中间语言 Query IR（ADR-037）</h2>
 <p>数据问题只有这一条链路。大模型输出一份<strong>字段名与取值都是玩家用语（中文）</strong>的查询，程序用 Pydantic 校验（<code>server/gamedata/ir.py</code>，<code>extra="forbid"</code>、版本号 <code>IR_VERSION = 1</code>），再由 <code>server/gamedata/ir_exec.py</code> 编译为 L4 调用并确定性执行；同一 IR 永远得到同一结果。</p>
-<p>宝具筛选使用事实库构建时推导的可用变体：纳入战中变身与灵基切换，排除已被强化替代的旧版。卡色、范围和效果若描述同一次释放，必须由同一变体满足；需要不同宝具时分别匹配。查询候选不改变战斗计算器的施放选择。</p>
+<p>宝具筛选使用事实库构建时推导的可用变体：纳入战中变身与灵基切换，排除已被强化替代的旧版。卡色、范围和效果若描述同一次释放，必须由同一变体满足；需要不同宝具时分别匹配。可按同一从者的可用宝具形态数列出能切换宝具的从者，卡色和范围条件先作用于候选再计数。查询候选不改变战斗计算器的施放选择。</p>
 
 <h3>规划循环（<code>server/nodes/query_ir.py</code>）</h3>
 <div class="flow-step"><div class="step-num">1</div><div class="step-content"><div class="step-title">构造 Prompt 与 Schema</div><div class="step-desc"><code>build_query_ir_prompt(field_guide(), effect_vocabulary(), class_vocabulary())</code>：字段说明由模型定义生成，附效果与职阶词表；<code>query_json_schema(..., with_vocabulary=False)</code> 只约束结构。用户消息附上一轮 IR（追问时在其基础上修改）。</div></div></div>

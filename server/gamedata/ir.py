@@ -96,6 +96,12 @@ class AttrCond(_M):
     rarity: int | None = Field(None, alias="稀有度", ge=0, le=5)
     np_card: NPCardWord | None = Field(None, alias="宝具卡色")
     np_target: NPTargetWord | None = Field(None, alias="宝具范围", description="「辅助」仅指辅助宝具，不是从者定位")
+    min_np_forms: int | None = Field(
+        None,
+        alias="最少可切换宝具数",
+        ge=2,
+        description="按同一从者符合本属性条件的可用宝具形态计数，含切色、变身和灵基切换，排除被强化替代的旧版",
+    )
     attribute: Literal["天", "地", "人", "星", "兽"] | None = Field(None, alias="属性")
     gender: Literal["男性", "女性", "其他"] | None = Field(None, alias="性别")
     traits: list[str] = Field(default_factory=list, alias="特性", description="全部满足，如「龙」「王」")
