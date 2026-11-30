@@ -300,6 +300,15 @@ def farm_recommend_view(
 
     sources = sources if sources is not None else scope().get("推荐来源", ["共享队伍"])
 
+    from server.gamedata.progress import resolve_progress_quest, teams_quest
+
+    team_note = None
+    if isinstance(quest, str):
+        hit = resolve_progress_quest(quest)  # 「终章柱子战 Lb4」；没说哪根柱子时抛 PillarNotSpecified → 澄清
+        if hit is not None:
+            quest = hit[1]
+    if isinstance(quest, int):
+        quest, team_note = teams_quest(quest)
     q, ph = resolve_battle_quest(store, quest, phase, enemy_store, naming=naming)
     waves_map = quest_waves(store, q.id, ph)
     borrowed = False
@@ -316,8 +325,15 @@ def farm_recommend_view(
             excluded.add(resolve_entity(store, n, kind="servant", naming=naming).id)
         except AmbiguousQuery as exc:
             excluded |= {int(k) for k, _ in exc.candidates if str(k).isdigit()}
+    from server.gamedata.progress import quest_label
+
+    label = quest_label(q.id)  # 国服尚无译名的终章柱子战：中文标签 + 日文原名
     header: dict = {
-        "关卡": {"名称": q.name or q.spot_name, "所属": q.war_name, "阶段": ph}
+        "关卡": {
+            "名称": f"{label[0]}（日服原名：{q.name}）" if label else (q.name or q.spot_name),
+            "所属": label[1] if label else q.war_name,
+            "阶段": ph,
+        }
         | ({"波数": len(waves)} if waves else {})
         | ({"敌人数据": "取自日服同一关卡（国服数据不含敌人明细）"} if borrowed else {}),
     }
@@ -332,6 +348,8 @@ def farm_recommend_view(
     # 1. Chaldea 共享队伍（ADR-042）：社区真实通关的队伍优先
     shared = _shared_teams_view(store, naming, q, required, limit, enemy_store, excluded)
     if shared is not None:
+        if team_note:
+            shared = shared | {"说明": [team_note, *(shared.get("说明") or [])]}
         return header | shared
     if "预算" not in sources and "现场模拟" not in sources:
         return header | {

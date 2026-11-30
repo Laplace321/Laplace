@@ -160,6 +160,11 @@ class Recommend(_M):
         alias="不使用",
         description="通关推荐：不想用的从者（如「不用梅林」）；共享队伍中含这些从者的不推荐",
     )
+    no_bond_ce: list[str] = Field(
+        default_factory=list,
+        alias="不带羁绊礼装",
+        description="羁绊最大：这些必带从者不带羁绊礼装（礼装位留给 NP 礼装等，如「村正不带羁绊礼装」）；需同时写进「必须使用」",
+    )
     owned_only: bool = Field(False, alias="仅持有")
     cost_cap: int | None = Field(None, alias="COST上限", ge=1, le=200)
     teapot: bool = Field(False, alias="茶壶")

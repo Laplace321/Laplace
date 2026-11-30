@@ -63,7 +63,9 @@ def _pillar_number(text: str, cfg: dict) -> int | None:
         words = [p.get("敌人", "")] + [w for w in p.get("说法") or [] if not w.lower().startswith("lb")]
         if any(w and len(_norm(w)) > 1 and _norm(w) in t for w in words):
             return int(p["编号"])
-    return None
+    # 玩家实际问法：按职阶问柱子（「如何打狂阶柱子」）；一句话里提了多个职阶（如「术阶和杀阶」）时不猜
+    hits = [int(p["编号"]) for p in cfg.get("据点") or [] if any(_norm(w) in t for w in p.get("职阶说法") or [])]
+    return hits[0] if len(hits) == 1 else None
 
 
 def _tier(text: str, cfg: dict) -> str | None:
@@ -109,6 +111,25 @@ def quest_label(quest_id: int) -> tuple[str, str] | None:
                 if int(qid) == quest_id:
                     return pillar_label(p, tier), cfg.get("所属", group)
     return None
+
+
+def team_tier(group: str) -> str:
+    """共享队伍所在的追忆战难度：配置中最高的一档（当前 α，120★★★）。"""
+    tiers = list((group_config(group).get("追忆战难度") or {"α": ""}).keys())
+    return tiers[-1]
+
+
+def teams_quest(quest_id: int) -> tuple[int, str | None]:
+    """关卡 ID → (共享队伍所在的关卡 ID, 说明)。决断战没有共享队伍，改用同一柱子的最高难度追忆战；其他关卡原样返回。"""
+    for group, cfg in load_config().items():
+        for p in cfg.get("据点") or []:
+            if int(p["决断战"]) == quest_id:
+                tier = team_tier(group)
+                return int(p["追忆战"][tier]), (
+                    f"决断战本身没有共享队伍，这里给的是同一根柱子的常驻复刻最高难度（追忆战{tier}，"
+                    f"{(cfg.get('追忆战难度') or {}).get(tier, '')}）的社区队伍；决断战每击破一根柱子敌人就变弱，实际会比追忆战更容易"
+                )
+    return quest_id, None
 
 
 def max_count(group: str) -> int:

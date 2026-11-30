@@ -469,6 +469,7 @@ li { margin-bottom: 0.3rem; }
 <tr><td>冠位从者认定</td><td>玩家指明（IR <code>冠位从者</code>），或关卡要求冠位从者出击（冠位戴冠战，限制 <code>myGrandSvt</code>）时自动认定编队中第一个符合职阶者</td></tr>
 <tr><td>关卡场地效果</td><td>冠位戴冠战「试炼」等来自关卡阶段的场地 AI：开场无条件生效的我方 Buff 计入；有触发条件的只列出、不计入</td></tr>
 <tr><td>改写职阶相性</td><td>第二部终章决断战「異聞編纂」：敌方被攻击时对指定职阶的相性改为 2 倍（如 Lb2 柱被复仇者 2 倍），伤害计算按改写值</td></tr>
+<tr><td>终章柱子战的共享队伍</td><td>决断战在 Chaldea 没有共享队伍，每根柱子（不同职阶）收「追忆战 α」（120★★★）前 30 支；推荐时由 <code>progress.teams_quest</code> 把决断战映射过去并说明来源</td></tr>
 <tr><td>活动进度（终章柱子战）</td><td>「终章柱子战」默认指第二部终章决断战。已击破 n 柱时敌方开场被施加「空想別離」：特殊耐性下降 10%×n，3 柱起对全体宝具防御力下降 20%、4 柱起再 30%（数值取自技能，进度技能编号与说法在 <code>server/config/progress_effects.json</code>）；IR <code>计算.已击破柱数</code>，不填时对比 0 / 4 / 7 柱，没说哪根柱子时逐根计算；敌方机关（开场吸 NP、防御类 BUFF）只说明不计入。带 <code>raid</code> 的场地 AI（第一部魔神柱战）记为有条件</td></tr>
 <tr><td>作用对象的「且」条件</td><td>礼装 / 技能的作用对象条件 = <code>functvals</code>（满足其一）+ <code>target_groups</code>（同时具有，如检查报告「秩序且善」；日服 <code>overWriteTvalsList</code>、国服 <code>script.overwriteTvals</code>）；羁绊计算与礼装详情都按此处理，详情中写明「仅对秩序且善生效」</td></tr>
 <tr><td>按羁绊分档的活动加成</td><td>如终章「流星之绊」E–EX（羁绊 5–10）：同一槽位只取最高档，默认按羁绊 10 级并写明</td></tr>

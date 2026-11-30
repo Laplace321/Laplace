@@ -101,6 +101,33 @@ def test_pillar_phrases(text, quest_id):
     assert resolve_progress_quest(text) == ("终章决断战", quest_id)
 
 
+@pytest.mark.parametrize(
+    ("text", "quest_id"),
+    [
+        ("如何打狂阶柱子", 4000751),
+        ("术阶柱子怎么配队", 4000753),
+        ("打杀阶柱子", 4000754),
+        ("弓兵柱子攻略", 4000755),
+        ("剑士柱子", 4000756),
+        ("枪阶柱子怎么过", 4000757),
+        ("伪装者柱子", 4000758),
+        ("M柱怎么打", 4000758),
+        ("骑阶柱子 追忆战 α", 4000812),
+    ],
+)
+def test_pillar_by_class_phrases(text, quest_id):
+    """玩家实际是按职阶问柱子（Laplace 2026-11-30），不会说 Lb 编号。"""
+    assert resolve_progress_quest(text) == ("终章决断战", quest_id)
+
+
+def test_class_words_never_guess_when_ambiguous():
+    for text in ("术阶和杀阶柱子", "怎么打柱子"):
+        with pytest.raises(PillarNotSpecified):
+            resolve_progress_quest(text)
+    assert resolve_progress_quest("冠位戴冠战狂阶") is None  # 戴冠战的职阶说法不能被柱子抢走
+    assert resolve_progress_quest("狂阶从者有哪些") is None
+
+
 def test_pillar_unspecified_and_non_pillar():
     with pytest.raises(PillarNotSpecified) as exc:
         resolve_progress_quest("终章柱子战用3宝金时能打吗")
@@ -164,5 +191,41 @@ def test_real_progress_matches_community_table():
         for qid in range(4000751, 4000759):
             rel = [fb for fb in st.field_buffs(qid, 1) if fb.relation]
             assert rel and not rel[0].conditional  # 每根柱子都有「異聞編纂」
+    finally:
+        st.close()
+
+
+# ── 终章柱子战共享队伍（2026-11-30）：决断战没有共享队伍，队伍在同一根柱子的追忆战 α ──
+
+
+def test_team_tier_and_quest_mapping():
+    from server.gamedata.progress import team_tier, teams_quest
+
+    assert team_tier("终章决断战") == "α"
+    quest_id, note = teams_quest(4000754)  # 第 4 柱决断战
+    assert quest_id == 4000824 and "追忆战α" in note and "没有共享队伍" in note
+    assert teams_quest(4000824) == (4000824, None)  # 已经是追忆战
+    assert teams_quest(94150537) == (94150537, None)  # 其他关卡原样
+
+
+def test_each_pillar_maps_to_a_distinct_top_tier_quest():
+    from server.gamedata.progress import group_config, teams_quest
+
+    ids = [teams_quest(int(p["决断战"]))[0] for p in group_config("终章决断战")["据点"]]
+    assert len(set(ids)) == 8 and all(
+        i == int(p["追忆战"]["α"]) for i, p in zip(ids, group_config("终章决断战")["据点"])
+    )
+
+
+@pytest.mark.skipif(not REAL_DB.exists(), reason="未构建本地事实库")
+def test_pillar_targets_are_top_tier_replays():
+    from server.gamedata.chaldea_teams import targets
+    from server.gamedata.store import FactStore
+
+    st = FactStore(REAL_DB)
+    try:
+        rows = [r for r in targets(st) if r["类别"] == "终章决断战"]
+        assert [r["关卡ID"] for r in rows] == [4000806 + 6 * i for i in range(8)]
+        assert all("追忆战" in r["据点"] and "α" in r["据点"] for r in rows)
     finally:
         st.close()

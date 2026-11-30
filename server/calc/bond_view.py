@@ -166,12 +166,34 @@ def max_bond_view(
     budget: int | None = None,
     teapot: bool = False,
     box: Box | None = None,
+    no_bond_ce: list[str] | None = None,
 ) -> dict:
+    """required：必带的从者；同一个从者写两次（「双C呆」）= 自己带一名 + 借一名同样的助战。
+    no_bond_ce：这些必带从者不带羁绊礼装（礼装位留给 NP 礼装等）。"""
+    from collections import Counter
+
     quest, phase, base = resolve_bond_quest(store, quest_name)
-    req = tuple(resolve_entity(store, name, kind="servant", naming=naming).id for name in (required or [])[:5])
+    ids = [resolve_entity(store, name, kind="servant", naming=naming).id for name in (required or [])[:6]]
+    counts = Counter(ids)
+    doubled = [i for i, c in counts.items() if c > 1]
+    support_id = None
+    if doubled:
+        if len(doubled) > 1 or counts[doubled[0]] > 2:
+            raise QueryError("助战只能借一名：重复指定的从者最多一个、最多两名（自己的 + 助战）")
+        support_id = doubled[0]
+    req = tuple(dict.fromkeys(ids))
+    no_ce = [resolve_entity(store, name, kind="servant", naming=naming).id for name in (no_bond_ce or [])]
+    req = tuple(dict.fromkeys([*req, *no_ce]))
     try:
         result = solve_max_bond(
-            store, base, event_id=quest_event_id(store, quest.id), budget=budget, box=box, required=req
+            store,
+            base,
+            event_id=quest_event_id(store, quest.id),
+            budget=budget,
+            box=box,
+            required=req,
+            no_ce=frozenset(no_ce),
+            required_front=True,
         )
     except (SolverError, BondError) as exc:
         raise QueryError(str(exc)) from exc
@@ -196,6 +218,20 @@ def max_bond_view(
     ]
     if req:
         view["说明"].append("已按要求带上指定从者")
+        view["说明"].append(
+            "这套队伍只按羁绊最大安排：没有验证能否 3T 通关，指定从者按你说的顺序优先排前排；"
+            "通关所需的辅助与 NP 礼装需要另行确认"
+        )
+    if no_ce:
+        names = "、".join(_short(store, BondMember(0, i)) for i in no_ce)
+        view["说明"].append(f"{names}按要求不带羁绊礼装（礼装位留给 NP 礼装等），羁绊礼装只分给其他成员")
+    if support_id is not None:
+        for row in view["队伍"]:
+            if str(row.get("从者", "")).startswith("助战"):
+                row["从者"] = f"{_short(store, BondMember(0, support_id))}（助战，不获得羁绊）"
+        view["说明"].append(
+            "按「双」理解为：自己带一名 + 借一名同样的从者作助战（助战不获得羁绊，助战礼装按最优的羁绊类礼装计）"
+        )
     if result.substitutes:
         for row in view["队伍"]:
             svt = row.pop("_id", None)
