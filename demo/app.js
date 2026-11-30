@@ -169,6 +169,7 @@ async function sendMessage() {
 
   if (!text) return;
 
+  document.getElementById('supply-banner')?.remove();
   isProcessing = true;
   setSendButtonToStop();
   chatInput.value = "";
@@ -1428,6 +1429,11 @@ function appendWelcomeMessage() {
     </div>
   `;
   chatMessages.appendChild(msg);
+  const banner = document.createElement('section');
+  banner.id = 'supply-banner';
+  banner.innerHTML = `<div><small class="supply-label">CHALDEA ARCHIVE ／ 迦勒底补给</small><strong>有 B 币券？可以用它支持 Laplace</strong></div><button class="supply-action" type="button">查看方法 →</button>`;
+  banner.querySelector('button').onclick = () => document.getElementById('support-overlay').showModal();
+  chatMessages.appendChild(banner);
 }
 
 // === New Chat + Clear + History Button Events ===
@@ -1572,19 +1578,15 @@ function initSupportModal() {
   const closeBtn = document.getElementById("support-close-btn");
   if (!overlay || !openBtn) return;
 
-  const openSupportModal = () => overlay.classList.add("visible");
-  const closeSupportModal = () => overlay.classList.remove("visible");
+  const openSupportModal = () => overlay.showModal();
+  const closeSupportModal = () => overlay.close();
 
   openBtn.addEventListener("click", openSupportModal);
   if (closeBtn) closeBtn.addEventListener("click", closeSupportModal);
   overlay.addEventListener("click", (e) => {
     if (e.target === overlay) closeSupportModal();
   });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && overlay.classList.contains("visible")) {
-      closeSupportModal();
-    }
-  });
+  // Native dialog handles Escape, focus trapping and return to its opener.
 }
 
 document.addEventListener("DOMContentLoaded", () => {

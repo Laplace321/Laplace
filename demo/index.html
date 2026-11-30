@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.loli.net" crossorigin>
   <link rel="preconnect" href="https://gstatic.loli.net" crossorigin>
   <link href="https://fonts.loli.net/css2?family=Cinzel:wght@400;600;700&family=Cormorant+Garamond:ital,wght@0,500;0,700;1,500;1,700&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=31">
+  <link rel="stylesheet" href="style.css?v=32">
   <script src="marked.min.js"></script>
 </head>
 <body>
@@ -93,21 +93,25 @@
     </div>
     <div class="input-footer">
       <span class="credit-line">攻略知识合作：<a href="https://space.bilibili.com/1620123701" target="_blank" class="credit-link">怀旧大金</a> · <a href="https://space.bilibili.com/21840109" target="_blank" class="credit-link">秩序善良の咕哒子</a></span>
-      <span class="support-line"><a href="javascript:void(0)" id="support-btn" class="support-link">☕ 打赏项目</a></span>
+      <span class="support-line"><a href="javascript:void(0)" id="support-btn" class="support-link">支持项目</a></span>
       <span>数据源自 <a href="https://atlasacademy.io/" target="_blank">Atlas Academy</a> · 逻辑参考 <a href="https://github.com/chaldea-center/chaldea" target="_blank">Chaldea</a></span>
       <span class="disclaimer">本项目为个人学习与技术验证用途，处于内部测试阶段，尚未正式上线运营。数据来源于第三方开源 API，内容仅供参考，不构成任何商业服务。本站与 TYPE-MOON / Lasengle / Aniplex 无任何关联。</span>
     </div>
   </div>
 
   <!-- Support Modal -->
-  <div id="support-overlay" class="support-overlay">
+  <dialog id="support-overlay" aria-labelledby="support-title">
     <div class="support-modal">
-      <button class="help-close-btn" id="support-close-btn">&times;</button>
+      <button class="help-close-btn" id="support-close-btn" aria-label="关闭支持说明">&times;</button>
       <div class="support-modal-header">
-        <h2>☕ 打赏 Laplace</h2>
-        <p class="support-subtitle">如果 Laplace 帮到了你，可以请作者喝杯咖啡</p>
+        <small class="supply-label">SUPPLY NOTE ／ 补给说明</small>
+        <h2 id="support-title">用 B 币券给项目充电</h2>
+        <p class="support-subtitle">不充电也可以照常提问。</p>
       </div>
       <div class="support-modal-body">
+        <ol class="supply-steps"><li>前往 B 站「我的大会员 → 卡券包」，查看本月是否有可领的 B 币券。</li><li>打开拉皇L的空间（UID 3125055），选择「充电」。</li><li>核对用券抵扣和实付金额。没有可用券或提示需另付费，可以直接退出，无需充值。</li></ol>
+        <a class="supply-action" href="https://space.bilibili.com/3125055" target="_blank" rel="noopener noreferrer">前往拉皇L的 B 站空间 ↗</a>
+        <details><summary>其他支持方式</summary>
         <a href="https://afdian.com/a/laplace-fgo" target="_blank" rel="noopener noreferrer" class="support-afdian-btn">
           <span class="afdian-icon">⚡</span>
           <span>在爱发电支持</span>
@@ -125,11 +129,12 @@
             </div>
           </div>
         </div>
+        </details>
       </div>
       <p class="support-footer-note">所有收入将用于 API 调用和服务器运行成本</p>
     </div>
-  </div>
+  </dialog>
 
-  <script src="app.js?v=37"></script>
+  <script src="app.js?v=38"></script>
 </body>
 </html>

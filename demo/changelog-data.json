@@ -1,6 +1,16 @@
 {
   "versions": [
     {
+      "version": "v1.0.5",
+      "date": "2026-12-01",
+      "title": "迦勒底补给通知",
+      "sections": {
+        "features": [{"title": "支持 Laplace", "desc": "有 B 币券？可以用它支持 Laplace。首页点「查看方法」了解充电步骤，开始提问后也可以从页脚找到说明。"}],
+        "fixes": [],
+        "others": []
+      }
+    },
+    {
       "version": "v1.0.4",
       "date": "2026-12-01",
       "title": "结果卡片回归，配队与查询更好用",

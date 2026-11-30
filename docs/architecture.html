@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Laplace v1.0 — 系统架构文档</title>
+<title>Laplace v1.0.5 — 系统架构文档</title>
 <style>
 :root {
   --bg-primary: #0a0e17;
@@ -182,9 +182,9 @@ li { margin-bottom: 0.3rem; }
 </head>
 <body>
 
-<h1>LAPLACE <span class="version-badge">v1.0</span></h1>
+<h1>LAPLACE <span class="version-badge">v1.0.5</span></h1>
 <p class="subtitle">系统架构与业务流转文档 — 面向开发者 &nbsp;|&nbsp; <a href="product-showcase.html" style="color:var(--green);">产品功能展示 →</a></p>
-<p style="color: var(--text-muted); font-size: 0.85rem;">版本：1.0 &nbsp;|&nbsp; 最后更新：2026-12-01 &nbsp;|&nbsp; 机器可读版本：<a href="architecture.json">architecture.json</a> &nbsp;|&nbsp; 历史演进见 <a href="CHANGELOG.md">CHANGELOG.md</a> 与 <a href="REFACTOR_PLAN.md">REFACTOR_PLAN.md</a></p>
+<p style="color: var(--text-muted); font-size: 0.85rem;">版本：1.0.5 &nbsp;|&nbsp; 最后更新：2026-12-01 &nbsp;|&nbsp; 机器可读版本：<a href="architecture.json">architecture.json</a> &nbsp;|&nbsp; 历史演进见 <a href="CHANGELOG.md">CHANGELOG.md</a> 与 <a href="REFACTOR_PLAN.md">REFACTOR_PLAN.md</a></p>
 
 <div class="toc">
 <div class="toc-title">目录</div>
@@ -257,7 +257,7 @@ li { margin-bottom: 0.3rem; }
 <p>v1.0 按 <a href="adr/ADR-035-v06-layered-architecture.md">ADR-035</a> 分为八层。下层只提供事实与能力，上层不得替下层打补丁（§17 分层修复纪律）。</p>
 
 <div class="layer-diagram">
-  <div class="layer l-api">L7 展示层 — demo/ 对话页 · SSE 事件（thinking / clarification / delta / done / error）· admin/ 后台 · server/main.py 的 /api 端点</div>
+  <div class="layer l-api">L7 展示层 — demo/ 对话页 · 首页及页脚 → 支持说明 → B 站空间（不经后端、不记录支付） · SSE 事件（thinking / clarification / delta / done / error）· admin/ 后台 · server/main.py 的 /api 端点</div>
   <div class="layer l-route">L6 编排层 — server/pipeline.py 图 · server/edges.py 条件边 · server/nodes/（classify · query_ir · share_link · guide · clarify · fallback · generate）· server/prompts.py · server/llm/</div>
   <div class="layer l-exec">L5 计算层 — server/calc/：羁绊 · 首回合 NP · 伤害 · NP 回收 · 3T 战斗模拟 · 战斗外增益口径（boards）· 配队预算 / 现场推荐（保留，1.0 未启用）</div>
   <div class="layer l-exec">L4 工具层 — query.py · entity_view.py · content_query.py · ir.py（Query IR 契约）· ir_exec.py（确定性执行）· share_link.py · chaldea_teams 检索 · calc/*_view.py 中文投影</div>
