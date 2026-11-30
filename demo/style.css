@@ -1957,6 +1957,7 @@ body {
 .result-team-summary {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "title total toggle";
   gap: var(--space-sm);
   align-items: center;
   padding: 12px clamp(10px, 2.5vw, 16px);
@@ -1967,6 +1968,7 @@ body {
 .result-team-summary:hover { background: var(--cyan-soft); }
 .result-team-title,
 .result-total { display: grid; gap: 2px; }
+.result-team-title { grid-area: title; }
 .result-team-names { font-weight: 700; line-height: 1.5; }
 .result-team-number,
 .result-meta,
@@ -1978,6 +1980,7 @@ body {
   line-height: 1.55;
 }
 .result-total {
+  grid-area: total;
   text-align: right;
   padding-left: var(--space-sm);
   border-left: 1px solid var(--rule);
@@ -1993,12 +1996,51 @@ body {
   display: block;
   width: 7px;
   height: 7px;
-  margin: 0 4px;
-  border: solid var(--ink-soft);
+  margin: 0 2px 3px;
+  border: solid currentColor;
   border-width: 0 1.5px 1.5px 0;
   transform: rotate(45deg);
 }
-.result-team[open] > summary .result-chevron { transform: rotate(225deg); }
+.result-team-toggle {
+  grid-area: toggle;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--cyan-border);
+  background: var(--cyan-soft);
+  color: var(--ink);
+  font-size: .85em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.result-team-summary:hover .result-team-toggle,
+.result-team-summary:focus-visible .result-team-toggle { border-color: var(--ink); }
+.result-team[open] > summary .result-team-toggle {
+  background: var(--paper);
+  border-color: var(--rule);
+  color: var(--ink-soft);
+}
+.result-toggle-collapse,
+.result-team[open] > summary .result-toggle-expand { display: none; }
+.result-team[open] > summary .result-toggle-collapse { display: inline; }
+.result-team[open] > summary .result-chevron {
+  margin-top: 4px;
+  margin-bottom: 0;
+  transform: rotate(225deg);
+}
+@media (max-width: 480px) {
+  .result-team-summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "title total" "title toggle";
+    row-gap: var(--space-xs);
+  }
+  .result-team-summary:not(:has(.result-total)) { grid-template-areas: "title toggle"; }
+  .result-total { padding-left: 0; border-left: 0; }
+}
 
 .result-team-body,
 .result-servant {
