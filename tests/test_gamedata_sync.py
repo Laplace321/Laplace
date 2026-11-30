@@ -218,3 +218,52 @@ def test_name_priority_and_aliases():
     )
     assert [e.name_cn for e in data.entities] == ["国服名", "月之名2", "映射名", "万华镜"]
     assert data.aliases == [(20, "呆毛", "mooncell")]
+
+
+def test_shared_mooncell_update_is_applied_by_each_region(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from server.gamedata import builder
+    from server.gamedata.mooncell import mooncell_cache_paths
+
+    class RebuildStarted(Exception):
+        pass
+
+    monkeypatch.setattr(builder, "RAW_DIR", tmp_path)
+    monkeypatch.setattr(builder, "CATALOG_INPUTS", ())
+    _, _, nickname_cache, _ = mooncell_cache_paths(tmp_path)
+    nickname_cache.parent.mkdir()
+    nickname_cache.write_text('{"pages":{}}', encoding="utf-8")
+    old_fingerprint = builder.catalog_fingerprint()
+    applied = {"CN": old_fingerprint, "JP": old_fingerprint}
+    rebuilds = []
+
+    def fetch_nicknames(*args, **kwargs):
+        if "新昵称" in nickname_cache.read_text(encoding="utf-8"):
+            return False
+        nickname_cache.write_text('{"pages":{"新从者":{"no":999,"nicknames":["新昵称"]}}}', encoding="utf-8")
+        return True
+
+    def load_for_rebuild(region, root):
+        rebuilds.append(region)
+        applied[region] = builder.catalog_fingerprint()
+        raise RebuildStarted
+
+    monkeypatch.setattr(builder, "_trigger_types", lambda: [])
+    meta = SimpleNamespace(info_hash="same", data_ver=1)
+    monkeypatch.setattr(builder, "fetch_snapshot", lambda *args, **kwargs: (meta, False))
+    monkeypatch.setattr(builder, "fetch_mooncell_names", lambda *args, **kwargs: {})
+    monkeypatch.setattr(builder, "fetch_servant_page_nicknames", fetch_nicknames)
+    monkeypatch.setattr(builder, "fetch_event_pages", lambda *args, **kwargs: False)
+    monkeypatch.setattr(builder, "_build_quests", lambda *args: ([], 0, []))
+    monkeypatch.setattr(builder, "built_parser_version", lambda region: builder.PARSER_VERSION)
+    monkeypatch.setattr(builder, "built_fingerprint", applied.get)
+    monkeypatch.setattr(builder, "load_snapshot", load_for_rebuild)
+
+    for region in ("CN", "JP"):
+        with pytest.raises(RebuildStarted):
+            builder.build_region(region, fetch=True, force=False)
+
+    assert rebuilds == ["CN", "JP"]
+    for region in ("CN", "JP"):
+        assert builder.build_region(region, fetch=True, force=False) is None

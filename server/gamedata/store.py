@@ -38,7 +38,7 @@ from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
 # 解析/建模逻辑变化时递增：同步发现现有库版本不同会强制重建（代码与数据一致）
-PARSER_VERSION = "2026.11.30-r6o"
+PARSER_VERSION = "2026.11.30-r6p"
 
 _SCHEMA = """
 CREATE TABLE snapshot (

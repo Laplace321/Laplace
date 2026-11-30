@@ -17,6 +17,7 @@ from server.gamedata.mooncell import (
     fetch_mooncell_names,
     fetch_servant_page_nicknames,
     load_mooncell_names,
+    mooncell_cache_paths,
 )
 from server.gamedata.quests import ingest_quests, select_detail_phases
 from server.gamedata.snapshot import (
@@ -127,11 +128,11 @@ CATALOG_INPUTS = (
 
 
 def catalog_fingerprint() -> str:
-    """效果目录与同步范围配置的指纹：配置变化时即使上游数据未变也要重建（效果标签在构建时物化）。"""
+    """事实库构建使用的共享输入指纹，由各区服分别记录和核对。"""
     import hashlib
 
     digest = hashlib.sha256()
-    for path in CATALOG_INPUTS:
+    for path in (*CATALOG_INPUTS, *mooncell_cache_paths(RAW_DIR)):
         digest.update(path.name.encode())
         digest.update(path.read_bytes() if path.exists() else b"-")
     return digest.hexdigest()[:16]
@@ -262,20 +263,20 @@ def build_region(region: str, fetch: bool, force: bool, refresh_triggers: bool =
     if fetch:
         meta, changed = fetch_snapshot(region, RAW_DIR, force=force, trigger_types=trigger_types)
         print(f"快照 {region} hash={meta.info_hash} dataVer={meta.data_ver} {'已更新' if changed else '无变化'}")
-    mooncell_changed, mooncell_error = False, None
+    mooncell_error = None
     if fetch:
         try:
-            mooncell_changed = any(fetch_mooncell_names(RAW_DIR, force=force).values())
-            mooncell_changed = fetch_servant_page_nicknames(RAW_DIR, force=force) or mooncell_changed
-            mooncell_changed = fetch_event_pages(RAW_DIR, force=force) or mooncell_changed
+            fetch_mooncell_names(RAW_DIR, force=force)
+            fetch_servant_page_nicknames(RAW_DIR, force=force)
+            fetch_event_pages(RAW_DIR, force=force)
         except Exception as exc:  # Mooncell 不可用不阻塞构建，沿用缓存并在统计中上报
             mooncell_error = f"{type(exc).__name__}: {exc}"
             print(f"Mooncell 同步失败，沿用缓存: {mooncell_error}")
     quests, new_phases, pairs = _build_quests(region, fetch, force)
-    unchanged = fetch and not changed and not new_phases and not mooncell_changed
+    unchanged = fetch and not changed and not new_phases
     fingerprint = catalog_fingerprint()
-    same_code = built_parser_version(region) == PARSER_VERSION and built_fingerprint(region) == fingerprint
-    if unchanged and same_code and not force:
+    same_inputs = built_parser_version(region) == PARSER_VERSION and built_fingerprint(region) == fingerprint
+    if unchanged and same_inputs and not force:
         print("数据未变化，跳过构建")
         return None
     snap = load_snapshot(region, RAW_DIR)

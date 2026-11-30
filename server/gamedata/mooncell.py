@@ -318,6 +318,11 @@ def fetch_event_pages(root: Path = RAW_DIR, *, force: bool = False, session: req
     )
 
 
+def mooncell_cache_paths(root: Path = RAW_DIR) -> tuple[Path, ...]:
+    """各区服事实库共同消费的 Mooncell 输入。"""
+    return (*(_cache_path(kind, root) for kind in DATA_PAGES), _pages_path(root), event_pages_path(root))
+
+
 def load_mooncell_names(root: Path = RAW_DIR) -> MooncellNames:
     """读取缓存；缺失的类型返回空映射（中文名回退到其他来源）。"""
     result = MooncellNames()

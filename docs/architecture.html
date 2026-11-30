@@ -546,7 +546,7 @@ li { margin-bottom: 0.3rem; }
 <h3>同步与构建（L1）</h3>
 <div class="flow-step"><div class="step-num">1</div><div class="step-content"><div class="step-title">变更检测</div><div class="step-desc"><code>snapshot.py</code> 读取 Atlas <code>export/{区服}/info.json</code> 哈希，未变不下载；变化时下载到临时目录校验后整体替换（<code>server/data/raw/</code>）。Mooncell 先比对页面修订号再增量下载（<code>mooncell.py</code>）。</div></div></div>
 <div class="flow-step"><div class="step-num">2</div><div class="step-content"><div class="step-title">关卡明细</div><div class="step-desc">关卡元数据全量导入；敌人明细只按 <code>server/config/quest_sync.json</code> 范围（含全部周回本）逐阶段拉取并缓存；场地 AI 按需拉取到 <code>raw/{区服}_field_ai/</code>。</div></div></div>
-<div class="flow-step"><div class="step-num">3</div><div class="step-content"><div class="step-title">构建</div><div class="step-desc"><code>builder.build_region</code>：上游、Mooncell、解析器版本或效果目录指纹任一变化即重建事实库并原子发布。</div></div></div>
+<div class="flow-step"><div class="step-num">3</div><div class="step-content"><div class="step-title">构建</div><div class="step-desc"><code>builder.build_region</code>：区服快照、解析器版本、构建配置或 Mooncell 缓存内容变化时重建并原子发布。每个区服单独保存并核对已应用的共享输入指纹。</div></div></div>
 <div class="flow-step"><div class="step-num">4</div><div class="step-content"><div class="step-title">定时同步与诊断</div><div class="step-desc"><code>python -m server.gamedata sync</code>（<code>sync.py</code>）：文件锁防重叠、逐区服构建；与上一版对比诊断（实体数骤降、未知作用对象、无法匹配的效果等）；状态写 <code>server/data/gamedata_sync_status.json</code>；CRITICAL / WARNING / RECOVERY 经 <code>server/monitor/alerter.py</code> 发 Bark / Telegram。服务器 cron 每 6 小时运行一次（<code>deploy/gamedata-sync/</code>）。</div></div></div>
 
 <h3>命令行</h3>

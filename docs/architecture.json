@@ -57,7 +57,7 @@
             "server/gamedata/sync.py",
             "server/gamedata/chaldea_teams.py"
           ],
-          "responsibility": "快照下载、哈希变更检测、原子发布；Mooncell 增量同步；共享队伍收集 / 打包 / 发布"
+          "responsibility": "快照下载、哈希变更检测、原子发布；Mooncell 增量同步，各区服独立核对已应用的缓存与配置指纹；共享队伍收集 / 打包 / 发布"
         },
         "L2": {
           "name": "事实层",

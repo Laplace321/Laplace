@@ -324,6 +324,7 @@
   3. 部署含解析器 / 效果配置变更的版本时，必须先把同步服务更新到同一提交并运行一次同步（与应用部署一样需 Laplace 授权），确认 JP / CN 均 updated、无诊断问题后再部署应用。
   4. 构建镜像时仍传入 `--build-arg BUILD_VERSION=$(git rev-parse --short HEAD)`，用于启动日志与排障。
   5. 共享队伍数据包 `shared_teams.sqlite` 经 `python -m server.gamedata.chaldea_teams publish` 发布（见 §18）。
+  6. 多个区服或派生产物共用上游缓存时，每个产物独立保存并核对自己已应用的输入指纹。同步验收覆盖先更新缓存的产物、随后读取相同缓存的其他产物，以及后续无变化时跳过构建。
 - **目的**：杜绝「代码更新但数据陈旧」导致的线上功能异常。
 
 ### 11. 线上部署操作规范 (Production Deploy Discipline)
