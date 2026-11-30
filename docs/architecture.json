@@ -1149,7 +1149,7 @@
       "id": "ADR-045",
       "title": "公开数据回答缓存",
       "path": "docs/adr/ADR-045-public-answer-cache.md",
-      "status1_0": "有效（待发布）"
+      "status1_0": "有效（已上线）"
     }
   ],
   "docs": {
