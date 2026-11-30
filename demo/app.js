@@ -543,71 +543,122 @@ function handleServants(data, els) {
   }
 }
 
-function resultList(items, format) {
-  if (!Array.isArray(items) || !items.length) return "";
-  return `<ul>${items.map(item => `<li>${escapeHtml(String(format(item)))}</li>`).join("")}</ul>`;
+function highlightResultNumbers(text) {
+  return escapeHtml(String(text ?? "")).replace(/\d[\d,]*(?:\.\d+)?%?/g, "<strong>$&</strong>");
 }
 
-function resultDetails(label, contents, open = false) {
-  return contents ? `<details${open ? " open" : ""}><summary>${escapeHtml(label)}</summary>${contents}</details>` : "";
+function resultList(items, format = escapeHtml) {
+  if (!Array.isArray(items) || !items.length) return "";
+  return `<ul class="result-list">${items.map(item => `<li>${format(item)}</li>`).join("")}</ul>`;
+}
+
+function resultDetails(label, contents) {
+  return contents ? `<details class="result-disclosure"><summary>${escapeHtml(label)}</summary>${contents}</details>` : "";
+}
+
+function renderTeamMember(member) {
+  const equipment = [member["礼装"], ...(member["冠位礼装"] || [])].filter(Boolean);
+  const source = member["来源"];
+  const append = member["附加技能"];
+  return `<li class="result-member">
+    <span class="result-slot">${escapeHtml(member["位置"] || "")}</span>
+    <div class="result-member-body">
+      <p class="result-member-name">${escapeHtml(member["从者"] || "")}${source ? ` <small>${escapeHtml(source)}</small>` : ""}</p>
+      ${member["练度"] ? `<p class="result-meta">${escapeHtml(member["练度"])}</p>` : ""}
+      ${equipment.length ? `<p class="result-equipment"><span>礼装</span> ${equipment.map(escapeHtml).join(" ／ ")}</p>` : ""}
+      ${append ? `<p class="result-meta">附加技能 ${escapeHtml(append)}</p>` : ""}
+    </div>
+  </li>`;
+}
+
+function renderTeamAction(action) {
+  const actor = action.match(/^([^：]+)：(?=技能)/);
+  const body = actor ? action.slice(actor[0].length) : action;
+  const text = escapeHtml(body).replace(/「[^」]+」|^(?:御主技能|技能)\d+|^出卡：| 宝具/g, "<strong>$&</strong>");
+  return `<li>${actor ? `<b class="result-actor">${escapeHtml(actor[1])}</b> ` : ""}${text}</li>`;
 }
 
 function renderSharedTeam(team, index) {
   const lineup = team["编队"] || [];
-  const names = lineup.slice(0, 3).map(member => member["从者"]).join("、");
+  const names = lineup.filter(member => member["位置"]?.startsWith("前排")).map(member => member["从者"]);
   const bond = team["单场羁绊"];
-  const total = typeof bond?.["合计"] === "number" ? ` · 羁绊 ${bond["合计"].toLocaleString()}` : "";
-  const composition = resultList(lineup, member =>
-    [member["位置"], member["从者"], member["来源"], member["练度"], member["礼装"],
-      ...(member["冠位礼装"] || []), member["附加技能"] && `附加技能 ${member["附加技能"]}`]
-      .filter(Boolean).join(" · "));
-  const rounds = (team["回合"] || []).map(round =>
-    `<h4>第 ${escapeHtml(String(round["回合"]))} 回合</h4>${resultList(round["操作"], text => text)}`).join("");
+  const total = typeof bond?.["合计"] === "number"
+    ? `<span class="result-total"><span>单场羁绊</span><strong>${bond["合计"].toLocaleString()}</strong></span>` : "";
+  const rounds = (team["回合"] || []).map(round => `<div class="result-turn">
+    <h5>第 ${escapeHtml(String(round["回合"]))} 回合</h5>
+    <ol class="result-steps">${(round["操作"] || []).map(renderTeamAction).join("")}</ol>
+  </div>`).join("");
   const np = resultList(team["首回合出卡前NP"], row =>
-    [row["从者"], row["NP"], row["本回合宝具"]].filter(Boolean).join(" · "));
-  const bondBreakdown = resultList(bond?.["成员"], row => `${row["从者"]} · ${row["单场羁绊"]}`);
-  const notes = resultList(team["说明"], text => text)
-    + resultList(team["国服尚未实装"], text => `国服尚未实装 · ${text}`);
-  const source = [team["来源"], team["魔术礼装"], team["队伍来源区服"], bond?.["说明"]].filter(Boolean).join(" · ");
-  return resultDetails(
-    `队伍 ${index + 1} · ${names}${total}`,
-    `<p>${escapeHtml(source)}</p>${composition}${rounds}
-     ${resultDetails("首回合出卡前 NP", np)}${resultDetails("羁绊明细", bondBreakdown)}${notes}`,
-    index === 0,
-  );
+    `${escapeHtml(row["从者"])} <strong>${escapeHtml(row["NP"])}</strong>
+     ${escapeHtml(row["本回合宝具"] ? ` · ${row["本回合宝具"]}` : "")}`);
+  const bondBreakdown = resultList(bond?.["成员"], row =>
+    `${escapeHtml(row["从者"])} <strong>${escapeHtml(String(row["单场羁绊"]))}</strong>`);
+  const source = [team["来源"], team["队伍来源区服"]].filter(Boolean).join(" · ");
+  return `<details class="result-team"${index === 0 ? " open" : ""}>
+    <summary class="result-team-summary">
+      <span class="result-team-title"><span class="result-team-number">队伍 ${index + 1}</span>
+        <span class="result-team-names">${escapeHtml(names.join("、"))}</span>
+      </span>
+      ${total}<span class="result-chevron" aria-hidden="true"></span>
+    </summary>
+    <div class="result-team-body">
+      ${source ? `<p class="result-meta">${escapeHtml(source)}</p>` : ""}
+      ${resultList(team["国服尚未实装"], text => `<strong>国服尚未实装</strong> · ${escapeHtml(text)}`)}
+      ${lineup.length ? `<h4>编队</h4><ul class="result-roster">${lineup.map(renderTeamMember).join("")}</ul>` : ""}
+      ${team["魔术礼装"] ? `<p class="result-equipment"><span>魔术礼装</span> ${escapeHtml(team["魔术礼装"])}</p>` : ""}
+      ${rounds ? `<h4>逐回合操作</h4>${rounds}` : ""}
+      ${resultDetails("首回合出卡前 NP", np)}
+      ${resultDetails("羁绊明细", bondBreakdown + (bond?.["说明"] ? `<p class="result-meta">${escapeHtml(bond["说明"])}</p>` : ""))}
+      <div class="result-notes">${resultList(team["说明"])}</div>
+    </div>
+  </details>`;
 }
 
 function renderResultServant(row) {
   const base = row["基础"] || {};
   const url = row["头像"] || "";
   const image = /^https:\/\/static\.atlasacademy\.io\/(CN|JP)\/Faces\/f_\d+\.png$/.test(url)
-    ? `<img src="${url}" alt="" width="42" height="42" loading="lazy" data-result-face>` : "";
-  const meta = [base["职阶"] || row["职阶"], base["稀有度"] || row["稀有度"], row["数值"]].filter(Boolean).join(" · ");
+    ? `<img src="${url}" alt="" width="48" height="48" loading="lazy" data-result-face>` : "";
+  const meta = [base["职阶"] || row["职阶"], base["稀有度"] || row["稀有度"]].filter(Boolean).join(" · ");
   const details = ["技能", "宝具", "职阶技能", "附加技能"].map(group => {
     const entries = row[group];
     if (!Array.isArray(entries)) return "";
     return resultDetails(group, entries.map(entry => {
-      const line = [entry["名称"], entry["卡色"], entry["范围"], entry["冷却"]].filter(Boolean).join(" · ");
-      return `<p><strong>${escapeHtml(line)}</strong></p>${resultList(entry["效果"], effect =>
-        [effect["效果"], effect["数值"], effect["对象"], effect["条件"], effect["成长"]].filter(Boolean).join(" · "))}`;
+      const traits = [entry["卡色"], entry["范围"], entry["冷却"]].filter(Boolean).join(" · ");
+      return `<div class="result-effect-group"><p><b>${escapeHtml(entry["名称"] || "")}</b>
+        ${traits ? ` <span class="result-meta">${highlightResultNumbers(traits)}</span>` : ""}</p>
+        ${resultList(entry["效果"], effect => {
+          const main = [effect["效果"], effect["数值"]].filter(Boolean).map(highlightResultNumbers).join(" ");
+          const conditions = [effect["对象"], effect["条件"], effect["成长"]].filter(Boolean).map(escapeHtml).join(" · ");
+          return main + (conditions ? ` <span class="result-meta">${conditions}</span>` : "");
+        })}
+      </div>`;
     }).join(""));
   }).join("");
-  const evidence = resultList(row["依据"], text => text) + resultList(row["命中的宝具"], text => text);
-  const np = typeof row["宝具"] === "string" ? `<p>${escapeHtml(row["宝具"])}</p>` : "";
-  const note = row["数据说明"] ? `<p>${escapeHtml(row["数据说明"])}</p>` : "";
-  return `<article class="result-servant"><div class="result-servant-heading">
-    ${image}<div><strong>${escapeHtml(row["名称"] || "")}</strong><br>${escapeHtml(meta)}</div>
-    </div>${np}${evidence}${details}${note}</article>`;
+  const evidence = [...(row["依据"] || []), ...(row["命中的宝具"] || [])];
+  const np = typeof row["宝具"] === "string" ? `<span class="result-np">${escapeHtml(row["宝具"])}</span>` : "";
+  const note = row["数据说明"] ? `<p class="result-meta">${escapeHtml(row["数据说明"])}</p>` : "";
+  return `<article class="result-servant">
+    <div class="result-servant-heading">${image}<div class="result-profile">
+      <h4>${escapeHtml(row["名称"] || "")}</h4>
+      <div class="result-meta">${escapeHtml(meta)} ${np}</div>
+    </div>${row["数值"] ? `<strong class="result-servant-value">${escapeHtml(row["数值"])}</strong>` : ""}</div>
+    ${resultList(evidence, highlightResultNumbers)}${details}${note}
+  </article>`;
 }
 
 function handleStructuredResult(data, els) {
   let html = "";
   if (data["类型"] === "共享队伍") {
     const quest = data["关卡"] || {};
-    html = `<strong>${escapeHtml(quest["名称"] || "")}</strong>
-      <p>${escapeHtml([data["结论"], data["数据说明"], quest["敌人数据"]].filter(Boolean).join(" · "))}</p>
+    const provenance = [data["数据说明"], quest["敌人数据"]].filter(Boolean).join(" · ");
+    html = `<header class="result-intro">
+      ${quest["名称"] ? `<h3>${escapeHtml(quest["名称"])}</h3>` : ""}
+      <p>${highlightResultNumbers(data["结论"])}</p>
+      ${provenance ? `<p class="result-meta">${escapeHtml(provenance)}</p>` : ""}
+      </header>
       ${(data["推荐编队"] || []).map(renderSharedTeam).join("")}
-      ${resultList(data["说明"], text => text)}
+      <div class="result-notes">${resultList(data["说明"])}</div>
       ${data["匹配队伍数"] ? `<div class="suggestion-chips result-actions">
         <button type="button" class="chip" data-result-action="teams-all" data-query="这批全部匹配的共享队伍里，哪支单场羁绊最高？">按全部队伍的羁绊排</button>
         <button type="button" class="chip" data-result-action="teams-shown" data-query="只比较刚才展示的队伍，哪支单场羁绊最高？">比较已展示队伍</button>
@@ -617,8 +668,8 @@ function handleStructuredResult(data, els) {
     if (!cards.length) return;
     const count = data["总数"];
     const header = Number.isInteger(count)
-      ? `<p>符合条件共 ${count} 位${cards.length < count ? `，本次列出 ${cards.length} 位` : ""}</p>` : "";
-    const note = data["条件"] ? `<p>${escapeHtml(data["条件"])}</p>` : "";
+      ? `<p>符合条件共 <strong>${count}</strong> 位${cards.length < count ? `，本次列出 ${cards.length} 位` : ""}</p>` : "";
+    const note = data["条件"] ? `<p class="result-meta">${escapeHtml(data["条件"])}</p>` : "";
     html = header + note + cards.slice(0, 6).map(renderResultServant).join("")
       + resultDetails("查看更多", cards.slice(6).map(renderResultServant).join(""));
   }
