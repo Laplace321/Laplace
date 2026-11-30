@@ -29,6 +29,8 @@ from pathlib import Path
 # ChatResponse 在 main.py 中也有定义，这里重新定义一个兼容类型以避免循环导入
 from pydantic import BaseModel
 
+from server.answer_cache import CachedAnswer, request_key
+from server.answer_cache import get as get_cached_answer
 from server.edges import after_classify, after_guide, after_query_ir, after_share_link
 from server.fallback import sse_event
 from server.graph import END, PipelineState, StateGraph
@@ -38,7 +40,7 @@ from server.logger import Phase, bind_trace_id, log_trace_event
 from server.nodes.clarify import clarify_node
 from server.nodes.classify import classify_node
 from server.nodes.fallback import template_fallback_node
-from server.nodes.generate import generate_node, generate_stream_node
+from server.nodes.generate import generate_node, generate_stream_node, restore_cached_answer
 from server.nodes.guide import guide_node, guide_stream_node
 from server.nodes.query_ir import query_ir_node
 from server.nodes.share_link import share_link_node
@@ -151,6 +153,16 @@ async def _log_routing_input(trace_id: str, message: str, client_ip: str, confir
     )
 
 
+async def _restore_answer(state: PipelineState) -> CachedAnswer | None:
+    key = request_key(state)
+    if key is None:
+        return None
+    state.extras["answer_cache_key"] = key
+    if (answer := get_cached_answer(key)) is not None:
+        await restore_cached_answer(state, answer)
+    return answer
+
+
 async def _log_error_final(state: PipelineState, trace_id: str, start: float, result: str, error: Exception) -> None:
     state.metric_labels["error_reason"] = result
     await log_trace_event(
@@ -182,7 +194,8 @@ async def handle_skill_mode(
     await _log_routing_input(trace_id, user_message, client_ip, confirmation_context)
     state = _new_state(user_message, trace_id, start, client_ip, session_id, confirmation_context)
     try:
-        state = await _get_graph(streaming=False).run(state)
+        if await _restore_answer(state) is None:
+            state = await _get_graph(streaming=False).run(state)
     except Exception as e:  # noqa: BLE001
         await _log_error_final(state, trace_id, start, "routing_error", e)
         return ChatResponse(
@@ -256,8 +269,16 @@ async def stream_chat_events(
     state.extras["streaming"] = True
     await _log_routing_input(trace_id, message, client_ip, confirmation_context)
     try:
-        async for produced in _get_graph(streaming=True).run_stream(state):
-            yield sse_event(produced["type"], produced["data"])
+        cached = await _restore_answer(state)
+        if cached is not None:
+            if cached.display:
+                yield sse_event("result", cached.display)
+            else:
+                yield sse_event("thinking", {"phase": "routed", "message": "已找到查询结果"})
+            yield sse_event("delta", {"text": cached.reply, "structured_summary": cached.structured_summary})
+        else:
+            async for produced in _get_graph(streaming=True).run_stream(state):
+                yield sse_event(produced["type"], produced["data"])
     except Exception as e:  # noqa: BLE001
         await _log_error_final(state, trace_id, start, "stream_error", e)
         yield sse_event("error", {"message": "服务异常，请稍后重试"})

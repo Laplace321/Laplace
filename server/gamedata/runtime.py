@@ -34,6 +34,21 @@ def _paths():
     return dbs, RAW_DIR / "JP" / BUFF_ACTION_FILE
 
 
+def query_data_files():
+    """公开查询缓存随事实库、共享队伍与游戏配置失效。"""
+    from server.gamedata.chaldea_teams import PACKAGE
+    from server.gamedata.naming import CONFIG_DIR
+
+    databases, actions = _paths()
+    return (
+        *databases.values(),
+        actions,
+        PACKAGE,
+        *sorted(CONFIG_DIR.glob("*.json")),
+        *sorted(CONFIG_DIR.with_name("knowledge").glob("*.json")),
+    )
+
+
 def _fingerprint(dbs: dict, actions) -> tuple:
     stamp = []
     for region, path in sorted(dbs.items()):

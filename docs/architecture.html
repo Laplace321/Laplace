@@ -348,6 +348,9 @@ li { margin-bottom: 0.3rem; }
 <div class="flow-step"><div class="step-num">5</div><div class="step-content"><div class="step-title">generate（<code>server/nodes/generate.py</code>）</div><div class="step-desc">用 L4 已中文化的上下文与专用生成 Prompt（<code>get_ir_generation_prompt</code> / <code>get_share_generation_prompt</code>，<code>server/prompts.py</code>）生成回答；流式版逐段推送 <code>delta</code>。回答确定后写本轮 <code>TurnSnapshot</code>（含 <code>query.query_ir</code>），保存放在 <code>finally</code> 中，客户端中断也不丢。</div></div></div>
 <div class="flow-step"><div class="step-num">6</div><div class="step-content"><div class="step-title">done</div><div class="step-desc">SSE 最后一定推送 <code>done</code>（<code>model</code>、<code>traceId</code>，澄清时附 <code>needs_confirmation</code>）；异常时先推 <code>error</code> 再推 <code>done</code>。JSON 接口返回 <code>ChatResponse</code>（reply / servants / count / query / model / traceId）。</div></div></div>
 
+<h3>公开回答缓存（ADR-045）</h3>
+<p>JSON 和 SSE 入口在分类前检查独立公开查询缓存。命中后，用新追踪编号返回正文与卡片并为本会话保存可追问的结果引用。正常查询完成后，仅成功的独立公开查询可写入。双区服事实库、共享队伍包或领域配置变更导致缓存失效，应用版本更新随进程重启清空。</p>
+
 <h3>降级与模板</h3>
 <table>
 <tr><th>情形</th><th>去向</th><th>玩家看到</th></tr>
@@ -794,6 +797,7 @@ python server/sync_chaldea.py                                   # 从 Chaldea �
 <tr><td><a href="adr/ADR-040-team-recommendation.md">ADR-040</a></td><td>配队推荐——指定角色、配队思路知识、难关搜索与离线预算</td><td>部分有效（预算 1.x）</td></tr>
 <tr><td><a href="adr/ADR-041-knowledge-retrieval.md">ADR-041</a></td><td>知识检索——黑话 llm-wiki + BM25，剧情 RAG</td><td>已决策未实施（1.x）</td></tr>
 <tr><td><a href="adr/ADR-042-shared-teams-first.md">ADR-042</a></td><td>配队推荐以 Chaldea 共享队伍为主，模拟器为兜底</td><td>有效（1.0 只用共享队伍）</td></tr>
+<tr><td><a href="adr/ADR-045-public-answer-cache.md">ADR-045</a></td><td>公开数据回答缓存</td><td>有效（待发布）</td></tr>
 </table>
 
 <h3>相关文档</h3>

@@ -199,12 +199,14 @@
     },
     "requestFlow": [
       "main.py 生成 trace_id → handle_skill_mode / stream_chat_events 调 bind_trace_id，写 routing_input",
+      "SPEED-D 检查公开回答缓存；命中恢复本轮展示与会话快照，跳过图内分类、查询规划和生成",
       "classify：分类 + turn_type，加载上一轮快照与上一轮 IR",
       "after_classify 分发到 share_link / query_ir / guide / template_fallback",
       "query_ir：规划 → 校验执行 → 最多 2 次修正 → 结果 / 暂不支持 → generate；澄清 / 仍无法执行 → clarify；事实库不可用或 LLM 全部失败 → template_fallback（暂不可用）",
       "generate：发送可用的结构化展示，直接输出共享队伍结论或生成解释，保存 TurnSnapshot",
       "done 事件 / ChatResponse 返回；final 事件触发 BI 索引"
     ],
+    "answerCache": "server/answer_cache.py（ADR-045）：进程内 256 条，15 分钟；按原问题摘要与双区服事实库、共享队伍包和配置版本键控。成功的独立公开查询可写入，追问、有待决上下文、启用玩家数据、相对时间及未完成回答跳过；命中 final.answer_cache_hit",
     "fallbackChain": {
       "llm": "server/llm/provider.py：同提供商内按模型顺序 → 跨提供商；鉴权 / 请求错误（含不支持结构化输出）跳过该提供商",
       "classifier": "2 次尝试失败 → 按 A + MAJOR",
@@ -1142,6 +1144,12 @@
       "title": "配队推荐以 Chaldea 共享队伍为主，模拟器计算为兜底",
       "path": "docs/adr/ADR-042-shared-teams-first.md",
       "status1_0": "有效（1.0 只用共享队伍）"
+    },
+    {
+      "id": "ADR-045",
+      "title": "公开数据回答缓存",
+      "path": "docs/adr/ADR-045-public-answer-cache.md",
+      "status1_0": "有效（待发布）"
     }
   ],
   "docs": {

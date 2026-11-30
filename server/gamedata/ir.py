@@ -272,6 +272,9 @@ class Query(_M):
     version: int = Field(IR_VERSION, alias="版本号")
     target_kind: TargetKind = Field(alias="对象")
     intent: Intent = Field(alias="意图")
+    standalone_public: bool = Field(
+        False, alias="独立公开查询", description="问题可独立回答，只查公开游戏数据，且无个性化、时间相对词或上下文依赖"
+    )
     names: list[str] = Field(
         default_factory=list, alias="名称", description="详情 / 对比的对象名，或按名称检索的关键词"
     )

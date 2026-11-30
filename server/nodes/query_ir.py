@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 
+from server.answer_cache import is_eligible
 from server.gamedata.ir import class_vocabulary, effect_vocabulary, field_guide, query_json_schema
 from server.gamedata.ir_exec import Outcome, QueryContext, run
 from server.gamedata.runtime import get_query_context, userdata_import_enabled
@@ -170,6 +171,10 @@ async def query_ir_node(state: PipelineState) -> PipelineState:
         rec = (ir or {}).get("推荐") or {}
         if outcome.display["类型"] == "共享队伍" and not rec.get("解释打法"):
             state.extras["direct_result_reply"] = outcome.display["结论"]
+    if state.extras.get("answer_cache_key") and outcome is not None and outcome.status == "结果" and ir:
+        state.extras["cacheable_answer"] = state.classified_pipeline in ("A", "B") and is_eligible(
+            ir, outcome.body, shared_summary=bool(state.extras.get("direct_result_reply"))
+        )
     state.response_skill_name = IRResponse.name
 
     if ir is None:  # 所有提供商均失败：与旧路由失败同样降级

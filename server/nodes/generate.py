@@ -14,6 +14,7 @@ import json
 import time
 from collections.abc import AsyncGenerator
 
+from server.answer_cache import CachedAnswer, put
 from server.graph.decorators import with_trace
 from server.graph.session import PREV_SUMMARY_MAX_CHARS, SessionStore, TurnSnapshot
 from server.graph.state import PipelineState
@@ -83,7 +84,8 @@ def _query_info(state: PipelineState) -> dict:
 
 
 def _snapshot(state: PipelineState, final_reply: str, total_found: int, query_info: dict) -> TurnSnapshot:
-    raw_summary = f"上一轮：{_ir_brief(state) or '（无）'}；命中 {total_found} 条；回复要点：{final_reply}"
+    brief = state.extras.get("cached_query_brief") or _ir_brief(state)
+    raw_summary = f"上一轮：{brief or '（无）'}；命中 {total_found} 条；回复要点：{final_reply}"
     if len(raw_summary) > PREV_SUMMARY_MAX_CHARS:
         raw_summary = raw_summary[: PREV_SUMMARY_MAX_CHARS - 1] + "…"
     return TurnSnapshot(
@@ -120,9 +122,44 @@ async def _final_trace(state: PipelineState, gen_model: str, total_found: int, f
             "result": final_result,
             "mode": "oneshot",
             "total_tokens": state.trace_total_tokens,
+            "answer_cache_hit": bool(state.extras.get("answer_cache_hit")),
             "metric_labels": dict(state.metric_labels),
         },
     )
+
+
+def _remember_answer(state: PipelineState, result: str) -> None:
+    if result != "success" or not state.extras.get("cacheable_answer"):
+        return
+    put(
+        state.extras["answer_cache_key"],
+        CachedAnswer(
+            state.reply,
+            state.count,
+            state.extras["query_ir"],
+            state.extras.get("result_display"),
+            state.extras.get("result_reference"),
+            _ir_brief(state),
+            bool(state.extras.get("direct_result_reply")),
+        ),
+    )
+
+
+async def restore_cached_answer(state: PipelineState, answer: CachedAnswer) -> None:
+    """新请求保留自己的 trace 和会话，恢复可追问的事实与界面结果。"""
+    state.turn_type = "MAJOR"
+    state.model_used = "cache"
+    state.metric_labels.update({"pipeline": "A", "turn_type": "MAJOR", "skill_names": "query_ir", "has_prev_turn": 0})
+    state.extras.update(
+        {
+            "query_ir": answer.ir,
+            "result_display": answer.display,
+            "result_reference": answer.reference,
+            "cached_query_brief": answer.brief,
+            "answer_cache_hit": True,
+        }
+    )
+    await _finish_direct_result(state, answer.count, answer.reply)
 
 
 async def _finish_direct_result(state: PipelineState, total_found: int, reply: str) -> None:
@@ -136,6 +173,7 @@ async def _finish_direct_result(state: PipelineState, total_found: int, reply: s
         except Exception as exc:  # noqa: BLE001 — 保存失败不丢本轮结果
             await log_trace_event(None, Phase.SESSION_SAVE_TURN_FAILED, {"error": str(exc)})
     await _final_trace(state, state.model_used or "unknown", total_found, "success")
+    _remember_answer(state, "success")
 
 
 @with_trace(Phase.NODE_GENERATE)
@@ -180,6 +218,7 @@ async def generate_node(state: PipelineState) -> PipelineState:
     state.servants = []
     state.count = total_found
     state.query = query_info
+    _remember_answer(state, final_result)
 
     session_store: SessionStore | None = state.extras.get("session_store")
     if session_store is not None and state.session_id:
@@ -264,6 +303,7 @@ async def generate_stream_node(state: PipelineState) -> AsyncGenerator:
 
         await log_trace_event(state.trace_id, Phase.GENERATION_OUTPUT, gen_log_data, error=gen_log_error)
         await _final_trace(state, gen_model, total_found, final_result)
+        _remember_answer(state, final_result)
         yield state
     finally:
         if pending_snapshot is not None and session_store is not None:
