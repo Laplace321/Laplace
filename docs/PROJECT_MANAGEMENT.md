@@ -44,7 +44,7 @@
 
 ## 收件与推进记录
 
-自动推进与交付约定见 [反馈与交付闭环](sop/project-feedback-loop.md)。Laplace 可直接在 Cindy「Laplace 项目反馈推进」任务中提交需求或自测。
+每天北京时间 09:00 收集 B 站反馈，10:00 开始推进。交付约定见 [反馈与交付闭环](sop/project-feedback-loop.md)。Laplace 可直接在 Cindy「Laplace 项目反馈推进」任务中提交需求或自测。
 
 | 来源 | 关联 | 当前结论 |
 | --- | --- | --- |

@@ -4,6 +4,7 @@
 
 | 日期 | 事件 | 备注 |
 | :--- | :--- | :--- |
+| 2026-11-30 | 反馈闭环改为上午运行 | 每天北京时间 09:00 收集，10:00 开始推进。 |
 | 2026-11-30 | 反馈进入项目交付闭环 | 新增 [反馈与交付闭环](sop/project-feedback-loop.md)，统一 B 站反馈、需求与自测的归并、复测、develop 验收和上线复测。 |
 | 2026-11-30 | 近期排期聚焦自测与玩家反馈 | 建立 [项目管理](PROJECT_MANAGEMENT.md)，归并首批 B 站反馈与本机自测，记录待办、来源和验收。同步 1.x 路线图与重构计划。 |
 | 2026-11-29 | 玩家反馈闭环（B 站日报） | 新增 `scripts/bilibili_feedback/collect.py`：匿名只读采集拉皇L（UID 3125055）投稿视频的评论 / 楼中楼 / 弹幕与动态评论，增量去重、限流冷却后下轮重试；Cindy 定时任务每晚 20:00 由 Agent 判相关性并按需求 / bug / 其他反馈写入 `docs/feedback/bilibili/daily/`。首次全量盘点（评论 187 + 弹幕 29）见 `daily/2026-11-29-全量回补.md`；接口踩坑与边界见 `docs/feedback/bilibili/README.md`。无玩家可见变化，不进 `demo/changelog-data.json` |
