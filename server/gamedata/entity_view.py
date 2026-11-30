@@ -541,7 +541,8 @@ def _reverse(name_of, wanted: str | None, keys) -> str | None:
         return None
     for key in keys:
         name = name_of(key) or ""
-        if wanted in (key, name) or (name and name.rstrip("阶") == wanted.rstrip("阶")):
+        # 原始键大小写不敏感：玩家可能写英文职阶名（Ruler / pretender）
+        if wanted.lower() == key.lower() or wanted == name or (name and name.rstrip("阶") == wanted.rstrip("阶")):
             return key
     raise QueryError(f"不认识的取值：{wanted}")
 

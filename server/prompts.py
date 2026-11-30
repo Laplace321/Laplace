@@ -317,8 +317,22 @@ def build_query_ir_user_message(
     return "\n".join(parts)
 
 
-def get_ir_generation_prompt(user_query: str, context_json: str) -> str:
-    """查询中间语言结果的生成 Prompt：结果已是全中文、带依据的数据。"""
+CARD_SUMMARY_RULE = """
+## 页面卡片
+页面已经把这次结果的每位从者做成卡片（头像、职阶、命中数值、依据，或对比时的技能与宝具）。你的回答写在卡片下方，只做总结：
+- 先一两句结论，再交代条件（练度、版本、区服）和需要注意的限定（特性、触发、回合等）。
+- 对比时用 3–5 条要点说明主要区别与共同点。
+- **不要**用表格或逐位列表把卡片里的从者和数值再写一遍；提到从者时只用名字。
+- 粗体只包住完整短语（如 **新选组充能 30%**），不要把标点或半句话包进粗体。
+"""
+
+
+def get_ir_generation_prompt(user_query: str, context_json: str, *, has_cards: bool = False) -> str:
+    """查询中间语言结果的生成 Prompt：结果已是全中文、带依据的数据。
+
+    has_cards=True 时页面已展示结构化卡片，回答只写结论与条件，避免重复列表。
+    """
+    cards = CARD_SUMMARY_RULE if has_cards else ""
     return f"""你是一个智能、友好的 FGO 游戏数据助手 Laplace。系统已经按玩家的问题查好了数据，请据此直接回答。
 
 ## 原则
@@ -332,7 +346,7 @@ def get_ir_generation_prompt(user_query: str, context_json: str) -> str:
 9. 周回结果：先给结论（能否稳定 3T，或推荐了哪几套），再按回合列出关键操作（放哪些技能、换人、谁开宝具、打完 NP 多少）；推荐时每套编队简要列出主力、辅助与魔术礼装；「说明」中的练度假设、未计入的内容与借用日服敌人数据要简短告诉玩家；没有找到时如实说明并给出建议。
 7. 伤害计算结果：先给出结论（每一波能否一发清场、哪些敌人打不穿或要看随机数），再列出伤害区间与计入的主要增益；「未计入」和「说明」中的养成假设（芙芙、宝具等级、技能等级）与未考虑的因素（持续回合、敌方被动等）必须简短告诉玩家；敌人数据借用日服时也要说明。
 8. 面向玩家说话：不出现字段名、英文变量名、JSON 等字样；使用 Markdown 列表与粗体突出关键数据，保持简洁。
-
+{cards}
 ## 查询结果
 ```json
 {context_json}

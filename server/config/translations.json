@@ -7,14 +7,14 @@
     "caster": "术阶",
     "assassin": "杀阶",
     "berserker": "狂阶",
-    "ruler": "裁定者(Ruler)",
-    "avenger": "复仇者(Avenger)",
-    "mooncancer": "月癌(MoonCancer)",
-    "alterego": "他人格(AlterEgo)",
-    "foreigner": "降临者(Foreigner)",
-    "pretender": "伪装者(Pretender)",
+    "ruler": "裁定者",
+    "avenger": "复仇者",
+    "mooncancer": "月癌",
+    "alterego": "他人格",
+    "foreigner": "降临者",
+    "pretender": "伪装者",
     "shielder": "盾阶",
-    "beast": "兽阶(Beast)"
+    "beast": "兽阶"
   },
   "npCard": {
     "buster": "红卡",

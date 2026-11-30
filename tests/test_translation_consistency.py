@@ -57,3 +57,10 @@ def test_translations_json_has_all_required_sections():
         assert key in translations, f"translations.json 缺少顶层 key: {key}"
         assert isinstance(translations[key], dict), f"translations.json[{key}] 应为 dict"
         assert len(translations[key]) > 0, f"translations.json[{key}] 不能为空"
+
+
+def test_class_names_are_chinese_only():
+    """玩家可见的职阶名只用中文（2026-12-01：卡片显示「伪装者(Pretender)」）；英文输入由解析层按原始键识别。"""
+    translations = _load_json(CONFIG_DIR / "translations.json")
+    latin = {k: v for k, v in translations["className"].items() if any("a" <= c.lower() <= "z" for c in v)}
+    assert not latin, f"职阶中文名含英文：{latin}"

@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "llmCallBudgets": {"completionAttemptSeconds": 16, "completionTotalSeconds": 40, "streamFirstTextSeconds": 12, "streamIdleSeconds": 15, "streamTotalSeconds": 50, "fallbackBeforeTextOnly": true, "tracePhase": "llm_attempt"},
-  "lastUpdated": "2026-11-30",
+  "lastUpdated": "2026-12-01",
   "system": {
     "name": "Laplace",
     "description": "AI Native 对话式 FGO 助手。数据问题由大模型写出中文字段的查询中间语言（Query IR），程序校验后在本地事实库上确定性执行（必要时调用计算器），再由大模型把全中文、带依据的结果转述给玩家。",
@@ -191,7 +191,7 @@
       "events": {
         "thinking": "{phase, message}，全中文进度",
         "clarification": "澄清问题 + 选项 {id, label}（id 形如 ir-0）",
-        "result": "可选，从者详情或列表、共享队伍展示；JSON 接口用 display 字段",
+        "result": "可选，类型为从者、从者列表、从者对比或共享队伍；有从者卡片时回答只写结论与条件，不重复列表；JSON 接口用 display 字段",
         "delta": "回答增量文本；直接结论有对应 result 时带 structured_summary，网页只展示一次",
         "error": "{message}",
         "done": "{model, traceId, needs_confirmation?}，必发"

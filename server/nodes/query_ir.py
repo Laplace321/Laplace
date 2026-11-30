@@ -38,8 +38,16 @@ class IRResponse:
 
     name = "respond_query_ir"
 
+    def __init__(self, has_cards: bool = False) -> None:
+        self.has_cards = has_cards
+
     def build_prompt(self, user_message: str, context_json: str) -> str:
-        return get_ir_generation_prompt(user_message, context_json)
+        return get_ir_generation_prompt(user_message, context_json, has_cards=self.has_cards)
+
+
+def _has_cards(display: dict | None) -> bool:
+    """页面会渲染从者卡片的结果类型（与 demo/app.js handleStructuredResult 一致）。"""
+    return bool(display and display.get("类型") in ("从者", "从者列表", "从者对比") and display.get("项目"))
 
 
 def _vocab(ctx: QueryContext) -> tuple[dict, str]:
@@ -210,7 +218,7 @@ async def query_ir_node(state: PipelineState) -> PipelineState:
     state.extras["executor_result"] = ExecutionResult(
         servants=[],
         total_found=int(total) if isinstance(total, int) else 0,
-        response_skill=IRResponse(),
+        response_skill=IRResponse(has_cards=_has_cards(state.extras.get("result_display"))),
         custom_context=outcome.to_dict(),
     )
     return state

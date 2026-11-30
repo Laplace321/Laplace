@@ -211,3 +211,39 @@ async def test_major_turn_still_offers_previous_query_from_classify(ir_ctx):
     with patch("server.nodes.query_ir.chat_completion", side_effect=planner):
         await query_ir_node(state)
     assert json.dumps(prev_ir, ensure_ascii=False) in calls[0]
+
+
+# ── L6：有卡片时回答只写结论（2026-12-01 多从者卡片复测） ─────
+
+
+@pytest.mark.asyncio
+async def test_card_results_ask_for_summary_not_repeated_list(ir_ctx):
+    planner, _ = _planner({"对象": "从者", "意图": "对比", "名称": ["女王梅芙", "梅林"]})
+    generator, prompts = _generator()
+    resp = await _run("对比一下女王梅芙和梅林", planner, generator)
+    assert resp.reply == "好的"
+    assert "页面卡片" in prompts[0] and "不要" in prompts[0]
+
+
+@pytest.mark.asyncio
+async def test_results_without_cards_keep_full_answer_rules(ir_ctx):
+    """反例：计数没有卡片，生成规则不应要求「只做总结」。"""
+    planner, _ = _planner({"对象": "从者", "意图": "计数", "条件": {"效果": {"名称": "攻击力提升"}}})
+    generator, prompts = _generator()
+    await _run("有几个从者能加攻", planner, generator)
+    assert "页面卡片" not in prompts[0]
+
+
+@pytest.mark.asyncio
+async def test_compare_thinking_step_names_the_servants(ir_ctx):
+    from server.nodes.query_ir import query_ir_node
+
+    planner, _ = _planner({"对象": "从者", "意图": "对比", "名称": ["女王梅芙", "梅林"]})
+    state = PipelineState(user_message="对比梅芙和梅林", trace_id="t-cmp")
+    state.extras["streaming"] = True
+    with patch("server.nodes.query_ir.chat_completion", side_effect=planner):
+        state = await query_ir_node(state)
+    messages = [e["data"]["message"] for e in state.pending_events if e["type"] == "thinking"]
+    assert "查询：对比：女王梅芙（骑阶）、梅林（术阶）" in messages and "查询：已理解你的问题" not in messages
+    assert state.extras["result_display"]["类型"] == "从者对比"
+    assert state.extras["executor_result"].response_skill.has_cards

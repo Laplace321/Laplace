@@ -581,11 +581,34 @@ def _dispatch(q: Query, ctx: QueryContext, box=None, previous_result: dict | Non
         if q.intent == "详情":
             return _entity_detail(q, ctx, region, store, naming, kind, region_note)
         if q.intent == "对比":
-            views = [_get_view(q, ctx, store, naming, kind, name, DEFAULT_COMPARE_SECTIONS) for name in q.names]
-            return Outcome("结果", {"对比": views, "条件": _conditions_note(q.params, kind, region_note)})
+            return _entity_compare(q, ctx, store, naming, kind, region_note)
         return _entity_list(q, ctx, store, naming, kind, region_note)
     handler = {"关卡": _quests, "活动": _events, "卡池": _gachas, "道具": _items}[q.target_kind]
     return handler(q, ctx, region, store, naming, region_note)
+
+
+def _entity_compare(q: Query, ctx: QueryContext, store, naming, kind, region_note) -> Outcome:
+    entities = [resolve_entity(store, name, kind=kind, naming=naming) for name in q.names]
+    views = [_get_view(q, ctx, store, naming, kind, e.id, DEFAULT_COMPARE_SECTIONS) for e in entities]
+    conditions = _conditions_note(q.params, kind, region_note)
+    body = {
+        "查询": "对比：" + "、".join(entity_label(e, naming) for e in entities),
+        "对比": views,
+        "条件": conditions,
+    }
+    display = None
+    if kind == "servant":
+        cards = [
+            {k: v for k, v in view.items() if k in ("名称", "技能", "宝具")}
+            | {
+                "头像": _face_url(e, store),
+                "职阶": naming.class_name(e.class_name) or "特殊职阶",
+                "稀有度": f"{e.rarity}星",
+            }
+            for e, view in zip(entities, views, strict=True)
+        ]
+        display = {"类型": "从者对比", "项目": cards, "条件": conditions}
+    return Outcome("结果", body, display)
 
 
 def _get_view(q: Query, ctx: QueryContext, store, naming, kind, name, sections) -> dict:
@@ -682,7 +705,13 @@ def _entity_list(q: Query, ctx: QueryContext, store, naming, kind, region_note) 
             from server.gamedata.chaldea_teams import team_total
 
             cards = [
-                row | {"头像": _face_url(entity, store), "职阶": naming.class_name(entity.class_name)}
+                # 卡片另有职阶一栏，名称不再带「（剑阶）」；同名从者靠职阶栏区分
+                row
+                | {
+                    "名称": entity.name_cn or row["名称"],
+                    "头像": _face_url(entity, store),
+                    "职阶": naming.class_name(entity.class_name),
+                }
                 for (entity, _), row in zip(rows[: q.limit], body["结果"], strict=True)
             ]
             display = {"类型": "从者列表", "项目": cards, "总数": len(rows), "条件": body["条件"]}

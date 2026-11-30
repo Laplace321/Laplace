@@ -562,3 +562,41 @@ def test_not_found_name_offers_real_candidates(ctx):
     assert out.status == "澄清" and "女王梅芙（骑阶）" in out.body["候选"]
     out = run({"对象": "从者", "意图": "详情", "名称": ["完全不存在的名字甲乙"]}, ctx)
     assert out.status == "无法执行"
+
+
+# ── L4：结果卡片数据（2026-12-01 多从者卡片复测） ─────────────
+
+
+def test_compare_returns_servant_cards_and_query_description(ctx):
+    out = run({"对象": "从者", "意图": "对比", "名称": ["女王梅芙", "梅林"]}, ctx)
+    assert out.status == "结果"
+    assert out.body["查询"] == "对比：女王梅芙（骑阶）、梅林（术阶）"
+    assert out.display["类型"] == "从者对比"
+    cards = out.display["项目"]
+    assert [c["名称"] for c in cards] == ["女王梅芙", "梅林"]
+    assert [c["职阶"] for c in cards] == ["骑阶", "术阶"]
+    assert all(c["头像"].endswith(f"f_{i}0.png") for c, i in zip(cards, (1, 3), strict=True))
+    assert all(c["技能"] for c in cards)
+    # 卡片只带展示所需的分组，不夹带昵称、来源等上下文字段
+    assert all(set(c) <= {"名称", "职阶", "稀有度", "头像", "技能", "宝具"} for c in cards)
+
+
+def test_compare_same_name_servants_stay_distinguishable(ctx):
+    """反例：同名不同职阶对比时，靠职阶栏区分，而不是两张一样的卡。"""
+    out = run({"对象": "从者", "意图": "对比", "名称": ["剑阶千子村正", "枪阶千子村正"]}, ctx)
+    assert [(c["名称"], c["职阶"]) for c in out.display["项目"]] == [("千子村正", "剑阶"), ("千子村正", "枪阶")]
+
+
+def test_list_cards_keep_class_in_its_own_field(ctx):
+    out = run({"对象": "从者", "意图": "列表", "条件": {"效果": {"名称": "NP增加"}}}, ctx)
+    cards = out.display["项目"]
+    assert cards and all("（" not in c["名称"] for c in cards)
+    assert {(c["名称"], c["职阶"]) for c in cards} >= {("千子村正", "剑阶"), ("千子村正", "枪阶")}
+    # 给模型的上下文仍带职阶，避免同名从者混淆
+    assert any(r["名称"] == "千子村正（剑阶）" for r in out.body["结果"])
+
+
+def test_ce_compare_has_no_servant_cards(ctx):
+    """反例：礼装对比不生成从者卡片。"""
+    with pytest.raises(Exception):
+        run({"对象": "礼装", "意图": "对比", "名称": ["女王梅芙", "梅林"]}, ctx).display["项目"]

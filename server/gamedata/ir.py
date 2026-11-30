@@ -92,7 +92,7 @@ class NPCond(_M):
 
 
 class AttrCond(_M):
-    class_name: str | None = Field(None, alias="职阶", description="如「剑阶」「裁定者(Ruler)」")
+    class_name: str | None = Field(None, alias="职阶", description="如「剑阶」「裁定者」")
     rarity: int | None = Field(None, alias="稀有度", ge=0, le=5)
     np_card: NPCardWord | None = Field(None, alias="宝具卡色")
     np_target: NPTargetWord | None = Field(None, alias="宝具范围", description="「辅助」仅指辅助宝具，不是从者定位")

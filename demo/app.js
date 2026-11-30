@@ -643,8 +643,10 @@ function renderResultServant(row) {
       </div>`;
     }).join(""));
   }).join("");
-  const evidence = [...(row["依据"] || []), ...(row["命中的宝具"] || [])];
-  const np = typeof row["宝具"] === "string" ? `<span class="result-np">${escapeHtml(row["宝具"])}</span>` : "";
+  // A matched NP form is a label like the NP type, not another evidence line.
+  const evidence = row["依据"] || [];
+  const npLabel = typeof row["宝具"] === "string" ? row["宝具"] : (row["命中的宝具"] || []).join(" ／ ");
+  const np = npLabel ? `<span class="result-np">${escapeHtml(npLabel)}</span>` : "";
   const note = row["数据说明"] ? `<p class="result-meta">${escapeHtml(row["数据说明"])}</p>` : "";
   return `<article class="result-servant">
     <div class="result-servant-heading">${image}<div class="result-profile">
@@ -652,6 +654,39 @@ function renderResultServant(row) {
       <div class="result-meta">${escapeHtml(meta)} ${np}</div>
     </div>${row["数值"] ? `<strong class="result-servant-value">${escapeHtml(row["数值"])}</strong>` : ""}</div>
     ${resultList(evidence, highlightResultNumbers)}${details}${note}
+  </article>`;
+}
+
+function renderCompareEffect(effect) {
+  const main = [effect["效果"], effect["数值"]].filter(Boolean).map(highlightResultNumbers).join(" ");
+  const scope = [effect["对象"], effect["持续"], effect["次数"], effect["限定"], effect["触发"]]
+    .filter(Boolean).map(escapeHtml).join(" · ");
+  return main + (scope ? ` <span class="result-meta">${scope}</span>` : "");
+}
+
+function renderCompareBlock(entry, label) {
+  const traits = [entry["卡色"], entry["范围"], entry["冷却"] && `冷却 ${entry["冷却"]}`].filter(Boolean).join(" · ");
+  return `<section class="result-compare-block">
+    <p class="result-compare-name"><span class="result-meta">${escapeHtml(label)}</span>
+      <b>${escapeHtml(entry["名称"] || "")}</b></p>
+    ${traits ? `<p class="result-meta">${escapeHtml(traits)}</p>` : ""}
+    ${resultList(entry["效果"], renderCompareEffect)}
+  </section>`;
+}
+
+function renderCompareServant(row) {
+  const url = row["头像"] || "";
+  const image = /^https:\/\/static\.atlasacademy\.io\/(CN|JP)\/Faces\/f_\d+\.png$/.test(url)
+    ? `<img src="${url}" alt="" width="48" height="48" loading="lazy" data-result-face>` : "";
+  const meta = [row["职阶"], row["稀有度"]].filter(Boolean).join(" · ");
+  const skills = (row["技能"] || []).map(entry => renderCompareBlock(entry, `技能${entry["槽位"] || ""}`));
+  const nps = (row["宝具"] || []).map(entry => renderCompareBlock(entry, "宝具"));
+  return `<article class="result-servant result-compare-card">
+    <div class="result-servant-heading">${image}<div class="result-profile">
+      <h4>${escapeHtml(row["名称"] || "")}</h4>
+      <div class="result-meta">${escapeHtml(meta)}</div>
+    </div></div>
+    ${skills.join("")}${nps.join("")}
   </article>`;
 }
 
@@ -671,6 +706,11 @@ function handleStructuredResult(data, els) {
         <button type="button" class="chip" data-result-action="teams-all" data-query="这批全部匹配的共享队伍里，哪支单场羁绊最高？">按全部队伍的羁绊排</button>
         <button type="button" class="chip" data-result-action="teams-shown" data-query="只比较刚才展示的队伍，哪支单场羁绊最高？">比较已展示队伍</button>
       </div>` : ""}`;
+  } else if (data["类型"] === "从者对比") {
+    const cards = data["项目"] || [];
+    if (cards.length < 2) return;
+    html = (data["条件"] ? `<p class="result-meta">${escapeHtml(data["条件"])}</p>` : "")
+      + `<div class="result-compare" style="--compare-count:${cards.length}">${cards.map(renderCompareServant).join("")}</div>`;
   } else if (data["类型"] === "从者" || data["类型"] === "从者列表") {
     const cards = data["项目"] || [];
     if (!cards.length) return;
@@ -699,8 +739,17 @@ document.addEventListener("error", event => {
 // to recognize the right delimiter. Fix: insert a space between closing ** and CJK.
 // Previous fixCJKBold (inserting zero-width space INSIDE **) was harmful — it broke
 // far more cases than it fixed. This approach matches complete **...** pairs safely.
+// Markers are paired per line, so a closing ** is never mistaken for an opening one
+// (e.g. "| **近藤勇** | …，**新选组**" used to gain a space after the second opener).
 function fixBoldBoundary(text) {
-  return text.replace(/\*\*(.+?)\*\*([\u2e80-\u9fff\uff00-\uffef])/g, '**$1** $2');
+  return text.split("\n").map(line => {
+    let count = 0;
+    return line.replace(/\*\*/g, (marker, offset) => {
+      count += 1;
+      const next = line[offset + 2] || "";
+      return count % 2 === 0 && /[\u2e80-\u9fff\uff00-\uffef]/.test(next) ? "** " : marker;
+    });
+  }).join("\n");
 }
 
 function renderMarkdown(text) {
