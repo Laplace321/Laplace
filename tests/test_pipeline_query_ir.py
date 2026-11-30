@@ -226,6 +226,14 @@ async def test_card_results_ask_for_summary_not_repeated_list(ir_ctx):
 
 
 @pytest.mark.asyncio
+async def test_list_cards_ask_for_summary(ir_ctx):
+    planner, _ = _planner({"对象": "从者", "意图": "列表", "条件": {"效果": {"名称": "攻击力提升"}}})
+    generator, prompts = _generator()
+    await _run("能加攻的从者", planner, generator)
+    assert "页面卡片" in prompts[0]
+
+
+@pytest.mark.asyncio
 async def test_results_without_cards_keep_full_answer_rules(ir_ctx):
     """反例：计数没有卡片，生成规则不应要求「只做总结」。"""
     planner, _ = _planner({"对象": "从者", "意图": "计数", "条件": {"效果": {"名称": "攻击力提升"}}})
@@ -247,3 +255,12 @@ async def test_compare_thinking_step_names_the_servants(ir_ctx):
     assert "查询：对比：女王梅芙（骑阶）、梅林（术阶）" in messages and "查询：已理解你的问题" not in messages
     assert state.extras["result_display"]["类型"] == "从者对比"
     assert state.extras["executor_result"].response_skill.has_cards
+
+
+@pytest.mark.asyncio
+async def test_single_servant_detail_keeps_full_answer(ir_ctx):
+    """反例：详情卡片默认折叠技能，回答仍完整列出（Laplace 2026-12-01 确认）。"""
+    planner, _ = _planner({"对象": "从者", "意图": "详情", "名称": ["梅林"]})
+    generator, prompts = _generator()
+    await _run("梅林的技能", planner, generator)
+    assert "页面卡片" not in prompts[0]

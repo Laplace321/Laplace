@@ -600,3 +600,18 @@ def test_ce_compare_has_no_servant_cards(ctx):
     """反例：礼装对比不生成从者卡片。"""
     with pytest.raises(Exception):
         run({"对象": "礼装", "意图": "对比", "名称": ["女王梅芙", "梅林"]}, ctx).display["项目"]
+
+
+# ── L4：职阶词 + 名字（英文职阶，2026-12-01） ─────────────────
+
+
+@pytest.mark.parametrize("text", ["Saber千子村正", "千子村正saber", "SABER 千子村正", "剑阶千子村正"])
+def test_english_or_chinese_class_prefix_resolves(ctx, text):
+    out = run({"对象": "从者", "意图": "详情", "名称": [text]}, ctx)
+    assert out.status == "结果" and out.body["基础"]["职阶"] == "剑阶"
+
+
+def test_english_class_prefix_does_not_pick_other_class(ctx):
+    """反例：职阶词与从者不符时不改选其他职阶的同名从者。"""
+    out = run({"对象": "从者", "意图": "详情", "名称": ["Caster千子村正"]}, ctx)
+    assert out.status == "澄清"

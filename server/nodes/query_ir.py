@@ -46,8 +46,11 @@ class IRResponse:
 
 
 def _has_cards(display: dict | None) -> bool:
-    """页面会渲染从者卡片的结果类型（与 demo/app.js handleStructuredResult 一致）。"""
-    return bool(display and display.get("类型") in ("从者", "从者列表", "从者对比") and display.get("项目"))
+    """列表与对比的卡片已逐位展示结果，回答只写结论。
+
+    单个从者详情的卡片默认折叠技能，回答仍完整列出（Laplace 2026-12-01 确认）。
+    """
+    return bool(display and display.get("类型") in ("从者列表", "从者对比") and display.get("项目"))
 
 
 def _vocab(ctx: QueryContext) -> tuple[dict, str]:

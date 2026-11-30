@@ -71,16 +71,23 @@ def resolve_entity(
 def _by_class_phrase(
     store: FactStore, text: str, entities: list[Entity], naming: Naming, kind: str | None
 ) -> list[Entity]:
-    """「术阶斯卡蒂」「斯卡蒂术阶」「术斯卡蒂」：职阶词 + 名字 → 该职阶下按名字解析的候选。"""
+    """「术阶斯卡蒂」「斯卡蒂术阶」「术斯卡蒂」「Ruler贞德」：职阶词 + 名字 → 该职阶下按名字解析的候选。
+
+    职阶词含中文名与英文原始键；英文按归一后的文本匹配（大小写、空格不敏感，「Moon Cancer」同「mooncancer」）。
+    """
+    folded = normalize_alias(text)
     for key in sorted({e.class_name for e in entities if e.class_name}):
         cls = naming.class_name(key)
         if not cls:
             continue
         base = cls.split("(")[0].split("（")[0]
-        for word in dict.fromkeys((cls, base, base.rstrip("阶"))):
-            if not word or len(text) <= len(word):
+        words = [(w, text) for w in dict.fromkeys((cls, base, base.rstrip("阶"))) if w]
+        words.append((normalize_alias(key), folded))
+        for word, source in words:
+            if len(source) <= len(word):
                 continue
-            rest = text[len(word) :] if text.startswith(word) else text[: -len(word)] if text.endswith(word) else None
+            head, tail = source.lower().startswith(word), source.lower().endswith(word)
+            rest = source[len(word) :] if head else source[: -len(word)] if tail else None
             rest = rest.strip("·（）() ") if rest else None
             if not rest or len(rest) < 2:
                 continue
