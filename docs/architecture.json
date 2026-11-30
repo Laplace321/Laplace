@@ -1148,6 +1148,7 @@
     "sharedTeamsSop": "docs/sop/chaldea-shared-teams.md",
     "audits": "docs/audits/",
     "discussions": "docs/architecture-discussions/（ADR-036 分享链接方案仅有讨论稿 ADR-036-team-search-from-chaldea.md）",
-    "feedbackBilibili": "docs/feedback/bilibili/README.md"
+    "feedbackBilibili": "docs/feedback/bilibili/README.md",
+    "projectFeedbackLoop": "docs/sop/project-feedback-loop.md"
   }
 }
