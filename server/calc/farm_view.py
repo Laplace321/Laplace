@@ -211,8 +211,14 @@ def _shared_teams_view(
     limit: int,
     enemy_store: FactStore | None,
     excluded: set[int] | None = None,
+    *,
+    phase: int,
+    reference: dict | None = None,
+    bond_scope: str | None = None,
 ) -> dict | None:
     """该关卡的 Chaldea 共享队伍：不需要开场充能礼装的优先，其次点赞多者；逐回合操作复用分享队伍讲解。"""
+    from hashlib import sha256
+
     from server.gamedata.chaldea_teams import SOURCE, lookup, same_quest_ids
     from server.gamedata.share_link import decode_share_link, explain_share, parse_share_team
 
@@ -233,14 +239,43 @@ def _shared_teams_view(
         )
 
     teams.sort(key=lambda t: (needs_np_ce(t), -t["likes"], t["dislikes"]))
+    keyed = {sha256(team["share_data"].encode()).hexdigest(): team for team in teams}
+    if bond_scope is not None:
+        key = "shown" if bond_scope == "已展示" else "matched"
+        ids = (reference or {}).get(key) or []
+        if not ids or any(tid not in keyed for tid in ids):
+            raise QueryError("上一次的队伍范围已失效，请重新查询此关卡的共享队伍")
+        teams = [keyed[tid] for tid in ids]
+    elif reference is not None:
+        ids = list(keyed)
+        reference.update({"quest": q.id, "phase": phase, "matched": ids, "shown": ids[:limit]})
     others = {"JP": enemy_store} if enemy_store is not None else {}
     plans = []
-    for t in teams[:limit]:
+    for t in teams if bond_scope else teams[:limit]:
         detail = explain_share(parse_share_team(decode_share_link(t["share_data"])), store, naming, others)
         detail.pop("关卡", None)
         plans.append({"来源": f"{SOURCE}（编号 {t['team_no']}，👍 {t['likes']}）"} | detail)
+    if bond_scope:
+        comparable = [
+            (tid, plan["单场羁绊"]["合计"], plan)
+            for tid, plan in zip(ids, plans, strict=True)
+            if "单场羁绊" in plan and not plan.get("国服尚未实装")
+        ]
+        top = max((score for _, score, _ in comparable), default=None)
+        winners = [(tid, plan) for tid, score, plan in comparable if score == top]
+        reference["shown"] = [tid for tid, _ in winners]
+        summary = f"比较上一轮{bond_scope}范围的 {len(teams)} 支队伍，其中 {len(comparable)} 支有可比较的羁绊。"
+        if top is not None:
+            summary += f"单场合计最高为 {top:,}，共 {len(winners)} 支队伍。"
+        return {
+            "推荐编队": [plan for _, plan in winners],
+            "匹配队伍数": len(reference["matched"]),
+            "结论": summary,
+            "说明": ["沿用原编队与礼装，助战成员不获得羁绊；使用当前游戏数据重算。"],
+        }
     return {
         "推荐编队": plans,
+        "匹配队伍数": len(teams),
         "结论": f"该关卡收录了 {len(teams)} 支 Chaldea 共享队伍"
         + ("（已按指定从者筛选）" if required else "")
         + ("（已排除不想用的从者）" if excluded else "")
@@ -293,6 +328,8 @@ def farm_recommend_view(
     enemy_store: FactStore | None = None,
     limit: int = 3,
     sources: list[str] | None = None,
+    reference: dict | None = None,
+    bond_scope: str | None = None,
 ) -> dict:
     """给定关卡 → 推荐编队。来源按 config/shared_team_scope.json「推荐来源」依次尝试（1.0 只用共享队伍）。"""
     from server.calc.farm_recommend import recommend
@@ -346,7 +383,11 @@ def farm_recommend_view(
             for i, wave in enumerate(waves)
         ]
     # 1. Chaldea 共享队伍（ADR-042）：社区真实通关的队伍优先
-    shared = _shared_teams_view(store, naming, q, required, limit, enemy_store, excluded)
+    shared = _shared_teams_view(
+        store, naming, q, required, limit, enemy_store, excluded, phase=ph, reference=reference, bond_scope=bond_scope
+    )
+    if bond_scope and shared is None:
+        raise QueryError("上一次的队伍范围已失效，请重新查询此关卡的共享队伍")
     if shared is not None:
         if team_note:
             shared = shared | {"说明": [team_note, *(shared.get("说明") or [])]}

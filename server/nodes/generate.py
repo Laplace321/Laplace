@@ -96,7 +96,7 @@ def _snapshot(state: PipelineState, final_reply: str, total_found: int, query_in
         response_skill_name=state.response_skill_name or "respond_query_ir",
         servants=[],
         servant_briefs=[],
-        query=query_info,
+        query=query_info | ({"result_reference": ref} if (ref := state.extras.get("result_reference")) else {}),
         turn_type=state.turn_type or "MAJOR",
         timestamp=time.time(),
     )
@@ -125,6 +125,19 @@ async def _final_trace(state: PipelineState, gen_model: str, total_found: int, f
     )
 
 
+async def _finish_direct_result(state: PipelineState, total_found: int, reply: str) -> None:
+    state.reply = reply
+    state.count = total_found
+    state.query = _query_info(state)
+    store = state.extras.get("session_store")
+    if store is not None and state.session_id:
+        try:
+            store.save_turn(_snapshot(state, reply, total_found, state.query))
+        except Exception as exc:  # noqa: BLE001 — 保存失败不丢本轮结果
+            await log_trace_event(None, Phase.SESSION_SAVE_TURN_FAILED, {"error": str(exc)})
+    await _final_trace(state, state.model_used or "unknown", total_found, "success")
+
+
 @with_trace(Phase.NODE_GENERATE)
 async def generate_node(state: PipelineState) -> PipelineState:
     """非流式生成：组装 Prompt → LLM → 写入 state.reply / query，并保存本轮快照。"""
@@ -135,6 +148,9 @@ async def generate_node(state: PipelineState) -> PipelineState:
         return state
 
     total_found = result.total_found
+    if direct := state.extras.get("direct_result_reply"):
+        await _finish_direct_result(state, total_found, direct)
+        return state
     gen_prompt, context_data = _prompt(state, result)
     await log_trace_event(state.trace_id, Phase.CONTEXT_BUILD, {"context_data": context_data})
     await log_trace_event(state.trace_id, Phase.GENERATION_INPUT, {"generation_prompt": gen_prompt})
@@ -191,6 +207,16 @@ async def generate_stream_node(state: PipelineState) -> AsyncGenerator:
             return
 
         total_found = result.total_found
+        display = state.extras.get("result_display")
+        if direct := state.extras.get("direct_result_reply"):
+            await _finish_direct_result(state, total_found, direct)
+            if display:
+                yield {"type": "result", "data": display}
+            yield {"type": "delta", "data": {"text": direct, "structured_summary": bool(display)}}
+            yield state
+            return
+        if display:
+            yield {"type": "result", "data": display}
         gen_prompt, context_data = _prompt(state, result)
         await log_trace_event(state.trace_id, Phase.CONTEXT_BUILD, {"context_data": context_data})
         await log_trace_event(state.trace_id, Phase.GENERATION_INPUT, {"generation_prompt": gen_prompt})

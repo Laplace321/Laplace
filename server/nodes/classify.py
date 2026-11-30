@@ -165,6 +165,8 @@ async def classify_node(state: PipelineState) -> PipelineState:
             prev_query = getattr(prev_turn, "query", None) or {}
             if isinstance(prev_query, dict) and isinstance(prev_query.get("query_ir"), dict):
                 state.extras["prev_query_ir"] = prev_query["query_ir"]
+                if isinstance(prev_query.get("result_reference"), dict):
+                    state.extras["prev_result_reference"] = prev_query["result_reference"]
 
     classifier_prompt = build_classifier_prompt(prev_summary=prev_summary)
     classifier_result = None
@@ -193,7 +195,7 @@ async def classify_node(state: PipelineState) -> PipelineState:
         state.classifier_model = "unknown"
         state.turn_type = "MAJOR"
         # 多轮防御：分类失败时也按 MAJOR 处理，主动清状态避免污染
-        if session_store is not None and state.session_id:
+        if session_store is not None and state.session_id and not state.extras.get("prev_result_reference"):
             session_store.clear_session(state.session_id)
         # BI 维度回填（即使降级也写）
         state.metric_labels.update(
@@ -311,7 +313,10 @@ async def classify_node(state: PipelineState) -> PipelineState:
 
     # ── 多轮副作用：MAJOR 时清空 session ──
     if turn_type == "MAJOR" and session_store is not None and state.session_id:
-        session_store.clear_session(state.session_id)
+        if state.extras.get("prev_result_reference"):
+            session_store.clear_pending(state.session_id)
+        else:
+            session_store.clear_session(state.session_id)
         # 已清的 prev_turn 也从 extras 中移除，下游不应再使用
         state.extras.pop("prev_turn", None)
 

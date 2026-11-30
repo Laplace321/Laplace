@@ -79,6 +79,8 @@ class Unsupported(Exception):
 class Outcome:
     status: Status
     body: dict
+    display: dict | None = None
+    reference: dict | None = None
 
     def to_dict(self) -> dict:
         return {"状态": self.status, **self.body}
@@ -509,14 +511,14 @@ def _store_for(ctx: QueryContext, params: Params) -> tuple[str, FactStore, str]:
     return other, ctx.stores[other], f"{params.region}数据暂不可用，以下为{'国服' if other == 'CN' else '日服'}数据"
 
 
-def run(raw: dict | str | Query, ctx: QueryContext, box=None) -> Outcome:
+def run(raw: dict | str | Query, ctx: QueryContext, box=None, *, previous_result: dict | None = None) -> Outcome:
     """校验并执行一份 IR，返回中文结果。不会抛出 L4 异常。box 为会话内导入的玩家持有数据（可选）。"""
     try:
         query = raw if isinstance(raw, Query) else parse_query(raw)
     except ValidationError as exc:
         return Outcome("无法执行", {"原因": explain_errors(exc)})
     try:
-        return _dispatch(query, ctx, box)
+        return _dispatch(query, ctx, box, previous_result)
     except Unsupported as exc:
         return Outcome("暂不支持", {"原因": str(exc)})
     except AmbiguousEffectName as exc:
@@ -536,7 +538,7 @@ def run(raw: dict | str | Query, ctx: QueryContext, box=None) -> Outcome:
         return Outcome("无法执行", {"原因": [str(exc).strip("'\"")]})
 
 
-def _dispatch(q: Query, ctx: QueryContext, box=None) -> Outcome:
+def _dispatch(q: Query, ctx: QueryContext, box=None, previous_result: dict | None = None) -> Outcome:
     region, store, region_note = _store_for(ctx, q.params)
     naming = ctx.namings[region]
     if q.intent == "计算" and q.calc is not None:
@@ -546,9 +548,29 @@ def _dispatch(q: Query, ctx: QueryContext, box=None) -> Outcome:
             return _damage_calc(q, ctx, region, store, naming, region_note)
         if q.calc.kind == "周回":
             return _farm_calc(q, ctx, region, store, naming, region_note)
+        if q.calc.bond_equipment_followup:
+            return _compare_bond_equipment(q, ctx, box, previous_result)
         return _bond_calc(q, store, naming, region_note, box)
     if q.intent == "推荐" or q.recommend is not None:
         rec = q.recommend
+        if rec is not None and rec.bond_scope:
+            if not previous_result or not previous_result.get("matched"):
+                return Outcome("澄清", {"问题": "还没有可以比较的共享队伍。请先查询一个关卡的共享队伍。", "候选": []})
+            if rec.bond_scope == "范围待确认":
+                return Outcome(
+                    "澄清",
+                    {"问题": "要比较全部匹配的队伍，还是只比较刚才展示的队伍？", "候选": ["全部匹配", "已展示"]},
+                )
+            old_region = previous_result["region"]
+            if old_region not in ctx.stores:
+                return Outcome("澄清", {"问题": "上一轮的区服数据暂不可用，请重新查询队伍。", "候选": []})
+            old_note = "日服数据" if old_region == "JP" else "国服数据"
+            try:
+                return _farm_recommend(
+                    q, ctx, old_region, ctx.stores[old_region], ctx.namings[old_region], old_note, previous_result
+                )
+            except QueryError as exc:
+                return Outcome("澄清", {"问题": str(exc), "候选": []})
         if rec is not None and rec.goal == "羁绊最大":
             return _bond_max(q, store, naming, region_note, box)
         if rec is not None and (rec.quest or rec.event) and (rec.goal == "通关" or rec.turns):
@@ -605,7 +627,13 @@ def _entity_detail(q: Query, ctx: QueryContext, region, store, naming, kind, reg
                 f"在已收录的 {total} 支 Chaldea 共享队伍（冠位戴冠战与活动最终本）中出现 {used} 支"
             )
     view["数据说明"] = note
-    return Outcome("结果", view)
+    display = {"类型": "从者", "项目": [view | {"头像": _face_url(entity, store)}]} if kind == "servant" else None
+    return Outcome("结果", view, display)
+
+
+def _face_url(entity: Entity, store: FactStore) -> str:
+    region = "JP" if store.snapshot().get("region") == "JP" else "CN"
+    return f"https://static.atlasacademy.io/{region}/Faces/f_{entity.id}0.png"
 
 
 def _entity_list(q: Query, ctx: QueryContext, store, naming, kind, region_note) -> Outcome:
@@ -647,11 +675,17 @@ def _entity_list(q: Query, ctx: QueryContext, store, naming, kind, region_note) 
             if hit is not None
             else {"名称": entity_label(entity, naming), "符合条件": "否"}
         )
+    display = None
     if q.intent == "列表":
         body["结果"] = [_entity_row(e, h, ctx, naming, store) for e, h in rows[: q.limit]]
         if kind == "servant":
             from server.gamedata.chaldea_teams import team_total
 
+            cards = [
+                row | {"头像": _face_url(entity, store), "职阶": naming.class_name(entity.class_name)}
+                for (entity, _), row in zip(rows[: q.limit], body["结果"], strict=True)
+            ]
+            display = {"类型": "从者列表", "项目": cards, "总数": len(rows), "条件": body["条件"]}
             total = team_total()
             if total:
                 body["共享队伍出场说明"] = (
@@ -661,7 +695,7 @@ def _entity_list(q: Query, ctx: QueryContext, store, naming, kind, region_note) 
             body["说明"] = f"共{len(rows)}个，按{by}{'降序' if desc else '升序'}列出前{q.limit}个"
     else:
         body["示例"] = [entity_label(e, naming) for e, _ in rows[:5]]
-    return Outcome("结果", body)
+    return Outcome("结果", body, display)
 
 
 # ── 内容域 ──────────────────────────────────────────────────
@@ -892,7 +926,44 @@ def _bond_calc(q: Query, store, naming, region_note: str, box) -> Outcome:
     except BondError as exc:
         raise QueryError(str(exc)) from exc
     view["数据说明"] = region_note
-    return Outcome("结果", view)
+    reference = {
+        "bond_query": q.model_dump(mode="json", by_alias=True, exclude_none=True),
+        "bond_total": view["合计单场羁绊"],
+        "bond_quest": view["关卡"]["名称"],
+    }
+    return Outcome("结果", view, reference=reference)
+
+
+def _compare_bond_equipment(q: Query, ctx: QueryContext, box, reference: dict | None) -> Outcome:
+    old = (reference or {}).get("bond_query")
+    if not old:
+        return Outcome("澄清", {"问题": "请先告诉我想在哪一关、给哪位从者算羁绊。", "候选": []})
+    if q.calc.bond_equipment_followup == "待确认礼装" or not any(q.calc.ces):
+        total = reference["bond_total"]
+        quest = reference["bond_quest"]
+        return Outcome(
+            "澄清",
+            {"问题": f"上一轮在「{quest}」一场合计 {total:,} 羁绊。你想让谁带哪张礼装？", "候选": []},
+        )
+    base = parse_query(old)
+    if any(q.calc.ces[len(base.calc.servants) :]):
+        return Outcome("澄清", {"问题": "请确认上一轮队伍中由谁佩戴这张礼装。", "候选": []})
+    equipment = list(base.calc.ces)
+    equipment += [""] * (len(q.calc.ces) - len(equipment))
+    for index, ce in enumerate(q.calc.ces):
+        if ce:
+            equipment[index] = ce
+    calc = base.calc.model_copy(update={"ces": equipment})
+    base = base.model_copy(update={"calc": calc})
+    region, store, note = _store_for(ctx, base.params)
+    try:
+        outcome = _bond_calc(base, store, ctx.namings[region], note, box)
+    except QueryError as exc:
+        return Outcome("澄清", {"问题": f"{exc}。请确认礼装名称和谁佩戴。", "候选": []})
+    previous = reference["bond_total"]
+    current = outcome.body["合计单场羁绊"]
+    outcome.body["新旧单场羁绊"] = {"原值": previous, "新值": current, "差值": current - previous}
+    return outcome
 
 
 def _bond_max(q: Query, store, naming, region_note: str, box) -> Outcome:
@@ -1000,30 +1071,39 @@ def _event_quest(store, jp_store, event_text: str, level: str | None) -> tuple[i
     return chosen.id, note
 
 
-def _farm_recommend(q: Query, ctx: QueryContext, region: str, store, naming, region_note: str) -> Outcome:
+def _farm_recommend(
+    q: Query, ctx: QueryContext, region: str, store, naming, region_note: str, previous_result: dict | None = None
+) -> Outcome:
     from server.calc.farm_view import farm_recommend_view
 
     rec = q.recommend
     jp = ctx.stores.get("JP") if region != "JP" else None
-    if rec.event and not rec.quest:
+    if previous_result is not None:
+        quest, event_note = previous_result["quest"], None
+    elif rec.event and not rec.quest:
         quest, event_note = _event_quest(store, jp, rec.event, rec.quest_level)
     else:
         quest, event_note = rec.quest, None
+    reference = dict(previous_result) if previous_result is not None else {"region": region}
     view = farm_recommend_view(
         store,
         naming,
         quest=quest,
-        must_use=rec.must_use,
-        exclude=rec.exclude,
-        phase=q.phase,
-        enemy_store=ctx.stores.get("JP") if region != "JP" else None,
+        must_use=rec.must_use if previous_result is None else None,
+        exclude=rec.exclude if previous_result is None else None,
+        phase=previous_result["phase"] if previous_result is not None else q.phase,
+        enemy_store=jp,
+        reference=reference,
+        bond_scope=rec.bond_scope,
     )
     if event_note:
         view["活动"] = event_note
     if rec.turns and view["关卡"].get("波数") and rec.turns != view["关卡"]["波数"]:
         view["说明"].append(f"目前按「一回合一面」模拟（{view['关卡']['波数']} 回合），暂不支持指定 {rec.turns} 回合")
     view["数据说明"] = region_note
-    return Outcome("结果", view)
+    # 只有共享队伍有完整的回放字段，预算及现场验证沿用原答复。
+    display = {"类型": "共享队伍", **view} if "匹配队伍数" in view else None
+    return Outcome("结果", view, display, reference if "matched" in reference else None)
 
 
 def _np_calc(q: Query, store, naming, region_note: str) -> Outcome:

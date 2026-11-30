@@ -113,3 +113,37 @@ async def test_guide_miss_falls_back_to_query_ir_in_stream():
         pipeline._GRAPHS.clear()
     text = "".join(d.get("text", "") for e, d in events if e == "delta")
     assert text == "共享队伍如下" and "未找到" not in text
+
+
+@pytest.mark.asyncio
+async def test_structured_team_result_keeps_text_reply_without_model_generation():
+    from server import pipeline
+    from server.graph.results import ExecutionResult
+    from server.nodes.query_ir import IRResponse
+
+    async def fake_classifier(**kwargs):
+        return {"pipeline": "A", "confidence": 0.9, "turn_type": "MAJOR"}
+
+    async def fake_query_ir(state):
+        state.extras["executor_result"] = ExecutionResult(total_found=30, response_skill=IRResponse())
+        state.extras["result_display"] = {"类型": "共享队伍", "匹配队伍数": 30}
+        state.extras["result_reference"] = {"matched": ["private"]}
+        state.extras["direct_result_reply"] = "共有 30 支共享队伍"
+        return state
+
+    with (
+        patch("server.nodes.classify.chat_completion", side_effect=fake_classifier),
+        patch("server.pipeline.query_ir_node", side_effect=fake_query_ir),
+        patch(
+            "server.nodes.generate.chat_completion_stream", side_effect=AssertionError("unexpected generation")
+        ) as llm,
+    ):
+        pipeline._GRAPHS.clear()
+        try:
+            events = await _collect("术阶戴冠战组队攻略")
+        finally:
+            pipeline._GRAPHS.clear()
+        llm.assert_not_called()
+    assert ("result", {"类型": "共享队伍", "匹配队伍数": 30}) in events
+    assert ("delta", {"text": "共有 30 支共享队伍", "structured_summary": True}) in events
+    assert "private" not in str(events) and events[-1][0] == "done"

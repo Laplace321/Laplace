@@ -163,7 +163,7 @@
         "guide": "server/nodes/guide.py — BM25 攻略检索 + 生成（链路 C）",
         "clarify": "server/nodes/clarify.py — 澄清问题与选项 {id,label}；有会话时 save_pending",
         "template_fallback": "server/nodes/fallback.py — FALLBACK_TEMPLATES（GREETING / OUT_OF_SCOPE / UNAVAILABLE / UNSUPPORTED）",
-        "generate": "server/nodes/generate.py — 全中文上下文 + 专用生成 Prompt → 回答；保存 TurnSnapshot"
+        "generate": "server/nodes/generate.py — 发送结构化展示数据，普通共享队伍查询直接输出结论；需要解释时使用中文上下文生成；保存 TurnSnapshot"
       },
       "conditionalEdges": {
         "after_classify": "消息含分享链接 → share_link；FALLBACK → template_fallback；C → guide；A/B（任意置信度）→ query_ir",
@@ -181,16 +181,18 @@
     "multiTurn": {
       "sessionStore": "server/graph/session.py（SessionStore：最近一轮 TurnSnapshot + pending 状态）",
       "checkpointer": "server/graph/checkpointer.py（SqliteCheckpointer，默认 server/data/checkpoints.db，可用 LAPLACE_CHECKPOINT_DB 覆盖，TTL 30 分钟）",
-      "turnType": "MAJOR 清空会话；MINOR / CORRECTION 需上一轮存在",
+      "turnType": "MAJOR 清除待补状态；有结构化引用时保留最近快照供澄清后的追问，后续成功的数据回答更新快照",
       "prevQueryIR": "上一轮 IR 保存在 TurnSnapshot.query.query_ir；即使本轮判 MAJOR，也通过 extras.prev_query_ir 提供给规划器，由规划器判断是否追问",
-      "clarificationResume": "流式接口用 confirmation_context 回传原问题；JSON 接口可用 POST /api/chat/resume"
+      "clarificationResume": "流式接口用 confirmation_context 回传原问题；JSON 接口可用 POST /api/chat/resume",
+      "resultReference": "仅服务端保存于 TurnSnapshot.query.result_reference：关卡阶段、区服、全部匹配和已展示集合，或原羁绊计算及基准值。共享队伍引用失效时澄清，数值用当前事实库重算"
     },
     "sseStreaming": {
       "endpoint": "GET /api/chat/stream",
       "events": {
         "thinking": "{phase, message}，全中文进度",
         "clarification": "澄清问题 + 选项 {id, label}（id 形如 ir-0）",
-        "delta": "回答增量文本",
+        "result": "可选，从者详情或列表、共享队伍展示；JSON 接口用 display 字段",
+        "delta": "回答增量文本；直接结论有对应 result 时带 structured_summary，网页只展示一次",
         "error": "{message}",
         "done": "{model, traceId, needs_confirmation?}，必发"
       }
@@ -200,7 +202,7 @@
       "classify：分类 + turn_type，加载上一轮快照与上一轮 IR",
       "after_classify 分发到 share_link / query_ir / guide / template_fallback",
       "query_ir：规划 → 校验执行 → 最多 2 次修正 → 结果 / 暂不支持 → generate；澄清 / 仍无法执行 → clarify；事实库不可用或 LLM 全部失败 → template_fallback（暂不可用）",
-      "generate：L4 中文上下文 + 生成 Prompt → 回答（流式 delta），保存 TurnSnapshot",
+      "generate：发送可用的结构化展示，直接输出共享队伍结论或生成解释，保存 TurnSnapshot",
       "done 事件 / ChatResponse 返回；final 事件触发 BI 索引"
     ],
     "fallbackChain": {

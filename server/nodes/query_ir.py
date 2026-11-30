@@ -118,7 +118,13 @@ async def _plan(
         state.extras["ir_attempts"] = attempt + 1
         box = session_box.get(state.session_id) if userdata_import_enabled() else None  # 支线功能，默认不用玩家数据
         try:  # 计算类问题绝不无限等待：求解器自带时间上限，这里再兜底一层
-            outcome = await asyncio.wait_for(asyncio.to_thread(run, ir, ctx, box), timeout=EXEC_TIMEOUT_SECONDS)
+            reference = state.extras.get("prev_result_reference")
+            call = (
+                asyncio.to_thread(run, ir, ctx, box, previous_result=reference)
+                if reference
+                else asyncio.to_thread(run, ir, ctx, box)
+            )
+            outcome = await asyncio.wait_for(call, timeout=EXEC_TIMEOUT_SECONDS)
         except TimeoutError:
             outcome = Outcome(
                 "无法执行", {"原因": ["计算超时，没有算出结果；可以放宽条件（少指定几个从者或限制）后再问"]}
@@ -155,6 +161,15 @@ async def query_ir_node(state: PipelineState) -> PipelineState:
     state.metric_labels["skill_names"] = "query_ir"
     state.extras["query_ir"] = ir
     state.skill_calls = []
+    if outcome is not None and outcome.reference:
+        state.extras["result_reference"] = outcome.reference
+        if "bond_query" in outcome.reference:
+            state.extras["query_ir"] = outcome.reference["bond_query"]
+    if outcome is not None and outcome.display:
+        state.extras["result_display"] = outcome.display
+        rec = (ir or {}).get("推荐") or {}
+        if outcome.display["类型"] == "共享队伍" and not rec.get("解释打法"):
+            state.extras["direct_result_reply"] = outcome.display["结论"]
     state.response_skill_name = IRResponse.name
 
     if ir is None:  # 所有提供商均失败：与旧路由失败同样降级
@@ -186,7 +201,7 @@ async def query_ir_node(state: PipelineState) -> PipelineState:
 
     description = outcome.body.get("查询") or "已理解你的问题"
     _thinking(state, "routed", f"查询：{description}" if outcome.status == "结果" else "这个问题目前还查不了")
-    total = outcome.body.get("总数")
+    total = outcome.body.get("总数", outcome.body.get("匹配队伍数"))
     state.extras["executor_result"] = ExecutionResult(
         servants=[],
         total_found=int(total) if isinstance(total, int) else 0,

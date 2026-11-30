@@ -177,7 +177,8 @@ async function sendMessage() {
   chatHistory.push({ role: "user", text });
   saveSession();
 
-  // Create streaming container (replaces typing indicator)
+  // Earlier cards cannot act on a newer conversation result.
+  disableResultActions();
   const els = createStreamingContainer();
 
   currentAbortController = new AbortController();
@@ -308,6 +309,9 @@ function handleStreamEvent(eventType, data, els) {
     case "thinking":
       handleThinking(data, els);
       break;
+    case "result":
+      handleStructuredResult(data, els);
+      break;
     case "servants":
       handleServants(data, els);
       break;
@@ -315,7 +319,7 @@ function handleStreamEvent(eventType, data, els) {
       handleClarification(data, els);
       break;
     case "delta":
-      handleDelta(data, els);
+      if (!data.structured_summary) handleDelta(data, els);
       break;
     case "done":
       handleDone(data, els);
@@ -477,7 +481,7 @@ async function sendWithConfirmation(confirmationText, confirmationId) {
   isProcessing = true;
   setSendButtonToStop();
 
-  // 创建新的助手消息容器（复用 createStreamingContainer）
+  disableResultActions();
   const els = createStreamingContainer();
 
   currentAbortController = new AbortController();
@@ -538,6 +542,97 @@ function handleServants(data, els) {
     els.cardsArea.classList.remove("stream-hidden");
   }
 }
+
+function resultList(items, format) {
+  if (!Array.isArray(items) || !items.length) return "";
+  return `<ul>${items.map(item => `<li>${escapeHtml(String(format(item)))}</li>`).join("")}</ul>`;
+}
+
+function resultDetails(label, contents, open = false) {
+  return contents ? `<details${open ? " open" : ""}><summary>${escapeHtml(label)}</summary>${contents}</details>` : "";
+}
+
+function renderSharedTeam(team, index) {
+  const lineup = team["编队"] || [];
+  const names = lineup.slice(0, 3).map(member => member["从者"]).join("、");
+  const bond = team["单场羁绊"];
+  const total = typeof bond?.["合计"] === "number" ? ` · 羁绊 ${bond["合计"].toLocaleString()}` : "";
+  const composition = resultList(lineup, member =>
+    [member["位置"], member["从者"], member["来源"], member["练度"], member["礼装"],
+      ...(member["冠位礼装"] || []), member["附加技能"] && `附加技能 ${member["附加技能"]}`]
+      .filter(Boolean).join(" · "));
+  const rounds = (team["回合"] || []).map(round =>
+    `<h4>第 ${escapeHtml(String(round["回合"]))} 回合</h4>${resultList(round["操作"], text => text)}`).join("");
+  const np = resultList(team["首回合出卡前NP"], row =>
+    [row["从者"], row["NP"], row["本回合宝具"]].filter(Boolean).join(" · "));
+  const bondBreakdown = resultList(bond?.["成员"], row => `${row["从者"]} · ${row["单场羁绊"]}`);
+  const notes = resultList(team["说明"], text => text)
+    + resultList(team["国服尚未实装"], text => `国服尚未实装 · ${text}`);
+  const source = [team["来源"], team["魔术礼装"], team["队伍来源区服"], bond?.["说明"]].filter(Boolean).join(" · ");
+  return resultDetails(
+    `队伍 ${index + 1} · ${names}${total}`,
+    `<p>${escapeHtml(source)}</p>${composition}${rounds}
+     ${resultDetails("首回合出卡前 NP", np)}${resultDetails("羁绊明细", bondBreakdown)}${notes}`,
+    index === 0,
+  );
+}
+
+function renderResultServant(row) {
+  const base = row["基础"] || {};
+  const url = row["头像"] || "";
+  const image = /^https:\/\/static\.atlasacademy\.io\/(CN|JP)\/Faces\/f_\d+\.png$/.test(url)
+    ? `<img src="${url}" alt="" width="42" height="42" loading="lazy" data-result-face>` : "";
+  const meta = [base["职阶"] || row["职阶"], base["稀有度"] || row["稀有度"], row["数值"]].filter(Boolean).join(" · ");
+  const details = ["技能", "宝具", "职阶技能", "附加技能"].map(group => {
+    const entries = row[group];
+    if (!Array.isArray(entries)) return "";
+    return resultDetails(group, entries.map(entry => {
+      const line = [entry["名称"], entry["卡色"], entry["范围"], entry["冷却"]].filter(Boolean).join(" · ");
+      return `<p><strong>${escapeHtml(line)}</strong></p>${resultList(entry["效果"], effect =>
+        [effect["效果"], effect["数值"], effect["对象"], effect["条件"], effect["成长"]].filter(Boolean).join(" · "))}`;
+    }).join(""));
+  }).join("");
+  const evidence = resultList(row["依据"], text => text) + resultList(row["命中的宝具"], text => text);
+  const np = typeof row["宝具"] === "string" ? `<p>${escapeHtml(row["宝具"])}</p>` : "";
+  const note = row["数据说明"] ? `<p>${escapeHtml(row["数据说明"])}</p>` : "";
+  return `<article class="result-servant"><div class="result-servant-heading">
+    ${image}<div><strong>${escapeHtml(row["名称"] || "")}</strong><br>${escapeHtml(meta)}</div>
+    </div>${np}${evidence}${details}${note}</article>`;
+}
+
+function handleStructuredResult(data, els) {
+  let html = "";
+  if (data["类型"] === "共享队伍") {
+    const quest = data["关卡"] || {};
+    html = `<strong>${escapeHtml(quest["名称"] || "")}</strong>
+      <p>${escapeHtml([data["结论"], data["数据说明"], quest["敌人数据"]].filter(Boolean).join(" · "))}</p>
+      ${(data["推荐编队"] || []).map(renderSharedTeam).join("")}
+      ${resultList(data["说明"], text => text)}
+      ${data["匹配队伍数"] ? `<div class="suggestion-chips result-actions">
+        <button type="button" class="chip" data-result-action="teams-all" data-query="这批全部匹配的共享队伍里，哪支单场羁绊最高？">按全部队伍的羁绊排</button>
+        <button type="button" class="chip" data-result-action="teams-shown" data-query="只比较刚才展示的队伍，哪支单场羁绊最高？">比较已展示队伍</button>
+      </div>` : ""}`;
+  } else if (data["类型"] === "从者" || data["类型"] === "从者列表") {
+    const cards = data["项目"] || [];
+    if (!cards.length) return;
+    const count = data["总数"];
+    const header = Number.isInteger(count)
+      ? `<p>符合条件共 ${count} 位${cards.length < count ? `，本次列出 ${cards.length} 位` : ""}</p>` : "";
+    const note = data["条件"] ? `<p>${escapeHtml(data["条件"])}</p>` : "";
+    html = header + note + cards.slice(0, 6).map(renderResultServant).join("")
+      + resultDetails("查看更多", cards.slice(6).map(renderResultServant).join(""));
+  }
+  if (!html) return;
+  els.container.querySelector(".skeleton-placeholder")?.remove();
+  els.cardsArea.classList.add("result-area");
+  els.cardsArea.classList.remove("stream-hidden");
+  els.cardsArea.innerHTML = html;
+}
+
+// 图片缺失时保留姓名与练度，历史结果使用同一事件处理。
+document.addEventListener("error", event => {
+  if (event.target.matches?.("img[data-result-face]")) event.target.remove();
+}, true);
 
 // === Unified Markdown Rendering ===
 // marked.js v15 has a known edge case: when the closing ** has an ASCII punctuation
@@ -937,9 +1032,13 @@ chatInput.addEventListener("keydown", (e) => {
   }
 });
 
+function disableResultActions() {
+  chatMessages.querySelectorAll("[data-result-action]").forEach(button => { button.disabled = true; });
+}
+
 // Suggestion chips (event delegation)
 document.addEventListener("click", (e) => {
-  if (e.target.classList.contains("chip")) {
+  if (e.target.classList.contains("chip") && !e.target.disabled && !isProcessing) {
     chatInput.value = e.target.dataset.query;
     sendMessage();
   }
@@ -1192,6 +1291,10 @@ function restoreSession(sessionId) {
     } else {
       appendMessage(msg.role, msg.text);
     }
+  }
+  disableResultActions();
+  if (session.messages.at(-1)?.role === "assistant") {
+    chatMessages.lastElementChild?.querySelectorAll("[data-result-action]").forEach(button => { button.disabled = false; });
   }
   scrollToBottom();
 }

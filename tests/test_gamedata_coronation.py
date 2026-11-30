@@ -86,3 +86,43 @@ def test_subjective_questions_route_to_data_chain():
 
     text = build_classifier_prompt()
     assert "抽卡推荐、值不值得抽、强度评价" in text and "国服尚未实装的角色你有哪些抽卡推荐" in text
+
+
+@pytest.mark.parametrize("quest", ["冠位戴冠战术阶", "冠位戴冠战剑阶"])
+def test_shared_team_bond_followup_compares_saved_scope(ctx, quest):
+    from server.gamedata.ir_exec import run
+
+    initial = run({"对象": "从者", "意图": "推荐", "推荐": {"目标": "通关", "关卡": quest}}, ctx)
+    ref = initial.reference
+    assert len(ref["shown"]) == 3 < len(ref["matched"])
+    assert ref["shown"] == ref["matched"][:3]
+    assert "matched" not in str(initial.to_dict())
+    rank = {"对象": "从者", "意图": "推荐", "推荐": {"比较共享队伍羁绊": "已展示"}}
+    assert run(rank, ctx).status == "澄清"
+    visible = run(rank, ctx, previous_result=ref)
+    rank["推荐"]["比较共享队伍羁绊"] = "全部匹配"
+    full = run(rank, ctx, previous_result=ref)
+    assert visible.status == full.status == "结果"
+    assert visible.body["关卡"] == full.body["关卡"] == initial.body["关卡"]
+    scores = [team["单场羁绊"]["合计"] for team in full.body["推荐编队"]]
+    assert scores and len(set(scores)) == 1
+    assert scores[0] >= visible.body["推荐编队"][0]["单场羁绊"]["合计"]
+    assert full.reference["matched"] == ref["matched"]
+    stale = run(rank, ctx, previous_result=ref | {"matched": ["deleted"]})
+    assert stale.status == "澄清" and "范围已失效" in stale.body["问题"]
+
+
+def test_bond_equipment_followup_keeps_previous_calculation(ctx):
+    from server.gamedata.ir_exec import run
+
+    calc = {"对象": "从者", "意图": "计算", "计算": {"类型": "羁绊", "关卡": "蛇龙的恶作剧", "从者": ["千子村正"]}}
+    baseline = run(calc, ctx)
+    assert baseline.body["合计单场羁绊"] == 4738
+    followup = {"对象": "从者", "意图": "计算", "计算": {"类型": "羁绊", "比较上轮羁绊": "待确认礼装"}}
+    assert run(followup, ctx, previous_result=baseline.reference).status == "澄清"
+    followup["计算"].update({"比较上轮羁绊": "改礼装", "礼装": ["迦勒底午餐时光"]})
+    compared = run(followup, ctx, previous_result=baseline.reference)
+    change = compared.body["新旧单场羁绊"]
+    assert change["原值"] == 4738 and change["新值"] > 4738
+    assert change["差值"] == change["新值"] - change["原值"]
+    assert compared.body["关卡"] == baseline.body["关卡"]

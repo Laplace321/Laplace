@@ -1919,3 +1919,24 @@ body {
 .import-btn:hover { color: var(--accent, #6c8cff); }
 .import-btn.imported { color: var(--accent, #6c8cff); }
 .import-btn[hidden] { display: none; }
+
+/* 查询结果卡片，使用现有消息样式和主题。 */
+.chat-cards-grid.result-area {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-sm);
+}
+.result-area:empty { display: none; }
+.result-area details,
+.result-servant {
+  min-width: 0;
+  padding: var(--space-sm);
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+.result-area details details { margin-top: var(--space-sm); }
+.result-area summary { cursor: pointer; font-weight: 600; }
+.result-servant-heading { display: flex; gap: var(--space-sm); align-items: center; }
+.result-servant-heading img { flex: none; object-fit: contain; }
+.result-area h4 { margin: var(--space-sm) 0 0; }

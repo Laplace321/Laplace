@@ -194,6 +194,10 @@ class Recommend(_M):
         alias="不带羁绊礼装",
         description="羁绊最大：这些必带从者不带羁绊礼装（礼装位留给 NP 礼装等，如「村正不带羁绊礼装」）；需同时写进「必须使用」",
     )
+    bond_scope: Literal["全部匹配", "已展示", "范围待确认"] | None = Field(
+        None, alias="比较共享队伍羁绊", description="在上一轮共享队伍中比较单场羁绊；指定全部收录或仅已展示的队伍"
+    )
+    explain: bool = Field(False, alias="解释打法", description="明确问打法原因、能否替换成员或要求分析时为真")
     owned_only: bool = Field(False, alias="仅持有")
     cost_cap: int | None = Field(None, alias="COST上限", ge=1, le=200)
     teapot: bool = Field(False, alias="茶壶")
@@ -209,12 +213,17 @@ class Calc(_M):
     )
     event: str | None = Field(None, alias="活动", description="周回：活动名或简称，取该活动的最终周回本")
     servants: list[str] = Field(
+        default_factory=list,
         alias="从者",
-        min_length=1,
         max_length=6,
         description="按编队顺序：前 3 名为前排，其余为后排；同一从者带两名就写两次",
     )
     ces: list[str] = Field(default_factory=list, alias="礼装", max_length=6, description="依次对应从者；不带写空字符串")
+    bond_equipment_followup: Literal["待确认礼装", "改礼装"] | None = Field(
+        None,
+        alias="比较上轮羁绊",
+        description="沿用上一轮单场羁绊计算仅换礼装。未说明具体礼装或佩戴对象时用待确认礼装；已说明时填写礼装",
+    )
     current_level: int | None = Field(None, alias="当前羁绊", ge=0, le=15)
     target_level: int | None = Field(None, alias="目标羁绊", ge=1, le=15)
     teapot: bool = Field(False, alias="茶壶")
@@ -248,7 +257,11 @@ class Calc(_M):
 
     @model_validator(mode="after")
     def _check(self) -> Calc:
-        if self.kind == "羁绊" and not self.quest:
+        if self.bond_equipment_followup and self.kind != "羁绊":
+            raise ValueError("「比较上轮羁绊」只用于羁绊计算")
+        if not self.servants and not self.bond_equipment_followup:
+            raise ValueError("计算需要填写「从者」")
+        if self.kind == "羁绊" and not (self.quest or self.bond_equipment_followup):
             raise ValueError("羁绊计算需要填写「关卡」")
         if self.kind == "周回" and not (self.quest or self.event):
             raise ValueError("周回计算需要填写「关卡」或「活动」")

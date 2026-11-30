@@ -104,6 +104,7 @@ class ChatResponse(BaseModel):
     query: dict
     model: str
     traceId: str | None = None
+    display: dict | None = None
 
 
 def _state_to_chat_response(state: PipelineState, trace_id: str) -> ChatResponse:
@@ -114,6 +115,7 @@ def _state_to_chat_response(state: PipelineState, trace_id: str) -> ChatResponse
         query=state.query,
         model=state.model_used,
         traceId=trace_id,
+        display=state.extras.get("result_display"),
     )
 
 
