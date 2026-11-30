@@ -10,7 +10,7 @@ Laplace 利用大语言模型（LLM）的意图识别能力，将传统的 FGO �
 
 **Laplace**: 输入「村正双斯卡蒂首回合能开宝具吗」「冠位戴冠战剑阶怎么配队」→ 直接给出结论、计算依据与每回合操作
 
-v1.0 的核心设计：大模型只负责把问题写成**中文字段的结构化查询（Query IR）**，由程序在分层的游戏事实库上确定性地执行与计算，回答只引用计算结果（ADR-033 / ADR-035 / ADR-037）。完整架构见 [`docs/architecture.html`](docs/architecture.html)。
+v1.0 的核心设计：大模型只负责把问题写成**中文字段的结构化查询（Query IR）**，由程序在分层的游戏事实库上确定性地执行与计算，回答只引用计算结果（ADR-033 / ADR-035 / ADR-037）。完整架构见 [`docs/architecture.html`](docs/architecture.html)。近期排期、玩家反馈和验收见 [项目管理](docs/PROJECT_MANAGEMENT.md)。
 
 ## 功能特性
 
