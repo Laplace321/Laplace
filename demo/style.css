@@ -2029,7 +2029,7 @@ body {
 .result-member-name { font-weight: 700; }
 .result-member-name small { color: var(--ink-soft); font-weight: 500; }
 .result-equipment { color: var(--ink); font-size: .92em; line-height: 1.55; }
-.result-equipment > span { color: var(--gold-deep); font-weight: 700; }
+.result-equipment > span { color: var(--ink-soft); }
 
 .result-turn {
   padding: 10px 12px;

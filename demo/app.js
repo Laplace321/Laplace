@@ -556,6 +556,14 @@ function resultDetails(label, contents) {
   return contents ? `<details class="result-disclosure"><summary>${escapeHtml(label)}</summary>${contents}</details>` : "";
 }
 
+function renderEquipmentName(text) {
+  // Only the trailing equipment metadata is separated. Parentheses can be part of a name.
+  const suffix = text.match(/（(?:(?:未)?满破(?:，Lv\.\d+)?|等级\d+)）(?:：.*)?$/);
+  const name = suffix ? text.slice(0, suffix.index) : text;
+  if (/^未收录的(?:魔术)?礼装$/.test(name)) return escapeHtml(text);
+  return `<strong>${escapeHtml(name)}</strong>${escapeHtml(suffix?.[0] || "")}`;
+}
+
 function renderTeamMember(member) {
   const equipment = [member["礼装"], ...(member["冠位礼装"] || [])].filter(Boolean);
   const source = member["来源"];
@@ -565,7 +573,7 @@ function renderTeamMember(member) {
     <div class="result-member-body">
       <p class="result-member-name">${escapeHtml(member["从者"] || "")}${source ? ` <small>${escapeHtml(source)}</small>` : ""}</p>
       ${member["练度"] ? `<p class="result-meta">${escapeHtml(member["练度"])}</p>` : ""}
-      ${equipment.length ? `<p class="result-equipment"><span>礼装</span> ${equipment.map(escapeHtml).join(" ／ ")}</p>` : ""}
+      ${equipment.length ? `<p class="result-equipment"><span>礼装</span> ${equipment.map(renderEquipmentName).join(" ／ ")}</p>` : ""}
       ${append ? `<p class="result-meta">附加技能 ${escapeHtml(append)}</p>` : ""}
     </div>
   </li>`;
@@ -605,7 +613,7 @@ function renderSharedTeam(team, index) {
       ${source ? `<p class="result-meta">${escapeHtml(source)}</p>` : ""}
       ${resultList(team["国服尚未实装"], text => `<strong>国服尚未实装</strong> · ${escapeHtml(text)}`)}
       ${lineup.length ? `<h4>编队</h4><ul class="result-roster">${lineup.map(renderTeamMember).join("")}</ul>` : ""}
-      ${team["魔术礼装"] ? `<p class="result-equipment"><span>魔术礼装</span> ${escapeHtml(team["魔术礼装"])}</p>` : ""}
+      ${team["魔术礼装"] ? `<p class="result-equipment"><span>魔术礼装</span> ${renderEquipmentName(team["魔术礼装"])}</p>` : ""}
       ${rounds ? `<h4>逐回合操作</h4>${rounds}` : ""}
       ${resultDetails("首回合出卡前 NP", np)}
       ${resultDetails("羁绊明细", bondBreakdown + (bond?.["说明"] ? `<p class="result-meta">${escapeHtml(bond["说明"])}</p>` : ""))}
