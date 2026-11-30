@@ -343,3 +343,80 @@ async def test_dashscope_auth_error_skips_provider():
 
     # 认证错误应只尝试第一个模型
     assert provider.adapter.chat_completion.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_stream_switches_before_text_and_preserves_token_budget(monkeypatch):
+    import asyncio
+
+    from server.llm.base import StreamMetadata
+
+    provider = _make_test_provider()
+    calls = []
+    closed = []
+
+    async def stream(model, max_tokens, metadata, **kwargs):
+        calls.append((model, max_tokens))
+        try:
+            if model == "model-a":
+                metadata.usage = {"total_tokens": 99}
+                yield " "
+                await asyncio.Event().wait()
+            else:
+                metadata.usage = {"total_tokens": 12}
+                yield "完整回答"
+        finally:
+            closed.append(model)
+
+    provider.adapter.chat_completion_stream = stream
+    monkeypatch.setattr(llm_provider, "PROVIDERS", [provider])
+    monkeypatch.setattr(llm_provider, "STREAM_FIRST_TEXT_SECONDS", 0.02)
+    metadata = StreamMetadata()
+    result = [
+        chunk
+        async for chunk in llm_provider.chat_completion_stream("system", "query", max_tokens=1536, metadata=metadata)
+    ]
+    assert result == ["完整回答"]
+    assert calls == [("model-a", 1536), ("model-b", 1536)]
+    assert closed == ["model-a", "model-b"]
+    assert metadata.model == "model-b" and metadata.usage == {"total_tokens": 12}
+
+
+@pytest.mark.asyncio
+async def test_stream_stall_after_text_does_not_switch_models(monkeypatch):
+    import asyncio
+
+    provider = _make_test_provider()
+    calls = []
+    received = []
+
+    async def stream(model, **kwargs):
+        calls.append(model)
+        yield "前半段"
+        await asyncio.Event().wait()
+
+    provider.adapter.chat_completion_stream = stream
+    monkeypatch.setattr(llm_provider, "PROVIDERS", [provider])
+    monkeypatch.setattr(llm_provider, "STREAM_IDLE_SECONDS", 0.02)
+    with pytest.raises(TimeoutError):
+        async for chunk in llm_provider.chat_completion_stream("system", "query"):
+            received.append(chunk)
+    assert received == ["前半段"]
+    assert calls == ["model-a"]
+
+
+@pytest.mark.asyncio
+async def test_completion_budget_stops_unresponsive_provider_chain(monkeypatch):
+    import asyncio
+
+    provider = _make_test_provider()
+
+    async def slow_call(**kwargs):
+        await asyncio.Event().wait()
+
+    provider.adapter.chat_completion.side_effect = slow_call
+    monkeypatch.setattr(llm_provider, "PROVIDERS", [provider])
+    monkeypatch.setattr(llm_provider, "COMPLETION_TOTAL_SECONDS", 0.02)
+    with pytest.raises(Exception, match="所有模型都调用失败"):
+        await chat_completion("system", "query", json_mode=False)
+    assert provider.adapter.chat_completion.await_count == 1

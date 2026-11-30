@@ -18,6 +18,7 @@ from server.graph.decorators import with_trace
 from server.graph.session import PREV_SUMMARY_MAX_CHARS, SessionStore, TurnSnapshot
 from server.graph.state import PipelineState
 from server.llm import StreamMetadata, chat_completion, chat_completion_stream
+from server.llm.base import STREAM_INTERRUPTED_MESSAGE
 from server.logger import Phase, log_trace_event, log_trace_event_sync
 from server.prompts import get_ir_generation_prompt
 
@@ -199,29 +200,30 @@ async def generate_stream_node(state: PipelineState) -> AsyncGenerator:
         final_result, gen_model = "success", "unknown"
         gen_log_data: dict = {}
         gen_log_error: str | None = None
+        meta = StreamMetadata()
         try:
-            meta = StreamMetadata()
             async for chunk in chat_completion_stream(
                 system_prompt=SYSTEM_PROMPT, user_message=gen_prompt, temperature=0.1, max_tokens=2048, metadata=meta
             ):
                 parts.append(chunk)
                 yield {"type": "delta", "data": {"text": chunk}}
             final_reply = "".join(parts).strip()
-            gen_model = meta.model or "unknown"
-            state.trace_total_tokens += meta.usage.get("total_tokens", 0)
             if not final_reply:
                 raise ValueError("Empty response from LLM")
             gen_log_data = {"reply": final_reply, "generation_usage": meta.usage}
         except Exception as gen_err:  # noqa: BLE001 — 已有内容则保留，否则给兜底文案
             final_reply = "".join(parts).strip()
-            if not final_reply:
-                final_reply, final_result = GENERATION_FAILED, "generation_error"
-                try:
-                    yield {"type": "delta", "data": {"text": final_reply}}
-                except Exception:  # noqa: BLE001
-                    final_result = "client_disconnected"
+            final_result = "generation_error"
+            notice = STREAM_INTERRUPTED_MESSAGE if final_reply else GENERATION_FAILED
+            final_reply += notice
+            try:
+                yield {"type": "delta", "data": {"text": notice}}
+            except Exception:  # noqa: BLE001
+                final_result = "client_disconnected"
             gen_log_data, gen_log_error = {"reply": final_reply}, str(gen_err)
 
+        gen_model = meta.model or "unknown"
+        state.trace_total_tokens += meta.usage.get("total_tokens", 0)
         # 回复一确定就同步构造快照（被取消也能在 finally 中保存）
         query_info = _query_info(state)
         state.reply = final_reply

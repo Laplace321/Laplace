@@ -14,6 +14,7 @@ from server.graph.decorators import with_trace
 from server.graph.state import PipelineState
 from server.guide_retriever import GuideRetriever
 from server.llm import StreamMetadata, chat_completion, chat_completion_stream
+from server.llm.base import STREAM_INTERRUPTED_MESSAGE
 from server.logger import Phase, log_trace_event
 
 # 职阶关键词 → 对应 tag（优先匹配中文简称/俗称）
@@ -363,7 +364,8 @@ async def guide_stream_node(state: PipelineState) -> AsyncGenerator[dict | Pipel
                 pass
             guide_gen_reply = fallback_reply
         else:
-            guide_gen_reply = "".join(full_reply_parts).strip()
+            guide_gen_reply = "".join(full_reply_parts).strip() + STREAM_INTERRUPTED_MESSAGE
+            yield {"type": "delta", "data": {"text": STREAM_INTERRUPTED_MESSAGE}}
         await log_trace_event(
             state.trace_id,
             "generation_output",

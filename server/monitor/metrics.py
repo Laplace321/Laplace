@@ -485,6 +485,10 @@ class MetricsCollector:
             message=f"提供商 `{provider}` 已恢复正常",
         )
 
+    def notify_all_providers_failed(self, attempts_log: list[dict]) -> None:
+        """后台发送告警，回答失败时无需等待通知通道。"""
+        self._fire_and_forget(self.record_all_providers_failed(attempts_log))
+
     async def record_all_providers_failed(self, attempts_log: list[dict]) -> None:
         """全链路失败告警：所有 provider 所有 model 都失败。
 

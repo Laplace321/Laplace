@@ -1,5 +1,6 @@
 {
   "version": "1.0.0",
+  "llmCallBudgets": {"completionAttemptSeconds": 16, "completionTotalSeconds": 40, "streamFirstTextSeconds": 12, "streamIdleSeconds": 15, "streamTotalSeconds": 50, "fallbackBeforeTextOnly": true, "tracePhase": "llm_attempt"},
   "lastUpdated": "2026-11-30",
   "system": {
     "name": "Laplace",

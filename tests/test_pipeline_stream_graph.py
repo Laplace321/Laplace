@@ -38,7 +38,8 @@ async def test_greeting_streams_template_reply():
 
 
 @pytest.mark.asyncio
-async def test_data_question_streams_generated_answer(monkeypatch):
+@pytest.mark.parametrize("interrupted", [False, True])
+async def test_data_question_streams_generated_answer(interrupted):
     from server.graph.results import ExecutionResult
     from server.nodes import query_ir as qi
 
@@ -55,6 +56,8 @@ async def test_data_question_streams_generated_answer(monkeypatch):
     async def fake_stream(**kwargs):
         for chunk in ("千子村正", "的技能如下"):
             yield chunk
+        if interrupted:
+            raise TimeoutError("test stream interruption")
 
     with (
         patch("server.nodes.classify.chat_completion", side_effect=fake_classifier),
@@ -68,7 +71,14 @@ async def test_data_question_streams_generated_answer(monkeypatch):
         pipeline._GRAPHS.clear()
     types = [e for e, _ in events]
     assert "error" not in types and types[-1] == "done"
-    assert "".join(d.get("text", "") for e, d in events if e == "delta") == "千子村正的技能如下"
+    from server.llm.base import STREAM_INTERRUPTED_MESSAGE
+    from server.logger import find_trace_events
+
+    notice = STREAM_INTERRUPTED_MESSAGE if interrupted else ""
+    assert "".join(d.get("text", "") for e, d in events if e == "delta") == "千子村正的技能如下" + notice
+    traces = find_trace_events(events[-1][1]["traceId"])
+    final = next(event["data"] for event in traces if event["phase"] == "final")
+    assert final["result"] == ("generation_error" if interrupted else "success")
 
 
 @pytest.mark.asyncio

@@ -518,6 +518,7 @@ li { margin-bottom: 0.3rem; }
 
 <!-- 10 -->
 <h2 id="llm">10. LLM 调度层</h2>
+<p>SPEED-A：非流式单次尝试 16 秒、整次模型路由 40 秒。流式首段 12 秒、正文间隔 15 秒、整次路由 50 秒。首段前可切换模型，正文开始后中断时保留并标记为不完整。每次尝试记录耗时和流式首段延迟。</p>
 <p>所有 LLM 调用统一经过 <code>server/llm/provider.py</code>（AGENTS.md §15），禁止节点直接调用 SDK。</p>
 <table>
 <tr><th>文件</th><th>说明</th></tr>

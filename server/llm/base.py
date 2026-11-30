@@ -13,6 +13,7 @@ from typing import Any
 # Retry 配置
 MAX_RETRIES = 3
 RETRY_BACKOFF = [1.0, 2.0, 4.0]  # exponential backoff 秒数
+STREAM_INTERRUPTED_MESSAGE = "\n\n回答在生成中途停止。以上内容不完整，请重试。"
 
 
 class LLMResponseFormatUnsupported(Exception):

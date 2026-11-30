@@ -128,6 +128,7 @@ class Phase:
     CONTEXT_BUILD = "context_build"
     GENERATION_INPUT = "generation_input"
     GENERATION_OUTPUT = "generation_output"
+    LLM_ATTEMPT = "llm_attempt"
     AGENT_DETAIL = "agent_detail"
 
     # ── 澄清 / 多轮 ──
@@ -192,6 +193,7 @@ PHASES: frozenset[str] = frozenset(
         Phase.CONTEXT_BUILD,
         Phase.GENERATION_INPUT,
         Phase.GENERATION_OUTPUT,
+        Phase.LLM_ATTEMPT,
         Phase.AGENT_DETAIL,
         Phase.CLARIFICATION_REQUESTED,
         Phase.MINOR_MERGE_SKIPPED,

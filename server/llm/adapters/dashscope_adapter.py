@@ -19,6 +19,8 @@ from server.llm.base import (
     StreamMetadata,
 )
 
+DASHSCOPE_REQUEST_TIMEOUT_SECONDS = 20
+
 
 class DashscopeAdapter(BaseLLMAdapter):
     """百炼原生 SDK 适配器。
@@ -52,6 +54,7 @@ class DashscopeAdapter(BaseLLMAdapter):
             "temperature": temperature,
             "enable_thinking": False,
             "stream": stream,
+            "request_timeout": DASHSCOPE_REQUEST_TIMEOUT_SECONDS,
         }
         if response_format is not None:
             kwargs["response_format"] = response_format
@@ -272,7 +275,7 @@ class DashscopeAdapter(BaseLLMAdapter):
         启用 stream_options={"include_usage": True} 以获取 token 统计。
         如果 SDK 不支持 stream_options，自动回退到不带该参数的调用。
         连接阶段异常直接 re-raise，由 provider 层触发降级；
-        流式传输中途异常才 yield 错误提示。
+        流式传输异常交由调度层处理。
         """
         messages = [
             {"role": "system", "content": system_prompt},
@@ -293,7 +296,9 @@ class DashscopeAdapter(BaseLLMAdapter):
                 True,  # stream
                 {"include_usage": True},  # stream_options
             )
-        except Exception as stream_opt_err:
+        except TypeError as stream_opt_err:
+            if "stream_options" not in str(stream_opt_err):
+                raise
             print(f"  ↻ [dashscope] stream_options 不支持，回退: {stream_opt_err}")
             responses = await asyncio.to_thread(
                 self._call_sync,
@@ -308,19 +313,15 @@ class DashscopeAdapter(BaseLLMAdapter):
                 None,  # stream_options
             )
 
-        # 流式传输阶段：异常 yield 错误提示
-        try:
-            for chunk in responses:
-                if metadata is not None and hasattr(chunk, "usage") and chunk.usage:
-                    metadata.usage = dict(chunk.usage)
-                    metadata.model = model
-                    metadata.provider = self.name
-                if hasattr(chunk, "output") and chunk.output:
-                    choices = getattr(chunk.output, "choices", [])
-                    if choices and hasattr(choices[0], "message"):
-                        content = getattr(choices[0].message, "content", "")
-                        if content:
-                            yield content
-        except Exception as exc:
-            print(f"  ✗ [dashscope] stream mid-transfer error: {exc}")
-            yield "\n\n（生成过程中出现异常，请重试）"
+        chunks = iter(responses)
+        while (chunk := await asyncio.to_thread(next, chunks, None)) is not None:
+            if getattr(chunk, "status_code", HTTPStatus.OK) != HTTPStatus.OK:
+                raise RuntimeError(f"dashscope API 错误 HTTP {chunk.status_code}")
+            if metadata is not None and getattr(chunk, "usage", None):
+                metadata.usage = dict(chunk.usage)
+            if getattr(chunk, "output", None):
+                choices = getattr(chunk.output, "choices", [])
+                if choices and hasattr(choices[0], "message"):
+                    content = getattr(choices[0].message, "content", "")
+                    if content:
+                        yield content

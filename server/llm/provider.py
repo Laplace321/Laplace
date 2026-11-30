@@ -12,9 +12,11 @@ import json
 import os
 import time as _time
 from collections.abc import AsyncGenerator, Callable
+from contextlib import aclosing
 from dataclasses import dataclass, field
 
 from server.llm.base import BaseLLMAdapter, LLMResponseFormatUnsupported, StreamMetadata
+from server.logger import Phase, get_trace_id, log_trace_event
 
 
 @dataclass
@@ -128,6 +130,36 @@ _SKIP_PROVIDER_ERRORS = frozenset({ERROR_AUTH, ERROR_BAD_REQUEST})
 # rate_limit 指数退避基础秒数
 _RATE_LIMIT_BACKOFF_BASE = 2.0
 
+COMPLETION_ATTEMPT_SECONDS = 16.0
+COMPLETION_TOTAL_SECONDS = 40.0
+STREAM_FIRST_TEXT_SECONDS = 12.0
+STREAM_IDLE_SECONDS = 15.0
+STREAM_TOTAL_SECONDS = 50.0
+
+
+async def _trace_attempt(
+    provider: str,
+    model: str,
+    started: float,
+    *,
+    streaming: bool,
+    error_type: str = "",
+    first_text_ms: float | None = None,
+) -> None:
+    if get_trace_id() != "unknown":
+        await log_trace_event(
+            None,
+            Phase.LLM_ATTEMPT,
+            {
+                "provider": provider,
+                "model": model,
+                "streaming": streaming,
+                "elapsed_ms": round((_time.monotonic() - started) * 1000, 2),
+                "first_text_ms": first_text_ms,
+                "error_type": error_type,
+            },
+        )
+
 
 def _classify_llm_error(exc: Exception) -> str:
     """根据异常类型和内容判断 LLM 调用错误的分类。
@@ -135,6 +167,9 @@ def _classify_llm_error(exc: Exception) -> str:
     Returns:
         错误类型常量：rate_limit / timeout / auth / bad_request / server_error / unknown
     """
+    if isinstance(exc, TimeoutError):
+        return ERROR_TIMEOUT
+
     # 延迟 import，仅在错误路径时加载
     try:
         import openai
@@ -310,34 +345,42 @@ async def chat_completion(
     attempts_log: list[dict] = []
     collector = get_collector()
 
+    deadline = _time.monotonic() + COMPLETION_TOTAL_SECONDS
+
+    async def call_model(adapter: BaseLLMAdapter, model_name: str) -> dict:
+        async with asyncio.timeout(min(COMPLETION_ATTEMPT_SECONDS, deadline - _time.monotonic())):
+            return await adapter.chat_completion(
+                model=model_name,
+                system_prompt=system_prompt,
+                user_message=user_message,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                json_mode=json_mode,
+                response_schema=response_schema,
+                response_validator=response_validator,
+            )
+
     for provider in PROVIDERS:
         if provider.adapter is None:
             continue
         skip_provider = False
         models_to_try = [model] if model else provider.models
         for m in models_to_try:
-            if skip_provider:
+            if skip_provider or _time.monotonic() >= deadline:
                 break
             t0 = _time.monotonic()
             try:
-                result = await provider.adapter.chat_completion(
-                    model=m,
-                    system_prompt=system_prompt,
-                    user_message=user_message,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                    json_mode=json_mode,
-                    response_schema=response_schema,
-                    response_validator=response_validator,
-                )
+                result = await call_model(provider.adapter, m)
                 latency_ms = (_time.monotonic() - t0) * 1000
                 collector.record_llm_call(provider.name, m, latency_ms, success=True)
+                await _trace_attempt(provider.name, m, t0, streaming=False)
                 result["_provider"] = provider.name
                 result["_attempts"] = attempts_log
                 return result
             except Exception as e:
                 latency_ms = (_time.monotonic() - t0) * 1000
                 error_type = _classify_llm_error(e)
+                await _trace_attempt(provider.name, m, t0, streaming=False, error_type=error_type)
                 collector.record_llm_call(
                     provider.name, m, latency_ms, success=False, is_fallback=True, error_type=error_type
                 )
@@ -347,29 +390,22 @@ async def chat_completion(
                 if error_type in _SKIP_PROVIDER_ERRORS:
                     # 认证/参数错误：不可恢复，跳过此 provider 所有模型
                     skip_provider = True
-                elif error_type == ERROR_RATE_LIMIT:
+                elif error_type == ERROR_RATE_LIMIT and deadline - _time.monotonic() > _RATE_LIMIT_BACKOFF_BASE:
                     # 限流：指数退避后重试同一模型（仅 1 次）
                     await asyncio.sleep(_RATE_LIMIT_BACKOFF_BASE)
                     t0 = _time.monotonic()
                     try:
-                        result = await provider.adapter.chat_completion(
-                            model=m,
-                            system_prompt=system_prompt,
-                            user_message=user_message,
-                            max_tokens=max_tokens,
-                            temperature=temperature,
-                            json_mode=json_mode,
-                            response_schema=response_schema,
-                            response_validator=response_validator,
-                        )
+                        result = await call_model(provider.adapter, m)
                         latency_ms = (_time.monotonic() - t0) * 1000
                         collector.record_llm_call(provider.name, m, latency_ms, success=True)
+                        await _trace_attempt(provider.name, m, t0, streaming=False)
                         result["_provider"] = provider.name
                         result["_attempts"] = attempts_log
                         return result
                     except Exception as retry_err:
                         latency_ms = (_time.monotonic() - t0) * 1000
                         retry_type = _classify_llm_error(retry_err)
+                        await _trace_attempt(provider.name, m, t0, streaming=False, error_type=retry_type)
                         collector.record_llm_call(
                             provider.name, m, latency_ms, success=False, is_fallback=True, error_type=retry_type
                         )
@@ -387,7 +423,7 @@ async def chat_completion(
                 continue
 
     # 全链路失败 → Critical 告警
-    await collector.record_all_providers_failed(attempts_log)
+    collector.notify_all_providers_failed(attempts_log)
     raise Exception(f"所有模型都调用失败。尝试记录: {attempts_log}")
 
 
@@ -508,61 +544,82 @@ async def chat_completion_stream(
     temperature: float = 0.3,
     metadata: StreamMetadata | None = None,
 ) -> AsyncGenerator[str, None]:
-    """流式 LLM 调用 — 两层降级调度。
-
-    降级策略与 chat_completion() 一致：
-    1. 同提供商内按 models 列表顺序降级
-    2. 同提供商所有模型失败后，切换下一个提供商
-
-    注意：一旦某个 provider/model 开始产出 chunk，就不再降级（避免中途切换导致回复断裂）。
-    只有在连接阶段就失败时才尝试下一个。
-
-    Args:
-        metadata: 可选的元数据容器，流结束后由 adapter 填充 usage/model/provider
-
-    Yields:
-        文本片段（str）
-    """
+    """在首段有效文本前允许换模型，输出后传播中断并保留现有内容。"""
     from server.monitor.metrics import get_collector
 
     collector = get_collector()
     attempts_log: list[dict] = []
+    deadline = _time.monotonic() + STREAM_TOTAL_SECONDS
 
     for provider in PROVIDERS:
         if provider.adapter is None:
             continue
-        skip_provider = False
-        models_to_try = [model] if model else provider.models
-        for m in models_to_try:
-            if skip_provider:
+        for m in [model] if model else provider.models:
+            started = _time.monotonic()
+            if started >= deadline:
                 break
-            t0 = _time.monotonic()
+            first_text_ms = None
+            next_deadline = min(deadline, started + STREAM_FIRST_TEXT_SECONDS)
+            attempt_metadata = StreamMetadata()
             try:
-                async for chunk in provider.adapter.chat_completion_stream(
-                    model=m,
-                    system_prompt=system_prompt,
-                    user_message=user_message,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                    metadata=metadata,
-                ):
-                    yield chunk
-                latency_ms = (_time.monotonic() - t0) * 1000
+                async with aclosing(
+                    provider.adapter.chat_completion_stream(
+                        model=m,
+                        system_prompt=system_prompt,
+                        user_message=user_message,
+                        max_tokens=max_tokens,
+                        temperature=temperature,
+                        metadata=attempt_metadata,
+                    )
+                ) as stream:
+                    while True:
+                        try:
+                            async with asyncio.timeout(next_deadline - _time.monotonic()):
+                                chunk = await anext(stream)
+                        except StopAsyncIteration:
+                            break
+                        now = _time.monotonic()
+                        if now >= next_deadline:
+                            raise TimeoutError("stream text deadline exceeded")
+                        if first_text_ms is None:
+                            if not chunk.strip():
+                                continue
+                            first_text_ms = round((now - started) * 1000, 2)
+                            if metadata is not None:
+                                metadata.model = m
+                                metadata.provider = provider.name
+                        if chunk.strip():
+                            next_deadline = min(deadline, now + STREAM_IDLE_SECONDS)
+                        yield chunk
+                if first_text_ms is None:
+                    raise ValueError("LLM stream returned no text")
+                if metadata is not None:
+                    metadata.usage = attempt_metadata.usage
+                latency_ms = (_time.monotonic() - started) * 1000
                 collector.record_llm_call(provider.name, m, latency_ms, success=True)
-                return  # 成功完成，退出
-            except Exception as e:
-                latency_ms = (_time.monotonic() - t0) * 1000
-                error_type = _classify_llm_error(e)
+                await _trace_attempt(provider.name, m, started, streaming=True, first_text_ms=first_text_ms)
+                return
+            except Exception as exc:
+                latency_ms = (_time.monotonic() - started) * 1000
+                error_type = _classify_llm_error(exc)
                 collector.record_llm_call(
-                    provider.name, m, latency_ms, success=False, is_fallback=True, error_type=error_type
+                    provider.name,
+                    m,
+                    latency_ms,
+                    success=False,
+                    is_fallback=first_text_ms is None,
+                    error_type=error_type,
                 )
-                attempts_log.append({"provider": provider.name, "model": m, "error": str(e), "error_type": error_type})
-                print(f"⚠️  [{provider.name}] 模型 {m} stream 失败 ({error_type}): {e}")
+                await _trace_attempt(
+                    provider.name, m, started, streaming=True, error_type=error_type, first_text_ms=first_text_ms
+                )
+                if first_text_ms is not None:
+                    if metadata is not None:
+                        metadata.usage = attempt_metadata.usage
+                    raise
+                attempts_log.append({"provider": provider.name, "model": m, "error_type": error_type})
                 if error_type in _SKIP_PROVIDER_ERRORS:
-                    skip_provider = True
-                # 流式场景不做 rate_limit 退避重试（避免阻塞 generator）
-                continue
+                    break
 
-    # 全链路失败 → Critical 告警
-    await collector.record_all_providers_failed(attempts_log)
-    yield "抱歉，生成服务暂时不可用。"
+    collector.notify_all_providers_failed(attempts_log)
+    raise RuntimeError("所有模型都调用失败，未收到有效内容")
