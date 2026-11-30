@@ -69,6 +69,15 @@ class EntityDetail:
     atk_growth: tuple[int, ...] = ()  # 各等级 ATK：第 i 项为 i+1 级（R6.3，含圣杯等级与礼装等级）
 
 
+@dataclass(frozen=True, order=True)
+class NpFormAvailability:
+    """满解锁时，从 initial 灵基可达的宝具源实体与形态（Atlas display limitCount）。"""
+
+    initial_limit_count: int
+    source_entity_id: int
+    source_limit_count: int
+
+
 @dataclass(frozen=True)
 class SkillVariant:
     """技能 / 宝具的一个版本（强化前后各一条，独立 ID）。
@@ -96,6 +105,7 @@ class SkillVariant:
     td_np_gain: tuple[tuple[str, int], ...] = ()  # (卡色 / defence / np, NP1 时的获取率)
     td_rank: str = ""
     td_type: str = ""
+    np_form_availability: tuple[NpFormAvailability, ...] = ()  # 仅规范宝具候选；旧库没有形态证据
 
 
 @dataclass(frozen=True)

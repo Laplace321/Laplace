@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from server.gamedata.model import (
     BuffRef,
@@ -23,6 +23,7 @@ from server.gamedata.model import (
     TriggerRef,
 )
 from server.gamedata.mooncell import MooncellNames
+from server.gamedata.np_variants import reachable_nps
 from server.gamedata.targets import is_player_visible, target_spec
 
 PLAYABLE_SERVANT_TYPES = frozenset({"normal", "heroine"})
@@ -38,6 +39,8 @@ class IngestResult:
     aliases: list[tuple[int, str, str]] = field(default_factory=list)  # (entity_id, 别名, 来源)
     details: list[EntityDetail] = field(default_factory=list)
     event_bonuses: list[EventBonus] = field(default_factory=list)
+    query_np_variants: list[SkillVariant] = field(default_factory=list)
+    query_np_form_facts: list[FuncFact] = field(default_factory=list)
 
 
 def trait_ids(items: Iterable) -> tuple[int, ...]:
@@ -269,8 +272,9 @@ def ingest_servants(
     trigger_skills = trigger_skills or {}
     trigger_set = frozenset(trigger_types)
     result = result if result is not None else IngestResult()
-    for svt in raw_servants:
-        if svt.get("type") not in PLAYABLE_SERVANT_TYPES or not svt.get("collectionNo"):
+    servants = {int(svt["id"]): svt for svt in raw_servants if svt.get("type") in PLAYABLE_SERVANT_TYPES}
+    for svt in servants.values():
+        if not svt.get("collectionNo"):
             continue
         entity_id = int(svt["id"])
         result.entities.append(
@@ -296,6 +300,23 @@ def ingest_servants(
             ("append", [(a["skill"], a.get("num")) for a in svt.get("appendPassive", []) if a.get("skill")]),
         ]
         _ingest_skills(result, entity_id, groups, trigger_skills, trigger_set)
+        local_np_ids = {n["id"] for n in svt.get("noblePhantasms", [])}
+        for np_id, (np, availability) in sorted(reachable_nps(svt, servants, trigger_skills, trigger_set).items()):
+            result.query_np_variants.append(
+                replace(_variant(entity_id, "np", np), np_form_availability=tuple(sorted(availability)))
+            )
+            if np_id not in local_np_ids:
+                result.query_np_form_facts.extend(
+                    _func_facts(
+                        entity_id,
+                        "np",
+                        np_id,
+                        np["functions"],
+                        trigger_skills,
+                        trigger_set,
+                        result.missing_trigger_skills,
+                    )
+                )
         result.event_bonuses += event_bonuses(entity_id, svt)
     return result
 

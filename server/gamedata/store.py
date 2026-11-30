@@ -13,6 +13,7 @@ import re
 import sqlite3
 from collections import Counter
 from dataclasses import asdict, astuple
+from itertools import chain
 from pathlib import Path
 
 from server.gamedata.catalog import EffectCatalog
@@ -24,6 +25,7 @@ from server.gamedata.model import (
     Entity,
     EntityDetail,
     FuncFact,
+    NpFormAvailability,
     Quest,
     QuestPhase,
     QuestRestriction,
@@ -36,7 +38,7 @@ from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.targets import target_spec
 
 # 解析/建模逻辑变化时递增：同步发现现有库版本不同会强制重建（代码与数据一致）
-PARSER_VERSION = "2026.11.30-r6n"
+PARSER_VERSION = "2026.11.30-r6o"
 
 _SCHEMA = """
 CREATE TABLE snapshot (
@@ -84,6 +86,12 @@ CREATE TABLE func_fact (
     UNIQUE (entity_id, source, owner_id, position, trigger_skill_id, sub_position)
 );
 CREATE TABLE effect_tag (fact_id INTEGER, effect_key TEXT, PRIMARY KEY (fact_id, effect_key));
+-- 规范候选独立于旧查询与计算器事实；只另存跨实体变身的新增函数。
+CREATE TABLE query_np_variant AS SELECT *, '[]' AS np_form_availability FROM skill_variant WHERE 0;
+CREATE UNIQUE INDEX query_np_variant_owner ON query_np_variant(entity_id, id);
+CREATE TABLE query_np_form_fact AS SELECT * FROM func_fact WHERE 0;
+CREATE INDEX query_np_fact_owner ON query_np_form_fact(entity_id, owner_id);
+CREATE TABLE query_np_effect_tag (fact_id INTEGER, effect_key TEXT, PRIMARY KEY (fact_id, effect_key));
 CREATE INDEX idx_effect_tag_key ON effect_tag (effect_key);
 CREATE TABLE quest (
     id INTEGER PRIMARY KEY, name TEXT, original_name TEXT, type TEXT, war_id INTEGER,
@@ -377,6 +385,13 @@ def build_store(
             [_variant_row(v) for v in data.variants],
         )
         conn.executemany(
+            "INSERT INTO query_np_variant VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            [
+                (*_variant_row(v), json.dumps([astuple(a) for a in v.np_form_availability]))
+                for v in data.query_np_variants
+            ],
+        )
+        conn.executemany(
             "INSERT OR REPLACE INTO entity_detail VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             [_detail_row(d) for d in data.details],
         )
@@ -403,12 +418,15 @@ def build_store(
             ],
         )
         tag_rows: list[tuple[int, str]] = []
-        for fact_id, f in enumerate(data.facts, start=1):
-            if not f.target.known:
+        form_tag_rows: list[tuple[int, str]] = []
+        for fact_id, f in enumerate(chain(data.facts, data.query_np_form_facts), start=1):
+            is_form = fact_id > len(data.facts)
+            if not f.target.known and not is_form:
                 unknown_targets[f.target.raw] += 1
             b = f.buff
+            fact_table = "query_np_form_fact" if is_form else "func_fact"
             conn.execute(
-                "INSERT INTO func_fact VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                f"INSERT INTO {fact_table} VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     fact_id,
                     f.entity_id,
@@ -441,9 +459,10 @@ def build_store(
                     json.dumps(f.quest_traits),
                 ),
             )
-            for key in catalog.match(f):
-                tag_rows.append((fact_id, key))
+            tags = form_tag_rows if is_form else tag_rows
+            tags.extend((fact_id, key) for key in catalog.match(f))
         conn.executemany("INSERT OR IGNORE INTO effect_tag VALUES (?,?)", tag_rows)
+        conn.executemany("INSERT OR IGNORE INTO query_np_effect_tag VALUES (?,?)", form_tag_rows)
         if quests is not None:
             _insert_quests(conn, quests)
         if content is not None:
@@ -457,6 +476,8 @@ def build_store(
             "missing_cn_names": sum(1 for e in data.entities if not e.name_cn),
             "aliases": len({(a[0], a[1]) for a in data.aliases}),
             "variants": len(data.variants),
+            "query_np_variants": len(data.query_np_variants),
+            "query_np_form_facts": len(data.query_np_form_facts),
             "facts": len(data.facts),
             "effect_tags": tagged,
             "unknown_targets": dict(unknown_targets),
@@ -536,6 +557,51 @@ class FactStore:
         for r in self._conn.execute("SELECT * FROM skill_variant"):
             v = _row_to_variant(r)
             self.variants[(v.entity_id, v.source, v.id)] = v
+        self.has_canonical_np_variants = bool(
+            self._conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='query_np_variant'").fetchone()
+        )
+        by_entity: dict[int, list[SkillVariant]] = {}
+        if self.has_canonical_np_variants:
+            for row in self._conn.execute("SELECT * FROM query_np_variant ORDER BY entity_id, id"):
+                v = _row_to_variant(row)
+                by_entity.setdefault(v.entity_id, []).append(v)
+        else:
+            # 旧库无形态/切换信息，保守回退至单个默认宝具，不声称候选完整。
+            defaults: dict[int, SkillVariant] = {}
+            for v in self.variants.values():
+                if v.source != "np":
+                    continue
+                prev = defaults.get(v.entity_id)
+                if prev is None or (v.num == 1, v.priority, v.id) > (prev.num == 1, prev.priority, prev.id):
+                    defaults[v.entity_id] = v
+            by_entity = {eid: [v] for eid, v in defaults.items()}
+        self._query_np_variants = {eid: tuple(variants) for eid, variants in by_entity.items()}
+
+    def query_np_variants(self, entity_id: int) -> tuple[SkillVariant, ...]:
+        """查询用宝具候选（满解锁，可达形态与切换）；旧库单宝具回退见 has_canonical_np_variants。"""
+        return self._query_np_variants.get(entity_id, ())
+
+    def query_np_facts(self, entity_id: int) -> tuple[tuple[FuncFact, frozenset[str]], ...]:
+        """查询候选的效果事实（含跨实体变身）；不更改旧事实索引。"""
+        ids = {v.id for v in self.query_np_variants(entity_id)}
+        if not ids:
+            return ()
+        tables = [("func_fact", "effect_tag")]
+        if self.has_canonical_np_variants:
+            tables.append(("query_np_form_fact", "query_np_effect_tag"))
+        marks = ",".join("?" for _ in ids)
+        rows = []
+        for facts, tags in tables:
+            rows.extend(
+                self._conn.execute(
+                    f"SELECT f.*, group_concat(t.effect_key) AS tags FROM {facts} f "
+                    f"LEFT JOIN {tags} t ON t.fact_id = f.fact_id "
+                    f"WHERE f.entity_id = ? AND f.source = 'np' AND f.owner_id IN ({marks}) GROUP BY f.fact_id",
+                    (entity_id, *sorted(ids)),
+                )
+            )
+        rows.sort(key=lambda r: (r["owner_id"], r["position"], r["sub_position"]))
+        return tuple((_row_to_fact(r), frozenset((r["tags"] or "").split(",")) - {""}) for r in rows)
 
     def detail(self, entity_id: int) -> EntityDetail | None:
         """实体详情（只读库，按实体缓存；计算器会反复读取同一从者）。"""
@@ -943,6 +1009,9 @@ def _row_to_variant(r: sqlite3.Row) -> SkillVariant:
         td_np_gain=tuple(tuple(x) for x in json.loads(r["td_np_gain"] or "[]")),
         td_rank=r["td_rank"] or "",
         td_type=r["td_type"] or "",
+        np_form_availability=tuple(NpFormAvailability(*a) for a in json.loads(r["np_form_availability"]))
+        if "np_form_availability" in r.keys()
+        else (),
     )
 
 

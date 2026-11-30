@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from server.gamedata.catalog import AmbiguousEffectName, EffectCatalog
@@ -21,6 +21,7 @@ from server.gamedata.model import (
     FuncFact,
     Quest,
     QuestRestriction,
+    SkillVariant,
     SourceKind,
 )
 from server.gamedata.store import FactStore
@@ -75,10 +76,18 @@ class Evidence:
 
 
 @dataclass(frozen=True)
+class NPMatch:
+    form: SkillVariant
+    score: float | None
+    evidence: tuple[Evidence, ...]
+
+
+@dataclass(frozen=True)
 class Match:
     entity: Entity
     score: float | None
     evidence: tuple[Evidence, ...]
+    np_matches: tuple[NPMatch, ...] = ()
 
 
 def _beneficiary_ok(fact: FuncFact, beneficiary: Beneficiary, include_unknown: bool) -> bool:
@@ -118,6 +127,42 @@ def _selected_variants(
         if cur is None or (v.priority > cur if mode == "latest" else v.priority < cur):
             best[slot] = v.priority
     return {key for key, v in candidates.items() if best[(v.entity_id, v.source, v.num)] == v.priority}
+
+
+def select_np_variants(
+    store: FactStore,
+    entity_id: int,
+    mode: VariantMode = "latest",
+    limit_count: int | None = None,
+    *,
+    historical_keys: set[tuple[int, str, int]] | None = None,
+) -> tuple[SkillVariant, ...]:
+    """默认查实际可用形态；显式查历史版本仍使用原来的版本投影。"""
+    if mode == "latest":
+        forms = store.query_np_variants(entity_id)
+        if limit_count is None:
+            return forms
+        selected = []
+        for form in forms:
+            if form.np_form_availability:
+                available = tuple(a for a in form.np_form_availability if a.initial_limit_count <= limit_count)
+                if available:
+                    selected.append(replace(form, np_form_availability=available))
+            elif form.cond_limit_count <= limit_count:
+                selected.append(form)
+        return tuple(selected)
+    keys = historical_keys if historical_keys is not None else _selected_variants(store, mode, limit_count)
+    return tuple(
+        v for key, v in store.variants.items() if v.entity_id == entity_id and v.source == "np" and key in keys
+    )
+
+
+def _effect_score(evidence: list[Evidence], aggregate: Aggregate) -> float | None:
+    if aggregate == "sum":
+        # 条件触发效果按次发动，不能与立即生效的数值相加。
+        direct = [e.value for e in evidence if e.value is not None and e.trigger_type is None]
+        return sum(direct) if direct else None
+    return max((e.value for e in evidence if e.value is not None), default=None)
 
 
 def find_entities(
@@ -179,68 +224,97 @@ def find_entities(
         raise QueryError("灵基 / 满破参数越界：0–4")
     leaves = catalog.expand(definition.key)
     allowed_variants = _selected_variants(store, variant, limit_count)
+    # 当前形态（含跨实体变身）由 L2 投影到可使用该形态的从者；其他来源走原索引。
+    playable_np = "np" in sources and variant == "latest"
+
+    def selected_facts():
+        if not playable_np or sources != ("np",):
+            for fact, tags in store.facts_for_effects(leaves):
+                if fact.source not in sources or (playable_np and fact.source == "np"):
+                    continue
+                key = (fact.entity_id, fact.source, fact.owner_id)
+                if key in allowed_variants:
+                    yield fact, tags, store.variants[key]
+        if playable_np:
+            for entity in store.entities.values():
+                if entity.kind != kind:
+                    continue
+                forms = {v.id: v for v in select_np_variants(store, entity.id, variant, limit_count)}
+                if forms:
+                    for fact, tags in store.query_np_facts(entity.id):
+                        if fact.owner_id in forms and tags & leaves:
+                            yield fact, tags, forms[fact.owner_id]
 
     by_entity: dict[int, list[Evidence]] = defaultdict(list)
-    for fact, tags in store.facts_for_effects(leaves):
-        if fact.source not in sources or not fact.player_visible:
-            continue
-        if fact.trigger is not None and not include_triggered:
-            continue
-        sv = store.variants.get((fact.entity_id, fact.source, fact.owner_id))
-        if sv is None or (fact.entity_id, fact.source, fact.owner_id) not in allowed_variants:
+    by_np: dict[int, dict[SkillVariant, list[Evidence]]] = defaultdict(lambda: defaultdict(list))
+    lv = {"level": level, "np_level": np_level, "overcharge": overcharge}
+    for fact, tags, sv in selected_facts():
+        if not fact.player_visible or (fact.trigger is not None and not include_triggered):
             continue
         if not _beneficiary_ok(fact, beneficiary, include_unknown_target):
             continue
-        lv = {"level": level, "np_level": np_level, "overcharge": overcharge}
         for key in sorted(tags & leaves):
             raw = fact.field_at(catalog.effects[key].value_field, **lv)
-            by_entity[fact.entity_id].append(
-                Evidence(
-                    effect_key=key,
-                    source=fact.source,
-                    skill_id=fact.owner_id,
-                    skill_num=sv.num,
-                    skill_name=sv.name_cn or sv.name,
-                    strength_status=sv.strength_status,
-                    position=fact.position,
-                    func_type=fact.func_type,
-                    buff_type=fact.buff.type if fact.buff else None,
-                    target_type=fact.target.raw,
-                    includes_self=fact.target.includes_self,
-                    raw_value=raw,
-                    value=catalog.value_of(key, fact, **lv),
-                    is_percent=catalog.value_unit(key, fact) == "percent",
-                    trigger_type=fact.trigger.buff_type if fact.trigger else None,
-                    turns=fact.turn_at(level=level, np_level=np_level, overcharge=overcharge),
-                    count=fact.count_at(level=level, np_level=np_level, overcharge=overcharge),
-                    trigger_window_turns=fact.trigger_window_at(level=level, np_level=np_level, overcharge=overcharge),
-                    target_traits=fact.functvals,
-                    target_groups=fact.target_groups,
-                )
+            ev = Evidence(
+                effect_key=key,
+                source=fact.source,
+                skill_id=fact.owner_id,
+                skill_num=sv.num,
+                skill_name=sv.name_cn or sv.name,
+                strength_status=sv.strength_status,
+                position=fact.position,
+                func_type=fact.func_type,
+                buff_type=fact.buff.type if fact.buff else None,
+                target_type=fact.target.raw,
+                includes_self=fact.target.includes_self,
+                raw_value=raw,
+                value=catalog.value_of(key, fact, **lv),
+                is_percent=catalog.value_unit(key, fact) == "percent",
+                trigger_type=fact.trigger.buff_type if fact.trigger else None,
+                turns=fact.turn_at(level=level, np_level=np_level, overcharge=overcharge),
+                count=fact.count_at(level=level, np_level=np_level, overcharge=overcharge),
+                trigger_window_turns=fact.trigger_window_at(level=level, np_level=np_level, overcharge=overcharge),
+                target_traits=fact.functvals,
+                target_groups=fact.target_groups,
             )
+            if fact.source == "np":
+                by_np[sv.entity_id][sv].append(ev)
+            else:
+                by_entity[fact.entity_id].append(ev)
 
-    has_threshold = min_value is not None or max_value is not None
+    def passes(score: float | None) -> bool:
+        return (min_value is None or score is not None and score >= min_value) and (
+            max_value is None or score is not None and score <= max_value
+        )
+
     matches: list[Match] = []
-    for entity_id, evidence in by_entity.items():
-        values = [e.value for e in evidence if e.value is not None]
-        if aggregate == "sum":
-            # 合计只累加直接效果；条件触发效果按次发动，与立即生效的数值不能相加
-            direct = [e.value for e in evidence if e.value is not None and e.trigger_type is None]
-            score = sum(direct) if direct else None
-        else:
-            score = max(values) if values else None
-        if has_threshold:
-            if score is None:
-                continue
-            if min_value is not None and score < min_value:
-                continue
-            if max_value is not None and score > max_value:
-                continue
+    for entity_id in dict.fromkeys([*by_entity, *by_np]):
         entity = store.entities.get(entity_id)
         if entity is None or entity.kind != kind:
             continue
-        ordered = tuple(sorted(evidence, key=lambda e: (e.source, e.skill_num, e.position)))
-        matches.append(Match(entity=entity, score=score, evidence=ordered))
+        evidence = by_entity.get(entity_id, [])
+        forms = by_np.get(entity_id, {})
+        np_matches = []
+        if forms:
+            # 技能可以与任一可用宝具合计，但一次不能把不同宝具形态的效果相加。
+            for form, facts in forms.items():
+                score = _effect_score(evidence + facts, aggregate)
+                if passes(score):
+                    np_matches.append(NPMatch(form, score, tuple(facts)))
+            if not np_matches:
+                continue
+            score = max((m.score for m in np_matches if m.score is not None), default=None)
+        else:
+            score = _effect_score(evidence, aggregate)
+            if not passes(score):
+                continue
+        ordered = tuple(
+            sorted(
+                [*evidence, *(e for m in np_matches for e in m.evidence)],
+                key=lambda e: (e.source, e.skill_num, e.position),
+            )
+        )
+        matches.append(Match(entity=entity, score=score, evidence=ordered, np_matches=tuple(np_matches)))
     matches.sort(key=lambda m: (-(m.score or 0), m.entity.collection_no))
     return matches
 

@@ -15,7 +15,14 @@ from typing import Literal
 from server.gamedata.catalog import EffectCatalog
 from server.gamedata.model import Entity, EntityDetail, FuncFact, SkillVariant
 from server.gamedata.naming import Naming
-from server.gamedata.query import AmbiguousQuery, NotFound, QueryError, VariantMode, _selected_variants
+from server.gamedata.query import (
+    AmbiguousQuery,
+    NotFound,
+    QueryError,
+    VariantMode,
+    _selected_variants,
+    select_np_variants,
+)
 from server.gamedata.store import FactStore, normalize_alias
 
 CARD_LETTER = {"1": "A", "2": "B", "3": "Q", "4": "E"}
@@ -329,14 +336,27 @@ def get_entity(
     detail = store.detail(entity.id)
     snap = store.snapshot()
     allowed = _selected_variants(store, variant, limit_count)
-    variants = [v for key, v in store.variants.items() if v.entity_id == entity.id and key in allowed]
+    variants = [
+        v for key, v in store.variants.items() if v.entity_id == entity.id and v.source != "np" and key in allowed
+    ]
+    np_forms = (
+        select_np_variants(store, entity.id, variant, limit_count, historical_keys=allowed)
+        if "宝具" in sections
+        else ()
+    )
+    playable_np_ids = {v.id for v in select_np_variants(store, entity.id)} if np_forms else set()
+    variants.extend(np_forms)
     all_variants: dict[tuple[str, int], list[SkillVariant]] = defaultdict(list)
     for v in store.variants.values():
         if v.entity_id == entity.id:
             all_variants[(v.source, v.num)].append(v)
     facts_by_owner: dict[tuple[str, int], list[tuple[FuncFact, frozenset[str]]]] = defaultdict(list)
     for fact, tags in store.facts_of_entity(entity.id):
-        facts_by_owner[(fact.source, fact.owner_id)].append((fact, tags))
+        if variant != "latest" or fact.source != "np":
+            facts_by_owner[(fact.source, fact.owner_id)].append((fact, tags))
+    if np_forms and variant == "latest":
+        for fact, tags in store.query_np_facts(entity.id):
+            facts_by_owner[(fact.source, fact.owner_id)].append((fact, tags))
     lv = {"level": level, "np_level": np_level, "overcharge": overcharge}
 
     def effects_of(v: SkillVariant) -> list[dict]:
@@ -389,7 +409,22 @@ def get_entity(
                 block["范围"] = "、".join(f for f in flags if f) or "未知"
                 if v.td_rank:
                     block["等级"] = v.td_rank
-            note = _version_note(v, all_variants[(v.source, v.num)])
+            siblings = all_variants[(v.source, v.num)]
+            if source == "np":
+                if variant == "latest" and is_transformed_np(store, v):
+                    block["形态"] = "战斗中变身后"
+                    siblings = []
+                else:
+                    # 同一槽位的其他可用形态不是强化前宝具，不能按优先级贴标签。
+                    siblings = (
+                        [s for s in siblings if s.id not in playable_np_ids]
+                        if v.strength_status == STRENGTHENED
+                        else []
+                    )
+                availability = np_availability_label(v)
+                if availability:
+                    block["出战形态"] = availability
+            note = _version_note(v, siblings)
             if note:
                 block["版本"] = note
             if source == "equip":
@@ -417,6 +452,38 @@ NP_TARGET_WORDS = {"全体": "attackEnemyAll", "光炮": "attackEnemyAll", "单�
 CARD_WORDS = {"蓝卡": "1", "arts": "1", "红卡": "2", "buster": "2", "绿卡": "3", "quick": "3"}
 
 
+def np_attributes_match(form: SkillVariant, np_card: str | None, np_target: str | None) -> bool:
+    card = CARD_WORDS.get((np_card or "").lower(), np_card)
+    target = NP_TARGET_WORDS.get(np_target or "", np_target)
+    return (not card or form.td_card == card) and (not target or target in form.td_effect_flags)
+
+
+def is_transformed_np(store: FactStore, form: SkillVariant) -> bool:
+    if form.np_form_availability:
+        return all(a.source_entity_id != form.entity_id for a in form.np_form_availability)
+    return (form.entity_id, form.source, form.id) not in store.variants
+
+
+def np_availability_label(form: SkillVariant) -> str | None:
+    stages = {a.initial_limit_count for a in form.np_form_availability}
+    if not stages or {0, 1, 2, 3, 4} <= stages:
+        return None
+    normal = "、".join(str(i) for i in sorted(stages) if i <= 4)
+    parts = [f"以灵基第{normal}阶段出战"] if normal else []
+    if any(i > 4 for i in stages):
+        parts.append("以对应灵衣出战")
+    return "或".join(parts) or None
+
+
+def np_form_label(form: SkillVariant, naming: Naming, *, transformed: bool) -> str:
+    card = naming.card(form.td_card) or ""
+    scope = "、".join(label for f in form.td_effect_flags if (label := naming.enum("td_effect_flag", f)))
+    name = _skill_name(form)
+    if transformed:
+        name += "（变身后）"
+    return "｜".join(part for part in (name, card + scope, np_availability_label(form)) if part)
+
+
 def filter_entities(
     store: FactStore,
     naming: Naming,
@@ -429,6 +496,8 @@ def filter_entities(
     attribute: str | None = None,
     gender: str | None = None,
     traits: tuple[str | int, ...] = (),
+    variant: VariantMode = "latest",
+    limit_count: int | None = None,
     limit: int = 50,
 ) -> list[Entity]:
     """按属性筛选实体（Q3）。参数接受中文（剑阶 / 蓝卡 / 全体 / 天 / 女性 / 龙）或原始键。"""
@@ -439,12 +508,9 @@ def filter_entities(
     class_key = _reverse(naming.class_name, class_name, {e.class_name for e in store.entities.values()})
     attr_key = _reverse(lambda k: naming.enum("attribute", k), attribute, naming.enum_keys("attribute"))
     gender_key = _reverse(lambda k: naming.enum("gender", k), gender, naming.enum_keys("gender"))
-    card_key = CARD_WORDS.get((np_card or "").lower(), np_card)
-    target_key = NP_TARGET_WORDS.get(np_target or "", np_target)
-    latest_np = {}
-    for v in store.variants.values():
-        if v.source == "np" and (v.entity_id not in latest_np or v.priority > latest_np[v.entity_id].priority):
-            latest_np[v.entity_id] = v
+    historical_keys = (
+        _selected_variants(store, variant, limit_count) if (np_card or np_target) and variant != "latest" else None
+    )
     result = []
     for e in sorted(store.entities.values(), key=lambda x: x.collection_no):
         if e.kind != kind or (rarity is not None and e.rarity != rarity):
@@ -458,10 +524,10 @@ def filter_entities(
             continue
         if trait_ids and (detail is None or not trait_ids <= set(detail.traits)):
             continue
-        np_ = latest_np.get(e.id)
-        if card_key and (np_ is None or np_.td_card != card_key):
-            continue
-        if target_key and (np_ is None or target_key not in np_.td_effect_flags):
+        if (np_card or np_target) and not any(
+            np_attributes_match(v, np_card, np_target)
+            for v in select_np_variants(store, e.id, variant, limit_count, historical_keys=historical_keys)
+        ):
             continue
         result.append(e)
         if len(result) >= limit:

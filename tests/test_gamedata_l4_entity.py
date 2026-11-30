@@ -253,6 +253,7 @@ def ctx(tmp_path):
         990068: "万华镜",
     }
     data.variants[:] = [replace(v, name_cn=skill_cn.get(v.id)) for v in data.variants]
+    data.query_np_variants[:] = [replace(v, name_cn=skill_cn.get(v.id)) for v in data.query_np_variants]
     data.aliases.append((104900, "士郎", "mooncell"))
     path = tmp_path / "jp.sqlite"
     build_store(path, data, _catalog(), SnapshotMeta("JP", "t", "h", 2729, "now", {}))

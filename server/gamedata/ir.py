@@ -71,11 +71,31 @@ class EffectCond(_M):
         return self
 
 
+NPCardWord = Literal["蓝卡", "红卡", "绿卡"]
+NPTargetWord = Literal["全体", "单体", "辅助"]
+
+
+class NPCond(_M):
+    np_card: NPCardWord | None = Field(None, alias="宝具卡色")
+    np_target: NPTargetWord | None = Field(None, alias="宝具范围")
+    effects: list[EffectCond] = Field(
+        default_factory=list, alias="效果", description="同一宝具必须满足的所有效果；不写来源"
+    )
+
+    @model_validator(mode="after")
+    def _check(self) -> NPCond:
+        if not (self.np_card or self.np_target or self.effects):
+            raise ValueError("「同一宝具」至少填写卡色、范围、效果之一")
+        if any(e.sources is not None for e in self.effects):
+            raise ValueError("「同一宝具」内的效果来源已限定为宝具，请删除「来源」")
+        return self
+
+
 class AttrCond(_M):
     class_name: str | None = Field(None, alias="职阶", description="如「剑阶」「裁定者(Ruler)」")
     rarity: int | None = Field(None, alias="稀有度", ge=0, le=5)
-    np_card: Literal["蓝卡", "红卡", "绿卡"] | None = Field(None, alias="宝具卡色")
-    np_target: Literal["全体", "单体", "辅助"] | None = Field(None, alias="宝具范围")
+    np_card: NPCardWord | None = Field(None, alias="宝具卡色")
+    np_target: NPTargetWord | None = Field(None, alias="宝具范围", description="「辅助」仅指辅助宝具，不是从者定位")
     attribute: Literal["天", "地", "人", "星", "兽"] | None = Field(None, alias="属性")
     gender: Literal["男性", "女性", "其他"] | None = Field(None, alias="性别")
     traits: list[str] = Field(default_factory=list, alias="特性", description="全部满足，如「龙」「王」")
@@ -88,24 +108,27 @@ class AttrCond(_M):
 
 
 class Clause(_M):
-    """条件树节点：五个键必须且只能填写一个。"""
+    """条件树节点：必须且只能填写一个键。"""
 
     effect: EffectCond | None = Field(None, alias="效果")
     attr: AttrCond | None = Field(None, alias="属性")
+    np: NPCond | None = Field(None, alias="同一宝具", description="存在一个宝具同时满足其中的所有条件")
     all_of: list[Clause] | None = Field(None, alias="全部满足", min_length=1)
     any_of: list[Clause] | None = Field(None, alias="任一满足", min_length=1)
     none_of: list[Clause] | None = Field(None, alias="排除", min_length=1)
 
     @model_validator(mode="after")
     def _one(self) -> Clause:
-        if sum(v is not None for v in (self.effect, self.attr, self.all_of, self.any_of, self.none_of)) != 1:
-            raise ValueError("每个条件必须且只能填写「效果」「属性」「全部满足」「任一满足」「排除」之一")
+        if sum(v is not None for v in (self.effect, self.attr, self.np, self.all_of, self.any_of, self.none_of)) != 1:
+            raise ValueError("每个条件必须且只能填写「效果」「属性」「同一宝具」「全部满足」「任一满足」「排除」之一")
         return self
 
     def effects(self) -> list[EffectCond]:
         """按出现顺序列出所有效果条件（排除分支中的不计入排序依据）。"""
         if self.effect is not None:
             return [self.effect]
+        if self.np is not None:
+            return self.np.effects
         return [e for c in (self.all_of or self.any_of or []) for e in c.effects()]
 
 
@@ -234,6 +257,12 @@ class Query(_M):
         default_factory=list, alias="名称", description="详情 / 对比的对象名，或按名称检索的关键词"
     )
     conditions: Clause | None = Field(None, alias="条件")
+    verify_servant: str | None = Field(
+        None,
+        alias="核对从者",
+        min_length=1,
+        description="列出或计数从者时，另外核对点名的一位从者是否满足条件；不缩小列表",
+    )
     params: Params = Field(default_factory=Params, alias="参数")
     sort: Sort | None = Field(None, alias="排序")
     limit: int = Field(10, alias="数量", ge=1, le=MAX_LIMIT)
@@ -262,6 +291,8 @@ class Query(_M):
             raise ValueError(f"不支持的版本号 {self.version}，当前为 {IR_VERSION}")
         if self.conditions is not None and self.target_kind not in ENTITY_KINDS:
             raise ValueError("只有从者与礼装支持「条件」")
+        if self.verify_servant is not None and (self.target_kind != "从者" or self.intent not in ("列表", "计数")):
+            raise ValueError("「核对从者」只用于从者列表或计数")
         if self.intent == "详情" and len(self.names) != 1:
             raise ValueError("「详情」需要在「名称」中给出且只给出一个对象")
         if self.intent == "对比" and not 2 <= len(self.names) <= 4:
@@ -309,7 +340,7 @@ _ERROR_TEXT = {
 
 
 _BRANCH_TAGS = ("literal[", "function-", "union[", "list[", "nullable[")
-_TYPE_TAGS = {"str", "int", "float", "bool", "EntityRef", "Clause", "EffectCond", "AttrCond"}
+_TYPE_TAGS = {"str", "int", "float", "bool", "EntityRef", "Clause", "EffectCond", "AttrCond", "NPCond"}
 
 
 def _loc_text(loc: tuple) -> str:
@@ -448,6 +479,7 @@ _MODEL_TITLES = {
     "Clause": "条件",
     "EffectCond": "效果条件",
     "AttrCond": "属性条件",
+    "NPCond": "同一宝具条件",
     "EntityRef": "实体引用",
     "Params": "参数",
     "Sort": "排序",
@@ -460,7 +492,7 @@ _MODEL_TITLES = {
 def field_guide() -> str:
     """各对象的中文字段、取值与说明（列表形式），供规划 Prompt 使用。"""
     blocks = []
-    for model in (Query, Clause, EffectCond, AttrCond, EntityRef, Params, Sort, TimeFilter, Recommend, Calc):
+    for model in (Query, Clause, EffectCond, AttrCond, NPCond, EntityRef, Params, Sort, TimeFilter, Recommend, Calc):
         lines = [f"【{_MODEL_TITLES[model.__name__]}】"]
         for name, info in model.model_fields.items():
             if model is Query and name == "version":

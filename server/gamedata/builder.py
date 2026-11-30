@@ -55,6 +55,8 @@ def cn_names_from_store(region: str) -> tuple[dict[tuple[str, int], str], dict[i
     conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
         skills = {(s, i): n for s, i, n in conn.execute("SELECT source, id, name FROM skill_variant") if n}
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='query_np_variant'").fetchone():
+            skills.update({(s, i): n for s, i, n in conn.execute("SELECT source, id, name FROM query_np_variant") if n})
         items = {i: n for i, n in conn.execute("SELECT id, name FROM item") if n}
     except sqlite3.Error:
         return {}, {}
@@ -69,6 +71,7 @@ def _apply_cn_names(region: str, data, content) -> None:
     skills, items = cn_names_from_store(region)
     if region == "CN":
         data.variants[:] = [replace(v, name_cn=v.name) for v in data.variants]
+        data.query_np_variants[:] = [replace(v, name_cn=v.name) for v in data.query_np_variants]
         content.items[:] = [replace(i, name_cn=i.name) for i in content.items]
         content.mystic_codes[:] = [
             replace(m, name_cn=m.name, skills=tuple(replace(sk, name_cn=sk.name) for sk in m.skills))
@@ -76,6 +79,7 @@ def _apply_cn_names(region: str, data, content) -> None:
         ]
         return
     data.variants[:] = [replace(v, name_cn=skills.get((v.source, v.id))) for v in data.variants]
+    data.query_np_variants[:] = [replace(v, name_cn=skills.get((v.source, v.id))) for v in data.query_np_variants]
     content.items[:] = [replace(i, name_cn=items.get(i.id)) for i in content.items]
     mc_names, mc_skill_names = _cn_mystic_code_names()
     content.mystic_codes[:] = [

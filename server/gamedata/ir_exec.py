@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import time
+from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
@@ -31,9 +32,18 @@ from server.gamedata.content_query import (
     item_usage,
     materials_for,
 )
-from server.gamedata.entity_view import entity_label, filter_entities, get_entity, resolve_entity, target_condition_text
+from server.gamedata.entity_view import (
+    entity_label,
+    filter_entities,
+    get_entity,
+    is_transformed_np,
+    np_attributes_match,
+    np_form_label,
+    resolve_entity,
+    target_condition_text,
+)
 from server.gamedata.ir import AttrCond, Clause, EffectCond, Params, Query, explain_errors, parse_query
-from server.gamedata.model import Entity
+from server.gamedata.model import Entity, SkillVariant
 from server.gamedata.naming import Naming
 from server.gamedata.progress import PillarNotSpecified
 from server.gamedata.query import (
@@ -44,6 +54,7 @@ from server.gamedata.query import (
     find_entities,
     find_quests,
     get_quest_phase,
+    select_np_variants,
 )
 from server.gamedata.store import FactStore
 
@@ -103,12 +114,21 @@ class AttrNode:
 
 
 @dataclass(frozen=True)
+class NPNode:
+    card: str | None
+    target: str | None
+    effects: tuple[EffectNode, ...]
+    label: str
+    params: Params
+
+
+@dataclass(frozen=True)
 class BoolNode:
     op: Literal["and", "or", "not"]
     children: tuple
 
 
-Node = EffectNode | AttrNode | BoolNode
+Node = EffectNode | AttrNode | NPNode | BoolNode
 
 
 def level_kwargs(params: Params, kind: str) -> dict:
@@ -204,7 +224,24 @@ def compile_clause(clause: Clause, kind: str, params: Params, catalog: EffectCat
     if clause.effect is not None:
         return _compile_effect(clause.effect, kind, params, catalog)
     if clause.attr is not None:
-        return _compile_attr(clause.attr, kind)
+        node = _compile_attr(clause.attr, kind)
+        if clause.attr.np_card or clause.attr.np_target:
+            lv = level_kwargs(params, kind)
+            node.kwargs.update(variant=lv["variant"], limit_count=lv["limit_count"])
+        return node
+    if clause.np is not None:
+        if kind != "servant":
+            raise QueryError("「同一宝具」只适用于从者")
+        cond = clause.np
+        effects = tuple(
+            _compile_effect(e.model_copy(update={"sources": ["宝具"]}), kind, params, catalog) for e in cond.effects
+        )
+        parts = [
+            f"宝具卡色：{cond.np_card}" if cond.np_card else "",
+            f"宝具范围：{cond.np_target}" if cond.np_target else "",
+        ]
+        label = "同一宝具（" + "；".join([*(p for p in parts if p), *(e.label for e in effects)]) + "）"
+        return NPNode(cond.np_card, cond.np_target, effects, label, params)
     if clause.all_of is not None:
         return BoolNode("and", tuple(compile_clause(c, kind, params, catalog) for c in clause.all_of))
     if clause.any_of is not None:
@@ -214,7 +251,7 @@ def compile_clause(clause: Clause, kind: str, params: Params, catalog: EffectCat
 
 
 def describe_node(node: Node) -> str:
-    if isinstance(node, EffectNode | AttrNode):
+    if isinstance(node, EffectNode | AttrNode | NPNode):
         return node.label
     inner = [describe_node(c) for c in node.children]
     if node.op == "and":
@@ -226,41 +263,107 @@ def describe_node(node: Node) -> str:
 
 # ── 执行：条件树 ──────────────────────────────────────────────
 
-Hits = dict[int, tuple[float | None, tuple[Evidence, ...]]]
+
+@dataclass(frozen=True)
+class Hit:
+    score: float | None = None
+    evidence: tuple[Evidence, ...] = ()
+    forms: tuple[SkillVariant, ...] = ()
+
+
+Hits = dict[int, Hit]
+
+
+def _effect_matches(node: EffectNode, store: FactStore, ctx: QueryContext):
+    matches = find_entities(store, ctx.catalog, **node.kwargs)
+    if not matches and ("min_value" in node.kwargs or "max_value" in node.kwargs):
+        _check_threshold_applies(node, store, ctx)
+    return matches
+
+
+def _combine(hits: list[Hit], *, highest: bool = False) -> Hit:
+    scores = [hit.score for hit in hits if hit.score is not None]
+    return Hit(
+        (max(scores) if highest else scores[0]) if scores else None,
+        tuple(e for hit in hits for e in hit.evidence),
+        tuple(dict.fromkeys(f for hit in hits for f in hit.forms)),
+    )
+
+
+def _eval_np(node: NPNode, store: FactStore, ctx: QueryContext, naming: Naming) -> Hits:
+    if not node.effects:
+        return _eval(_compile_np_attr(node), store, ctx, naming, "servant")
+    # 先保留 (从者, 形态) 作为连接键；全部谓词满足后才投影回从者。
+    parts = [
+        {
+            (m.entity.id, ev.form): Hit(ev.score, ev.evidence, (ev.form,))
+            for m in _effect_matches(effect, store, ctx)
+            for ev in m.np_matches
+        }
+        for effect in node.effects
+    ]
+    by_entity: dict[int, list[Hit]] = defaultdict(list)
+    for key in parts[0]:
+        entity_id, form = key
+        if np_attributes_match(form, node.card, node.target) and all(key in p for p in parts[1:]):
+            by_entity[entity_id].append(_combine([p[key] for p in parts]))
+    return {entity_id: _combine(forms, highest=True) for entity_id, forms in by_entity.items()}
+
+
+def _compile_np_attr(node: NPNode) -> AttrNode:
+    lv = level_kwargs(node.params, "servant")
+    return AttrNode(
+        {
+            "kind": "servant",
+            "np_card": node.card,
+            "np_target": node.target,
+            "variant": lv["variant"],
+            "limit_count": lv["limit_count"],
+        },
+        node.label,
+    )
 
 
 def _eval(node: Node, store: FactStore, ctx: QueryContext, naming: Naming, kind: str) -> Hits:
     if isinstance(node, EffectNode):
-        hits = {m.entity.id: (m.score, m.evidence) for m in find_entities(store, ctx.catalog, **node.kwargs)}
-        if not hits and ("min_value" in node.kwargs or "max_value" in node.kwargs):
-            _check_threshold_applies(node, store, ctx)
-        return hits
+        return {
+            m.entity.id: Hit(m.score, m.evidence, tuple(ev.form for ev in m.np_matches))
+            for m in _effect_matches(node, store, ctx)
+        }
+    if isinstance(node, NPNode):
+        return _eval_np(node, store, ctx, naming)
     if isinstance(node, AttrNode):
         try:
-            return {e.id: (None, ()) for e in filter_entities(store, naming, limit=1_000_000, **node.kwargs)}
+            attrs = dict(node.kwargs)
+            card, target = attrs.pop("np_card", None), attrs.pop("np_target", None)
+            mode, limit_count = attrs.pop("variant", "latest"), attrs.pop("limit_count", None)
+            entities = filter_entities(store, naming, limit=1_000_000, **attrs)
+            if not (card or target):
+                return {e.id: Hit() for e in entities}
+            hits = {}
+            for entity in entities:
+                forms = tuple(
+                    f
+                    for f in select_np_variants(store, entity.id, mode, limit_count)
+                    if np_attributes_match(f, card, target)
+                )
+                if forms:
+                    hits[entity.id] = Hit(forms=forms)
+            return hits
         except QueryError as exc:
             hint = _misplaced_traits(node.kwargs.get("traits", ()), store, naming)
             raise QueryError(f"{exc}；{hint}" if hint else str(exc)) from exc
     parts = [_eval(c, store, ctx, naming, kind) for c in node.children]
     if node.op == "and":
         keys = set(parts[0]).intersection(*parts[1:])
-        out: Hits = {}
-        for k in keys:
-            scores = [p[k][0] for p in parts if p[k][0] is not None]
-            out[k] = (scores[0] if scores else None, tuple(e for p in parts for e in p[k][1]))
-        return out
-    union: Hits = {}
+        return {k: _combine([p[k] for p in parts]) for k in keys}
+    union: dict[int, list[Hit]] = defaultdict(list)
     for p in parts:
-        for k, (score, ev) in p.items():
-            prev = union.get(k)
-            if prev is None:
-                union[k] = (score, ev)
-            else:
-                best = max((s for s in (prev[0], score) if s is not None), default=None)
-                union[k] = (best, prev[1] + ev)
+        for k, hit in p.items():
+            union[k].append(hit)
     if node.op == "or":
-        return union
-    return {e.id: (None, ()) for e in store.entities.values() if e.kind == kind and e.id not in union}
+        return {k: _combine(hits, highest=True) for k, hits in union.items()}
+    return {e.id: Hit() for e in store.entities.values() if e.kind == kind and e.id not in union}
 
 
 def _check_threshold_applies(node: EffectNode, store: FactStore, ctx: QueryContext) -> None:
@@ -304,9 +407,10 @@ def _skill_ref(ev: Evidence) -> str:
     return f"{label}「{name}」" if name else label
 
 
-def evidence_line(ev: Evidence, catalog: EffectCatalog, naming: Naming) -> str:
+def evidence_line(ev: Evidence, catalog: EffectCatalog, naming: Naming, np_label: str | None = None) -> str:
     eff = catalog.effects[ev.effect_key]
-    parts = [f"{_skill_ref(ev)}：{eff.display_name or eff.name_zh}"]
+    source = f"宝具「{np_label}」" if np_label else _skill_ref(ev)
+    parts = [f"{source}：{eff.display_name or eff.name_zh}"]
     value = _value_text(ev.value, ev.is_percent)
     if value:
         parts[0] += f" {value}"
@@ -324,16 +428,18 @@ def evidence_line(ev: Evidence, catalog: EffectCatalog, naming: Naming) -> str:
     return "，".join(parts)
 
 
-def _servant_facts(entity: Entity, store, naming: Naming) -> dict:
+def _servant_facts(entity: Entity, store, naming: Naming, *, matched_np: bool) -> dict:
     """列表中从者的客观定位：宝具卡色与范围、打手 / 辅助、在共享队伍中的出场支数（不含主观评价）。"""
     from server.calc.roles import SUPPORT_MIN_SCORE, profile
     from server.gamedata.chaldea_teams import usage_counts
 
     out: dict = {}
-    try:
-        prof = profile(store, entity.id)
-    except Exception:  # noqa: BLE001 — 资料不全时只少这几项
-        prof = None
+    prof = None
+    if not matched_np:
+        try:
+            prof = profile(store, entity.id)
+        except Exception:  # noqa: BLE001 — 资料不全时只少这几项
+            pass
     if prof is not None and prof.np_card:
         card = naming.card(prof.np_card) or ""
         out["宝具"] = f"{card}{'全体' if prof.aoe else '单体'}" if prof.deals_damage else f"{card}辅助"
@@ -348,14 +454,24 @@ def _servant_facts(entity: Entity, store, naming: Naming) -> dict:
     return out
 
 
-def _entity_row(entity: Entity, score, evidence, ctx: QueryContext, naming: Naming, store=None) -> dict:
+def _entity_row(entity: Entity, hit: Hit, ctx: QueryContext, naming: Naming, store=None) -> dict:
     row: dict = {"名称": entity_label(entity, naming), "稀有度": f"{entity.rarity}星"}
     if store is not None and entity.kind == "servant":
-        row |= _servant_facts(entity, store, naming)
-    if score is not None and evidence:
-        row["数值"] = _value_text(score, evidence[0].is_percent)
-    if evidence:
-        lines = list(dict.fromkeys(evidence_line(e, ctx.catalog, naming) for e in evidence))
+        row |= _servant_facts(entity, store, naming, matched_np=bool(hit.forms))
+    labels = {
+        f.id: np_form_label(f, naming, transformed=store is not None and is_transformed_np(store, f)) for f in hit.forms
+    }
+    if labels:
+        row["命中的宝具"] = list(dict.fromkeys(labels.values()))
+    if hit.score is not None and hit.evidence:
+        row["数值"] = _value_text(hit.score, hit.evidence[0].is_percent)
+    if hit.evidence:
+        lines = list(
+            dict.fromkeys(
+                evidence_line(e, ctx.catalog, naming, labels.get(e.skill_id) if e.source == "np" else None)
+                for e in hit.evidence
+            )
+        )
         row["依据"] = lines[:MAX_EVIDENCE_LINES]
         if len(lines) > MAX_EVIDENCE_LINES:
             row["依据"].append(f"另有{len(lines) - MAX_EVIDENCE_LINES}条")
@@ -490,7 +606,7 @@ def _entity_list(q: Query, ctx: QueryContext, store, naming, kind, region_note) 
         hits = _eval(node, store, ctx, naming, kind)
         query_desc = describe_node(node)
     else:  # 只按「国服未实装」列出
-        hits = {k: (None, ()) for k, e in entities.items() if e.kind == kind and e.collection_no > 0}
+        hits = {k: Hit() for k, e in entities.items() if e.kind == kind and e.collection_no > 0}
         query_desc = "全部"
     if q.params.cn_unreleased:
         cn = ctx.stores.get("CN")
@@ -498,13 +614,13 @@ def _entity_list(q: Query, ctx: QueryContext, store, naming, kind, region_note) 
             raise Unsupported("国服数据暂不可用，无法判断哪些尚未实装")
         hits = {k: v for k, v in hits.items() if k not in cn.entities}
         query_desc += "；日服已实装、国服尚未实装"
-    rows = [(entities[k], s, ev) for k, (s, ev) in hits.items() if k in entities and entities[k].kind == kind]
+    rows = [(entities[k], h) for k, h in hits.items() if k in entities and entities[k].kind == kind]
     has_effect = q.conditions is not None and bool(q.conditions.effects())
     by = q.sort.by if q.sort else ("效果数值" if has_effect else "图鉴编号")
     order = (q.sort.order if q.sort else None) or ("升序" if by == "图鉴编号" else "降序")
     desc = order == "降序"
     if by == "效果数值":
-        rows.sort(key=lambda r: (r[1] is None, -(r[1] or 0) if desc else (r[1] or 0), r[0].collection_no))
+        rows.sort(key=lambda r: (r[1].score is None, (r[1].score or 0) * (-1 if desc else 1), r[0].collection_no))
     elif by == "稀有度":
         rows.sort(key=lambda r: (-r[0].rarity if desc else r[0].rarity, r[0].collection_no))
     else:
@@ -514,8 +630,16 @@ def _entity_list(q: Query, ctx: QueryContext, store, naming, kind, region_note) 
         "条件": _conditions_note(q.params, kind, region_note),
         "总数": len(rows),
     }
+    if q.verify_servant is not None:
+        entity = resolve_entity(store, q.verify_servant, kind="servant", naming=naming)
+        hit = hits.get(entity.id)
+        body["点名核对"] = (
+            {**_entity_row(entity, hit, ctx, naming, store), "符合条件": "是"}
+            if hit is not None
+            else {"名称": entity_label(entity, naming), "符合条件": "否"}
+        )
     if q.intent == "列表":
-        body["结果"] = [_entity_row(e, s, ev, ctx, naming, store) for e, s, ev in rows[: q.limit]]
+        body["结果"] = [_entity_row(e, h, ctx, naming, store) for e, h in rows[: q.limit]]
         if kind == "servant":
             from server.gamedata.chaldea_teams import team_total
 
@@ -527,7 +651,7 @@ def _entity_list(q: Query, ctx: QueryContext, store, naming, kind, region_note) 
         if len(rows) > q.limit:
             body["说明"] = f"共{len(rows)}个，按{by}{'降序' if desc else '升序'}列出前{q.limit}个"
     else:
-        body["示例"] = [entity_label(e, naming) for e, _, _ in rows[:5]]
+        body["示例"] = [entity_label(e, naming) for e, _ in rows[:5]]
     return Outcome("结果", body)
 
 

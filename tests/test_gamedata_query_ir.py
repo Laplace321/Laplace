@@ -18,6 +18,7 @@ from server.gamedata.ingest import ingest_servants, trait_ids
 from server.gamedata.ir import Query, parse_query, query_json_schema
 from server.gamedata.ir_exec import BoolNode, EffectNode, QueryContext, compile_clause, run
 from server.gamedata.naming import Naming
+from server.gamedata.query import find_entities
 from server.gamedata.snapshot import SnapshotMeta
 from server.gamedata.store import FactStore, build_store
 
@@ -153,6 +154,143 @@ def ctx(tmp_path):
     context = make_ir_context(tmp_path)
     yield context
     context.stores["CN"].close()
+
+
+@pytest.fixture
+def np_ctx(tmp_path):
+    def charge(value):
+        return _f("gainNp", "ptAll", _sv([100 * value] * 5))
+
+    attack = _f("addStateShort", "ptAll", _sv([200] * 5), ATK)
+    transform = _f("transformServant", "self", _sv([14] * 5, UseUserSpecifiedLimitCount=1))
+
+    def np(n, card, scope, *functions, **extra):
+        return {
+            "id": n,
+            "num": 1,
+            "priority": 1,
+            "card": card,
+            "effectFlags": [scope],
+            "name": f"N{n}",
+            "functions": list(functions),
+            **extra,
+        }
+
+    early = _servant(10, 10, "caster", "female", [2], [])
+    early["noblePhantasms"] = [np(101, "1", "support", charge(5), attack)]
+    dual = _servant(11, 11, "saber", "female", [2], [[charge(20)]])
+    dual["noblePhantasms"] = [
+        np(111, "3", "support", charge(90)),  # 已被强化替代，任何默认筛选都不得使用
+        np(112, "2", "attackEnemyAll", charge(30), priority=2, strengthStatus=99, script={"tdTypeChangeIDs": [113]}),
+        np(113, "1", "support", charge(15), attack, num=2),
+    ]
+    pure = _servant(12, 12, "saber", "male", [1], [])
+    pure["noblePhantasms"] = [np(121, "2", "attackEnemyAll", charge(10))]
+    base = _servant(13, 13, "caster", "female", [2], [])
+    base["limits"] = [{"limitCount": 0}, {"limitCount": 3}]
+    base["skills"] = [
+        {
+            "id": 131,
+            "num": 1,
+            "priority": 1,
+            "functions": [transform],
+            "releaseConditions": [{"condType": "svtLimit", "condTargetId": 13, "condNum": 3}],
+        }
+    ]
+    transformed = _servant(14, 0, "caster", "female", [2], [])
+    transformed["noblePhantasms"] = [np(141, "1", "attackEnemyOne", charge(50), attack)]
+    data = ingest_servants(
+        [early, dual, pure, base, transformed], cn_names_by_id={10: "低序号", 11: "双宝具", 12: "纯输出", 13: "可变身"}
+    )
+    names = {101: "辅助一", 111: "强化前", 112: "输出形态", 113: "辅助形态", 121: "输出一", 141: "变身宝具"}
+    for variants in (data.variants, data.query_np_variants):
+        variants[:] = [replace(v, name_cn=names.get(v.id)) for v in variants]
+    path = tmp_path / "np.sqlite"
+    catalog = _catalog()
+    build_store(path, data, catalog, SnapshotMeta("CN", "t", "h", 1, "now", {}))
+    store = FactStore(path)
+    naming = Naming(
+        TRAITS,
+        {**ENUMS, "td_effect_flag": {**ENUMS["td_effect_flag"], "support": "辅助", "attackEnemyOne": "单体"}},
+        {"class_name": {"saber": "剑阶", "caster": "术阶"}, "card": {"1": "蓝卡", "2": "红卡"}},
+    )
+    try:
+        yield QueryContext({"CN": store}, catalog, namings={"CN": naming})
+    finally:
+        store.close()
+
+
+def _np_list(ctx, clause, **extra):
+    return run({"对象": "从者", "意图": "列表", "条件": clause, **extra}, ctx)
+
+
+def test_np_attribute_match_and_named_check_look_at_same_form(np_ctx):
+    out = _np_list(np_ctx, {"属性": {"宝具范围": "辅助"}}, 核对从者="双宝具", 数量=1)
+    assert _names(out) == ["低序号（术阶）"] and out.body["总数"] == 2
+    check = out.body["点名核对"]
+    assert check["符合条件"] == "是" and "辅助形态" in check["命中的宝具"][0]
+    assert "定位" not in check and "宝具" not in check
+    no = _np_list(np_ctx, {"属性": {"宝具范围": "辅助", "宝具卡色": "红卡"}}, 核对从者="双宝具")
+    assert no.body["总数"] == 0 and no.body["点名核对"]["符合条件"] == "否"
+    assert _np_list(np_ctx, {"属性": {"宝具卡色": "绿卡"}}).body["总数"] == 0
+
+
+def test_same_np_joins_effects_by_variant_not_servant(np_ctx):
+    charge = {"名称": "NP增加", "最小值": 25}
+    atk = {"名称": "攻击力提升", "最小值": 20}
+    same = {"同一宝具": {"效果": [charge, atk]}}
+    out = _np_list(np_ctx, same)
+    assert _names(out) == ["可变身（术阶）"]  # 双宝具的增伤与 25% 充能不在同一宝具上
+    out = _np_list(np_ctx, {"同一宝具": {"宝具范围": "辅助", "效果": [charge, atk]}})
+    assert _names(out) == []
+    separate = {
+        "全部满足": [
+            {"同一宝具": {"宝具范围": "全体", "效果": [charge]}},
+            {"同一宝具": {"宝具范围": "辅助", "效果": [atk]}},
+        ]
+    }
+    out = _np_list(np_ctx, separate, 排序={"按": "效果数值"})
+    assert _names(out) == ["双宝具（剑阶）"]
+    [row] = out.body["结果"]
+    assert row["数值"] == "30%"
+    assert len(row["命中的宝具"]) == 2
+    assert any("输出形态" in line and "NP增加 30%" in line for line in row["依据"])
+    assert any("辅助形态" in line and "攻击力提升 20%" in line for line in row["依据"])
+    invalid = _np_list(np_ctx, {"同一宝具": {"效果": [{**atk, "来源": ["技能"]}]}})
+    assert invalid.status == "无法执行"
+
+
+def test_np_only_and_mixed_effects_exclude_superseded_forms(np_ctx):
+    store, catalog = np_ctx.stores["CN"], np_ctx.catalog
+    assert not find_entities(store, catalog, "NP增加", sources=("np",), min_value=90)
+    assert not find_entities(store, catalog, "NP增加", sources=("active", "np"), min_value=60, aggregate="sum")
+    mixed = next(
+        m
+        for m in find_entities(store, catalog, "NP增加", sources=("active", "np"), min_value=50, aggregate="sum")
+        if m.entity.id == 11
+    )
+    assert mixed.score == 50 and {(e.source, e.skill_id) for e in mixed.evidence} == {("np", 112), ("active", 111)}
+    [active] = find_entities(store, catalog, "NP增加", sources=("active",))
+    assert active.score == 20 and not active.np_matches
+    [old] = find_entities(store, catalog, "NP增加", sources=("np",), min_value=90, variant="base")
+    assert old.entity.id == 11
+
+
+def test_transformed_np_detail_and_initial_ascension(np_ctx):
+    q = {"对象": "从者", "意图": "详情", "名称": ["可变身"], "输出范围": ["宝具"]}
+    [form] = run(q, np_ctx).body["宝具"]
+    assert (form["名称"], form["范围"], form["形态"]) == ("变身宝具", "单体", "战斗中变身后")
+    assert "第3阶段" in form["出战形态"]
+    assert any(line.get("数值") == "50%" for line in form["效果"])
+    assert "宝具" not in run({**q, "参数": {"灵基": 2}}, np_ctx).body
+    cond = {"同一宝具": {"宝具范围": "单体", "效果": [{"名称": "NP增加", "最小值": 50}]}}
+    assert _np_list(np_ctx, cond, 参数={"灵基": 2}).body["总数"] == 0
+    assert _names(_np_list(np_ctx, cond, 参数={"灵基": 3})) == ["可变身（术阶）"]
+    current = run({**q, "名称": ["双宝具"]}, np_ctx).body["宝具"]
+    assert {f["名称"] for f in current} == {"输出形态", "辅助形态"}
+    assert "强化前" not in next(f for f in current if f["名称"] == "辅助形态").get("版本", "")
+    historic = run({**q, "名称": ["双宝具"], "参数": {"版本": "强化前"}}, np_ctx).body["宝具"]
+    assert "强化前" in {f["名称"] for f in historic}
 
 
 def _names(outcome):
