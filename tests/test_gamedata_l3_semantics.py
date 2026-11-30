@@ -311,3 +311,10 @@ def test_debuff_defaults_to_enemy_not_self_demerit(tmp_path):
         assert _nos(find_entities(st, cat, "眩晕", beneficiary="any")) == {1, 4}
     finally:
         st.close()
+
+
+def test_defence_shorthand_preserves_direction():
+    catalog = EffectCatalog.load_default({})
+    assert catalog.resolve("降防") == catalog.resolve("减防") == catalog.resolve("防御力下降")
+    assert catalog.resolve("加防") == catalog.resolve("防御力提升")
+    assert catalog.resolve("降防") != catalog.resolve("加防")

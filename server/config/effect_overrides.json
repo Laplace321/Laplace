@@ -381,7 +381,7 @@
       "damageClass": "B",
       "funcTypes": [],
       "buffTypes": ["downDefence"],
-      "aliases_zh": ["防御力下降", "减防", "防御下降"],
+      "aliases_zh": ["防御力下降", "减防", "防御下降", "降防"],
       "description": "降低敌方防御力，增加敌方受到的伤害"
     },
     {
