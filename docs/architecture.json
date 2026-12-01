@@ -200,7 +200,7 @@
       "events": {
         "thinking": "{phase, message}，全中文进度",
         "clarification": "澄清问题 + 选项 {id, label}；可直接执行的选项绑定当前会话",
-        "result": "可选，类型为从者、从者列表、从者对比或共享队伍；从者列表与对比有卡片时回答只写结论与条件，详情保持完整回答；JSON 接口用 display 字段",
+        "result": "可选，类型为从者、从者列表、从者对比、礼装、礼装列表、礼装对比或共享队伍（礼装无中文名时回退原名）；列表与对比有卡片时回答只写结论与条件，详情保持完整回答；JSON 接口用 display 字段",
         "delta": "回答增量文本；直接结论有对应 result 时带 structured_summary，网页只展示一次",
         "error": "{message}",
         "done": "{model, traceId, needs_confirmation?}，必发"
