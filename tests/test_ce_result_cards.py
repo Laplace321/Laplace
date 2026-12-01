@@ -91,3 +91,33 @@ def test_ce_count_has_no_cards_and_servant_cards_unchanged(ce_ctx):
     assert count.display is None
     servant = run({"对象": "从者", "意图": "详情", "名称": ["千子村正"]}, ce_ctx)
     assert servant.display["类型"] == "从者"
+
+
+# ── 「最新的从者介绍」：不凑条件，卡片带可展开的技能与宝具 ─────────────
+
+
+def test_latest_servant_intro_needs_no_dummy_condition_and_carries_details(ce_ctx):
+    out = run(
+        {
+            "对象": "从者",
+            "意图": "列表",
+            "排序": {"按": "图鉴编号", "方向": "降序"},
+            "数量": 1,
+            "输出范围": ["技能", "宝具"],
+        },
+        ce_ctx,
+    )
+    assert out.status == "结果" and out.body["查询"] == "全部"
+    card = out.display["项目"][0]
+    assert card["名称"] == "千子村正" and card["技能"] and card["宝具"]
+    assert out.body["结果"][0]["技能"]  # 回答同样拿到技能内容
+
+
+def test_plain_list_without_sections_or_with_many_results_stays_light(ce_ctx):
+    """反例：没有输出范围或数量超过上限时，卡片不展开详情；无条件也无排序仍被拒绝。"""
+    sort = {"按": "图鉴编号", "方向": "降序"}
+    plain = run({"对象": "从者", "意图": "列表", "排序": sort, "数量": 1}, ce_ctx)
+    assert "技能" not in plain.display["项目"][0]
+    many = run({"对象": "从者", "意图": "列表", "排序": sort, "数量": 5, "输出范围": ["技能"]}, ce_ctx)
+    assert all("技能" not in c for c in many.display["项目"])
+    assert run({"对象": "从者", "意图": "列表"}, ce_ctx).status == "无法执行"
