@@ -376,7 +376,7 @@ li { margin-bottom: 0.3rem; }
 <h2 id="query-ir">5. 查询中间语言 Query IR（ADR-037）</h2>
 <p>数据问题只有这一条链路。大模型输出一份<strong>字段名与取值都是玩家用语（中文）</strong>的查询，程序用 Pydantic 校验（<code>server/gamedata/ir.py</code>，<code>extra="forbid"</code>、版本号 <code>IR_VERSION = 1</code>），再由 <code>server/gamedata/ir_exec.py</code> 编译为 L4 调用并确定性执行；同一 IR 永远得到同一结果。</p>
 <p>宝具筛选使用事实库构建时推导的可用变体：纳入战中变身与灵基切换，排除已被强化替代的旧版。卡色、范围和效果若描述同一次释放，必须由同一变体满足；需要不同宝具时分别匹配。可按同一从者的可用宝具形态数列出能切换宝具的从者，卡色和范围条件先作用于候选再计数。查询候选不改变战斗计算器的施放选择。</p>
-<p>L4/L5 产出适合展示的事实以及服务端结果引用。共享队伍默认直接返回结论与回放，有明确解释需求时补模型分析。从者卡片（详情、列表、多从者对比）可先于正文展示，列表与对比有卡片时生成的回答只写结论与条件，详情保持完整回答。L6 把关卡阶段、区服、全部匹配与已展示队伍标识，或原羁绊查询与基准值保存在最近一轮快照。队伍集合失效时澄清，数值按当前事实库计算。L7 只消费展示字段。</p>
+<p>L4/L5 产出适合展示的事实以及服务端结果引用。共享队伍默认直接返回结论与回放，有明确解释需求时补模型分析。从者与概念礼装卡片（详情、列表、多对象对比）可先于正文展示，列表与对比有卡片时生成的回答只写结论与条件，详情保持完整回答。L6 把关卡阶段、区服、全部匹配与已展示队伍标识，或原羁绊查询与基准值保存在最近一轮快照。队伍集合失效时澄清，数值按当前事实库计算。L7 只消费展示字段。</p>
 
 <h3>规划循环（<code>server/nodes/query_ir.py</code>）</h3>
 <div class="flow-step"><div class="step-num">1</div><div class="step-content"><div class="step-title">构造 Prompt 与 Schema</div><div class="step-desc"><code>build_query_ir_prompt(field_guide(), effect_vocabulary(), class_vocabulary())</code>：字段说明由模型定义生成，附效果与职阶词表；<code>query_json_schema(..., with_vocabulary=False)</code> 只约束结构。用户消息附上一轮 IR（追问时在其基础上修改）。</div></div></div>

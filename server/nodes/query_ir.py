@@ -61,7 +61,9 @@ def _has_cards(display: dict | None) -> bool:
 
     单个从者详情的卡片默认折叠技能，回答仍完整列出（Laplace 2026-12-01 确认）。
     """
-    return bool(display and display.get("类型") in ("从者列表", "从者对比") and display.get("项目"))
+    return bool(
+        display and display.get("类型") in ("从者列表", "从者对比", "礼装列表", "礼装对比") and display.get("项目")
+    )
 
 
 def _vocab(ctx: QueryContext) -> tuple[dict, str]:
