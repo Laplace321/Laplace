@@ -445,6 +445,7 @@ li { margin-bottom: 0.3rem; }
 </div>
 <div class="card">
 <div class="card-title">澄清</div>
+<p>共享队伍的查询契约单独记录玩家持有、宝具练度、羁绊和成员偏好。执行时先筛选必带与来源等硬约束，再对候选按偏好和练度排序。匹配依据由执行器生成并供队伍卡和回答使用。</p>
 <p><code>server/nodes/clarify.py</code> 把澄清问题与选项（<code>{id, label}</code>）写入 <code>state.query</code>（<code>mode=clarification</code>），有会话时 <code>save_pending</code>。点选具体候选时，流式或 JSON 接口通过 <code>confirmation_id</code> 恢复原查询与已选对象，直接执行。连续点选保留前序选择。自定义补充走正常规划，失效选项提示重新发起查询。</p>
 </div>
 

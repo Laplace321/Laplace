@@ -185,6 +185,21 @@ class MemberCondition(_M):
         return self
 
 
+class PlayerServant(_M):
+    servant: str = Field(alias="从者", pattern=r"\S")
+    ownership: Literal["持有", "未持有", "未知"] = Field("未知", alias="持有状态")
+    np_level: int | None = Field(None, alias="宝具等级", ge=1, le=5, strict=True)
+    bond: int | None = Field(None, alias="羁绊等级", ge=0, le=15, strict=True)
+    quote: str = Field(alias="原话", pattern=r"\S")
+
+
+class MemberPreference(_M):
+    servant: str = Field(alias="从者", pattern=r"\S")
+    source: Literal["全队", "自备", "好友助战"] = Field("全队", alias="来源")
+    direction: Literal["优先使用", "尽量回避"] = Field(alias="方向")
+    quote: str = Field(alias="原话", pattern=r"\S")
+
+
 class Recommend(_M):
     """组队推荐：只声明目标与约束，由 L5 求解器执行。「羁绊最大」（ADR-038）；「通关」：周回本 3T 配队（ADR-039）。"""
 
@@ -206,6 +221,8 @@ class Recommend(_M):
         description="通关推荐：不想用的从者（如「不用梅林」）；共享队伍中含这些从者的不推荐",
     )
     member_conditions: list[MemberCondition] = Field(default_factory=list, alias="成员条件")
+    player_servants: list[PlayerServant] = Field(default_factory=list, alias="玩家从者信息")
+    preferences: list[MemberPreference] = Field(default_factory=list, alias="成员偏好")
     team_scope: Literal["全关", "已展示"] | None = Field(None, alias="队伍范围", description="追问重筛上一轮关卡的范围")
     no_bond_ce: list[str] = Field(
         default_factory=list,

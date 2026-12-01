@@ -11,7 +11,7 @@ from hashlib import sha256
 from server.gamedata.runtime import query_data_files, userdata_import_enabled
 from server.graph.state import PipelineState
 
-_ANSWER_VERSION = "qa14-team-slot-roles-v1"  # 队内职责口径变更时递增；共享包另由数据文件指纹覆盖。
+_ANSWER_VERSION = "team-recommendation-intent-v1"  # 队内职责口径变更时递增；共享包另由数据文件指纹覆盖。
 _TTL_SECONDS = 15 * 60
 _CAPACITY = 256
 _MAX_ANSWER_BYTES = 64 * 1024
@@ -101,6 +101,8 @@ def is_eligible(ir: dict, body: dict, *, shared_summary: bool) -> bool:
                     "比较共享队伍羁绊",
                     "队伍范围",
                     "成员条件",
+                    "玩家从者信息",
+                    "成员偏好",
                     "仅持有",
                     "必须使用",
                     "不使用",

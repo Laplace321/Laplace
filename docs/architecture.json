@@ -108,7 +108,7 @@
             "server/calc/damage_view.py",
             "server/calc/farm_view.py"
           ],
-          "responsibility": "通用查询与全中文投影；Query IR 契约、校验与确定性执行；共享队伍检索"
+          "responsibility": "通用查询与全中文投影；Query IR 契约、校验与确定性执行；共享队伍按硬性条件筛选，再按持有、练度和成员偏好排序并输出依据"
         },
         "L5": {
           "name": "计算层",

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 
 from pydantic import ValidationError
 
@@ -104,9 +105,10 @@ def _inherit_team_query(ir: dict, previous: dict | None, turn_type: str) -> dict
         return ir
     if rec.get("目标", "通关") != "通关" or rec.get("比较共享队伍羁绊"):
         return ir
-    if not (rec.get("队伍范围") or rec.get("成员条件") or old.get("成员条件")):
+    inherited_fields = ("成员条件", "玩家从者信息", "成员偏好")
+    if not (rec.get("队伍范围") or any(key in rec or old.get(key) for key in inherited_fields)):
         return ir
-    implicit_followup = rec.get("成员条件") and not (rec.get("关卡") or rec.get("活动"))
+    implicit_followup = any(key in rec for key in inherited_fields) and not (rec.get("关卡") or rec.get("活动"))
     if not rec.get("队伍范围") and not implicit_followup and turn_type not in ("MINOR", "CORRECTION"):
         return ir
     merged = {**old, **rec, "队伍范围": rec.get("队伍范围", "全关")}
@@ -124,6 +126,62 @@ def _inherit_team_query(ir: dict, previous: dict | None, turn_type: str) -> dict
         params = {**(previous.get("参数") or {}), **params}
     previous_phase = {"阶段": previous["阶段"]} if "阶段" in previous else {}
     return {**previous_phase, **ir, "推荐": merged, "参数": params, "独立公开查询": False}
+
+
+def _preserve_named_team_member(ir: dict, question: str, ctx: QueryContext) -> dict:
+    """For a named servant as the subject of a how-to-fight query, retain that servant."""
+    from server.gamedata.store import normalize_alias
+
+    rec = ir.get("推荐")
+    if not isinstance(rec, dict) or rec.get("目标") != "通关":
+        return ir
+    match = re.fullmatch(
+        r"(?:用)?([^，,。！？?]+?)\s*(?:怎么打|如何打|怎么配队打)[^，,。！？?]+[？?]?", question.strip()
+    )
+    if not match:
+        return ir
+    name = match[1].strip()
+    key = normalize_alias(name)
+    for region, store in ctx.stores.items():
+        exact = {
+            e.id
+            for e in store.entities.values()
+            if e.kind == "servant" and key in (normalize_alias(e.name_cn or ""), normalize_alias(e.name or ""))
+        }
+        hits = exact or {e.id for e in store.entities_by_alias(name) if e.kind == "servant"}
+        if key and hits:
+            required = rec.get("必须使用", [])
+            from server.calc.farm_view import _team_servant_candidates
+            from server.gamedata.query import NotFound
+
+            if not isinstance(required, list) or name in required:
+                break
+            for existing in required:
+                if not isinstance(existing, str):
+                    continue
+                try:
+                    ids = {e.id for e in _team_servant_candidates(store, ctx.namings[region], existing)}
+                except NotFound:
+                    continue
+                if ids and ids <= hits:
+                    return ir
+            return {**ir, "推荐": {**rec, "必须使用": [*required, name]}}
+    return ir
+
+
+def _team_evidence_problem(ir: dict, previous: dict | None, question: str) -> str | None:
+    rec = ir.get("推荐")
+    if not isinstance(rec, dict):
+        return None
+    old = (previous or {}).get("推荐") or {}
+    for key in ("玩家从者信息", "成员偏好"):
+        entries = rec.get(key)
+        for item in entries if isinstance(entries, list) else []:
+            if isinstance(item, dict) and item not in (old.get(key) or []):
+                quote = item.get("原话")
+                if not isinstance(quote, str) or not quote.strip() or quote not in question:
+                    return f"「{key}」的原话须逐字引用玩家输入，或沿用上一轮已确认的信息"
+    return None
 
 
 def _team_conflict(ir: dict) -> Outcome | None:
@@ -218,8 +276,12 @@ async def _plan(
             response.pop(key, None)
         state.trace_total_tokens += usage.get("total_tokens", 0)
         ir = _inherit_team_query(response, prev_ir, state.turn_type)
+        ir = _preserve_named_team_member(ir, state.user_message, ctx)
         state.extras["ir_attempts"] = attempt + 1
-        outcome = await _execute(state, ctx, ir)
+        evidence_problem = _team_evidence_problem(ir, prev_ir, state.user_message)
+        outcome = (
+            Outcome("无法执行", {"原因": [evidence_problem]}) if evidence_problem else await _execute(state, ctx, ir)
+        )
         await log_trace_event(
             state.trace_id,
             Phase.QUERY_IR_PLAN,

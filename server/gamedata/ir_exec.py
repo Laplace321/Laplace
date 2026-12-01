@@ -1156,7 +1156,7 @@ def _farm_recommend(
             constraints.append(condition)
     if constraints and q.conditions is not None:
         raise Unsupported("共享队伍暂不能同时按这些从者属性或效果筛选，未放宽条件推荐")
-    if constraints and (rec.owned_only or rec.cost_cap is not None or rec.no_bond_ce):
+    if constraints and ((rec.owned_only and not rec.player_servants) or rec.cost_cap is not None or rec.no_bond_ce):
         raise Unsupported("共享队伍暂不能同时核验持有情况、队伍费用或羁绊礼装限制，未放宽条件推荐")
     reference["member_conditions"] = constraints
     view = farm_recommend_view(
@@ -1164,6 +1164,9 @@ def _farm_recommend(
         naming,
         quest=quest,
         must_use=rec.must_use,
+        player_servants=rec.player_servants,
+        preferences=rec.preferences,
+        owned_only=rec.owned_only,
         exclude=rec.exclude,
         constraints=constraints,
         member_scope=rec.team_scope,

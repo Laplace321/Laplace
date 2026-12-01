@@ -214,6 +214,9 @@ def _shared_teams_view(
     *,
     phase: int,
     constraints: list[tuple],
+    players: dict | None = None,
+    preferences: list | None = None,
+    owned_only: bool = False,
     member_scope: str | None = None,
     reference: dict | None = None,
     bond_scope: str | None = None,
@@ -226,8 +229,9 @@ def _shared_teams_view(
 
     stores = [store, *([enemy_store] if enemy_store is not None else [])]
     teams = lookup(same_quest_ids(stores, q))
-    if not teams and not (constraints or member_scope or bond_scope):
-        return None  # 无收录：沿用旧入口的范围提示；有收录但无匹配则明确返回零队。
+    if not teams and not (constraints or member_scope or bond_scope or owned_only or players or preferences):
+        return None
+    collected = bool(teams)
     others = {"JP": enemy_store} if enemy_store is not None else {}
 
     def team_key(team: dict) -> str:
@@ -244,22 +248,38 @@ def _shared_teams_view(
         teams = [keyed[tid] for tid in ids]
     if required or excluded:
         teams = [t for t in teams if required <= set(t["members"]) and not (excluded or set()) & set(t["members"])]
-    unknown = 0
-    evidence = {}
-    if constraints:
-        from server.calc.team_slots import match_team_slots
+    from server.calc.team_preferences import assess_team
+    from server.calc.team_slots import match_team_slots
+    from server.gamedata.share_link import ShareLinkError
 
-        confirmed = []
-        for team in teams:
-            matched, lines = match_team_slots(team, constraints, store, naming, others)
-            if matched is True:
-                confirmed.append(team)
-                evidence[team_key(team)] = lines
-            elif matched is None:
+    personalized = bool(players or preferences or owned_only)
+    unknown = 0
+    evidence, rankings, decoded = {}, {}, {}
+    confirmed = []
+    for key, team in {team_key(t): t for t in teams}.items():
+        if constraints or personalized:
+            try:
+                data = team
+                if personalized:
+                    data = decode_share_link(team["share_data"])
+                    decoded[key] = data
+                matched, lines = match_team_slots(data, constraints, store, naming, others)
+                eligible, rank, notes = (
+                    assess_team(data, players or {}, preferences or [], owned_only, store, naming)
+                    if personalized
+                    else (True, (), [])
+                )
+            except (ShareLinkError, KeyError, TypeError, AttributeError):
+                matched, eligible, lines, notes, rank = None, None, [], [], ()
+            if matched is False or eligible is False:
+                continue
+            if matched is None or eligible is None:
                 unknown += 1
-        teams = confirmed
-    if not teams and not (constraints or required or excluded or scope):
-        return None
+                continue
+            evidence[key] = lines + notes
+            rankings[key] = rank
+        confirmed.append(team)
+    teams = confirmed
 
     def needs_np_ce(team: dict) -> bool:
         return any(
@@ -270,26 +290,47 @@ def _shared_teams_view(
             for f, _ in st.facts_of_entity(ce)
         )
 
-    teams.sort(key=lambda t: (needs_np_ce(t), -t["likes"], t["dislikes"]))
+    teams.sort(
+        key=lambda t: (
+            rankings.get(team_key(t), ()),
+            needs_np_ce(t),
+            -t["likes"],
+            t["dislikes"],
+            team_key(t) if personalized else "",
+        )
+    )
     ids = [team_key(t) for t in teams]
-    if reference is not None and (not bond_scope or member_scope or required or excluded):
+    if reference is not None and (not bond_scope or member_scope or required or excluded or personalized):
         reference.update({"quest": q.id, "phase": phase, "matched": ids, "shown": ids[:limit]})
-    uncertainty = {"未证实队伍数": unknown} if constraints else {}
+    uncertainty = {"未证实队伍数": unknown} if constraints or personalized else {}
     unknown_note = f"另有 {unknown} 支记录不足，不能确认符合条件。" if unknown else ""
     if not teams:
+        member_names = "、".join(
+            (st.entities[sid].name_cn or "指定从者")
+            for sid in sorted(required)
+            if (st := next((candidate for candidate in stores if sid in candidate.entities), None))
+        )
+        if not collected:
+            conclusion = "这个关卡当前没有收录共享队伍。"
+        elif required and unknown == 0:
+            conclusion = f"当前范围内没有同时满足条件并包含{member_names or '指定从者'}的共享队伍。"
+        else:
+            conclusion = "当前范围内没有已证实符合条件的共享队伍。"
         return {
             "推荐编队": [],
             "匹配队伍数": 0,
             **uncertainty,
-            "结论": "当前范围内没有已证实符合条件的共享队伍。" + unknown_note,
+            "结论": conclusion + unknown_note,
             "说明": [],
         }
     plans = []
     for t in teams if bond_scope else teams[:limit]:
-        detail = explain_share(parse_share_team(decode_share_link(t["share_data"])), store, naming, others)
+        key = team_key(t)
+        data = decoded[key] if key in decoded else decode_share_link(t["share_data"])
+        detail = explain_share(parse_share_team(data), store, naming, others)
         detail.pop("关卡", None)
-        if constraints:
-            detail["匹配依据"] = evidence[team_key(t)]
+        if evidence.get(key):
+            detail["匹配依据"] = evidence[key]
         plans.append({"来源": f"{SOURCE}（编号 {t['team_no']}，👍 {t['likes']}）"} | detail)
     if bond_scope:
         comparable = [
@@ -317,7 +358,8 @@ def _shared_teams_view(
         "结论": f"当前范围内有 {len(teams)} 支符合条件的 Chaldea 共享队伍"
         + ("（已按指定从者筛选）" if required else "")
         + ("（已排除不想用的从者）" if excluded else "")
-        + f"，以下为其中 {len(plans)} 支（不需要开场充能礼装的优先，其次按点赞）。"
+        + f"，以下为其中 {len(plans)} 支"
+        + ("（按你的偏好和练度依据排序）。" if personalized else "（不需要开场充能礼装的优先，其次按点赞）。")
         + unknown_note,
         "说明": [
             "共享队伍来自 Chaldea 玩家上传、经其战斗模拟器回放通关，练度与礼装以队伍原样为准",
@@ -407,6 +449,9 @@ def farm_recommend_view(
     *,
     quest: str | int,
     must_use: list[str] | None = None,
+    player_servants=(),
+    preferences=(),
+    owned_only: bool = False,
     exclude: list[str] | None = None,
     phase: int | None = None,
     enemy_store: FactStore | None = None,
@@ -434,7 +479,16 @@ def farm_recommend_view(
         quest, team_note = teams_quest(quest)
     from server.gamedata.coronation import KEYWORDS, _grand_traits
 
-    quest = _coronation_team_quest(store, naming, quest, must_use)
+    lineup = list(
+        dict.fromkeys(
+            [
+                *(must_use or []),
+                *(p.servant for p in player_servants if p.ownership != "未持有"),
+                *(p.servant for p in preferences if p.direction == "优先使用"),
+            ]
+        )
+    )
+    quest = _coronation_team_quest(store, naming, quest, lineup)
     q, ph = resolve_battle_quest(store, quest, phase, enemy_store, naming=naming)
     waves_map = quest_waves(store, q.id, ph)
     borrowed = False
@@ -450,6 +504,12 @@ def farm_recommend_view(
         grand_traits = set(_grand_traits(store, q) or (_grand_traits(enemy_store, q) if enemy_store else ()))
     counts = Counter(_resolve_required_servant(store, naming, n, grand_traits).id for n in must_use or [])
     required = set(counts)
+    players = {_resolve_required_servant(store, naming, p.servant, grand_traits).id: p for p in player_servants}
+    resolved_preferences = [
+        (_resolve_required_servant(store, naming, p.servant, grand_traits).id, p) for p in preferences
+    ]
+    if owned_only and not any(p.ownership == "持有" for p in players.values()):
+        raise AmbiguousQuery("请告诉我可以自备哪些从者，好友助战可另选。", [])
     constraints = [*(constraints or []), *(("全队", sid, None, n, None) for sid, n in counts.items() if n > 1)]
     # 排除：同名不同职阶的都排除（「不用梅林」不追问是哪个梅林）
     excluded: set[int] = set()
@@ -506,6 +566,9 @@ def farm_recommend_view(
         phase=ph,
         constraints=constraints,
         reference=reference,
+        players=players,
+        preferences=resolved_preferences,
+        owned_only=owned_only,
         member_scope=member_scope,
         bond_scope=bond_scope,
     )
