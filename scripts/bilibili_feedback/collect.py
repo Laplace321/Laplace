@@ -11,8 +11,10 @@
   楼中楼       GET /x/v2/reply/reply?type=1&oid=<aid>&root=<rpid>
   弹幕 XML     GET https://comment.bilibili.com/<cid>.xml → 快照池
   弹幕分段     GET /x/v2/dm/web/seg.so?type=1&oid=<cid>   → protobuf，补齐 XML 缺失部分
-  动态评论     GET /x/v2/reply?type=17&oid=<dynamic_id>
+  动态评论     GET /x/v2/reply/main?type=<comment_type>&oid=<comment_id_str>
+               （图文 type=11 / 专栏 type=12 / 视频动态 type=1 / 纯文字与转发 type=17；未知类型不猜，留待补查）
   动态列表     GET /x/polymer/web-dynamic/v1/feed/space   → WBI 签名，易被风控（-352/-412）
+  浏览器补查   --ingest-browser <json>                    → 限流/未知类型时导入已登录浏览器只读抓取结果并合并去重
 
 因为动态列表接口风控敏感，「今天有哪些视频/动态」这一步优先由 Agent 用浏览器配方
 （opencli:bilibili/user-videos、opencli:bilibili/feed）导出 JSON 后经 --discovery 传入；
@@ -66,6 +68,47 @@ LAPLACE_HINTS = (
 )
 RETRY_CODES = {-352, -412, -799, -509}  # 风控 / 限流
 STATE_VERSION = 1
+KNOWN_COMMENT_TYPES = {1, 11, 12, 17}
+_DYNAMIC_TYPE_TO_COMMENT_TYPE = {
+    "DYNAMIC_TYPE_AV": 1,
+    "DYNAMIC_TYPE_DRAW": 11,
+    "DYNAMIC_TYPE_ARTICLE": 12,
+    "DYNAMIC_TYPE_WORD": 17,
+    "DYNAMIC_TYPE_FORWARD": 17,
+}
+
+
+def resolve_dynamic_comment_target(meta: dict) -> tuple[int | None, str | None, str]:
+    """解析动态评论的 (comment_type, oid, 说明)。
+
+    B 站动态评论不能一律按 type=17&oid=dynamic_id 请求：
+    - 视频动态（DYNAMIC_TYPE_AV）实际 comment_type=1、oid=aid，与视频页共用同一评论区；
+    - 图文动态（DYNAMIC_TYPE_DRAW）实际 comment_type=11、oid=rid；
+    - 专栏动态（DYNAMIC_TYPE_ARTICLE）实际 comment_type=12、oid=cvid；
+    - 纯文字 / 转发动态（DYNAMIC_TYPE_WORD / DYNAMIC_TYPE_FORWARD）实际 comment_type=17、oid=dynamic_id。
+    无法确定类型或缺少对应对象 ID 时返回 (None, None, reason)，交由调用方保留待查，严禁静默猜成 type=17。
+    """
+    raw_ct = meta.get("comment_type")
+    try:
+        ct = int(raw_ct) if raw_ct not in (None, "") else None
+    except (TypeError, ValueError):
+        ct = None
+    dyn_type = str(meta.get("dynamic_type") or "").strip().upper()
+    if ct is None and dyn_type in _DYNAMIC_TYPE_TO_COMMENT_TYPE:
+        ct = _DYNAMIC_TYPE_TO_COMMENT_TYPE[dyn_type]
+    if ct not in KNOWN_COMMENT_TYPES:
+        return None, None, f"未知评论类型（dynamic_type={dyn_type or '未知'}, comment_type={raw_ct!r}）"
+
+    oid_raw = meta.get("comment_id_str")
+    oid = str(oid_raw).strip() if oid_raw not in (None, "") else ""
+    if not oid:
+        if ct == 1 and meta.get("aid"):
+            oid = str(meta["aid"]).strip()
+        elif ct == 17 and meta.get("dynamic_id"):
+            oid = str(meta["dynamic_id"]).strip()
+    if not oid or not oid.isdigit():
+        return None, None, f"缺少合法评论对象 ID（comment_type={ct}, comment_id_str={oid_raw!r}）"
+    return ct, oid, ""
 
 
 class BiliError(RuntimeError):
@@ -230,16 +273,17 @@ class Client:
     def video_comments(self, aid: int, up_mid: int) -> list[dict]:
         return self._threaded_comments(1, aid, up_mid)
 
-    def dynamic_comments(self, dyn_id: str, up_mid: int) -> list[dict]:
-        return self._threaded_comments(17, dyn_id, up_mid)
+    def dynamic_comments(self, rtype: int, oid: str | int, up_mid: int) -> list[dict]:
+        return self._threaded_comments(rtype, oid, up_mid)
 
     def _threaded_comments(self, rtype: int, oid, up_mid: int) -> list[dict]:
         """按时间全量翻页拉主楼，再展开有回复的主楼。
 
         必须用 /x/v2/reply/main + mode=3 + next 游标：旧的 /x/v2/reply 现在
         不管 ps 传多大都只回 3 条，会把 208 条评论漏成 4 条。
+        视频动态（rtype=1）与视频页共用同一评论区，统一使用 kind="video" 以便跨入口按 rpid 去重。
         """
-        kind = "dynamic" if rtype == 17 else "video"
+        kind = "video" if int(rtype) == 1 else "dynamic"
         pinned: list[dict] = []
         collected: dict[int, dict] = {}
         page = blanks = 0
@@ -613,6 +657,8 @@ def _norm_feed_item(item: dict) -> dict | None:
     if not item:
         return None
     dyn_id = item.get("id_str") or ""
+    basic = item.get("basic") or {}
+    raw_type = str(item.get("type") or "").strip().upper()
     modules = item.get("modules") or {}
     author = modules.get("module_author") or {}
     detail = modules.get("module_dynamic") or {}
@@ -636,15 +682,40 @@ def _norm_feed_item(item: dict) -> dict | None:
         summary = ((major.get("opus") or {}).get("summary")) or {}
         nodes = summary.get("rich_text_nodes") or summary.get("nodes") or []
         desc = "".join(x.get("text", "") for x in nodes if isinstance(x, dict)) or str(summary.get("text") or "")
+
+    comment_type = basic.get("comment_type")
+    comment_id_str = str(basic.get("comment_id_str") or "").strip()
+    if not comment_id_str:
+        if raw_type == "DYNAMIC_TYPE_AV" and archive.get("aid"):
+            comment_id_str = str(archive["aid"])
+        elif raw_type == "DYNAMIC_TYPE_DRAW" and (major.get("draw") or {}).get("id"):
+            comment_id_str = str(major["draw"]["id"])
+        elif raw_type == "DYNAMIC_TYPE_ARTICLE" and article.get("id"):
+            comment_id_str = str(article["id"])
+        elif raw_type in ("DYNAMIC_TYPE_WORD", "DYNAMIC_TYPE_FORWARD") and dyn_id:
+            comment_id_str = dyn_id
+    extra_comment = {}
+    if raw_type:
+        extra_comment["dynamic_type"] = raw_type
+    if comment_type not in (None, ""):
+        try:
+            extra_comment["comment_type"] = int(comment_type)
+        except (TypeError, ValueError):
+            pass
+    if comment_id_str:
+        extra_comment["comment_id_str"] = comment_id_str
+
     if bvid:
         return {
             "type": "video",
             "bvid": bvid,
+            "aid": int(archive["aid"]) if str(archive.get("aid") or "").isdigit() else None,
             "dynamic_id": dyn_id,
             "title": title,
             "desc": desc,
             "pub_ts": _as_ts(pub_ts),
             "url": f"https://www.bilibili.com/video/{bvid}",
+            **extra_comment,
         }
     if dyn_id:
         return {
@@ -654,6 +725,7 @@ def _norm_feed_item(item: dict) -> dict | None:
             "desc": desc,
             "pub_ts": _as_ts(pub_ts),
             "url": f"https://t.bilibili.com/{dyn_id}",
+            **extra_comment,
         }
     return None
 
@@ -762,7 +834,19 @@ def _norm_discovery_entry(entry: dict) -> dict | None:
         hit = re.search(r"t\.bilibili\.com/(\d+)", entry.get("url") or "")
         dyn_id = hit.group(1) if hit else ""
     pub_ts = entry.get("pub_ts") or entry.get("created_ts") or 0
-    if bvid:
+    extra: dict = {}
+    if entry.get("dynamic_type"):
+        extra["dynamic_type"] = str(entry["dynamic_type"]).strip().upper()
+    if entry.get("comment_type") not in (None, ""):
+        try:
+            extra["comment_type"] = int(entry["comment_type"])
+        except (TypeError, ValueError):
+            pass
+    if entry.get("comment_id_str") not in (None, ""):
+        extra["comment_id_str"] = str(entry["comment_id_str"]).strip()
+    if entry.get("aid") not in (None, ""):
+        extra["aid"] = entry["aid"]
+    if bvid and not dyn_id:
         return {
             "type": "video",
             "bvid": bvid,
@@ -771,15 +855,18 @@ def _norm_discovery_entry(entry: dict) -> dict | None:
             "desc": entry.get("desc") or "",
             "pub_ts": _as_ts(pub_ts),
             "url": entry.get("url") or f"https://www.bilibili.com/video/{bvid}",
+            **extra,
         }
     if dyn_id:
         return {
             "type": "dynamic",
             "dynamic_id": dyn_id,
+            "bvid": bvid,
             "title": entry.get("title") or "",
             "desc": entry.get("desc") or "",
             "pub_ts": _as_ts(pub_ts),
             "url": entry.get("url") or f"https://t.bilibili.com/{dyn_id}",
+            **extra,
         }
     return None
 
@@ -839,12 +926,27 @@ def collect(args) -> dict:
     for item in videos:
         feed_map.setdefault("v:" + item["bvid"], item)
     for item in dyn_items:
-        if item.get("type") == "video" and item.get("bvid"):
-            feed_map.setdefault("v:" + item["bvid"], item)
-        elif item.get("dynamic_id"):
+        if item.get("bvid"):
+            feed_map.setdefault(
+                "v:" + item["bvid"],
+                {
+                    "type": "video",
+                    "bvid": item["bvid"],
+                    "aid": item.get("aid"),
+                    "title": item.get("title") or "",
+                    "desc": item.get("desc") or "",
+                    "pub_ts": item.get("pub_ts") or 0,
+                    "url": f"https://www.bilibili.com/video/{item['bvid']}",
+                },
+            )
+        if item.get("dynamic_id"):
             feed_map.setdefault("d:" + item["dynamic_id"], item)
     for bvid in args.bvid or []:
         feed_map.setdefault("v:" + bvid, {"type": "video", "bvid": bvid})
+
+    for bvid, cached in known_v.items():
+        if cached.get("fetch_failed"):
+            feed_map.setdefault("v:" + bvid, cached)
 
     seen: dict = state["seen"]
     now = int(time.time())
@@ -854,6 +956,7 @@ def collect(args) -> dict:
         up_mid = 0
 
     new_items: list[dict] = []
+    pending_targets: list[dict] = []
     scanned_v = scanned_d = 0
 
     # 每晚无人值守：某个目标或某处代码出问题，不该让整轮采集丢掉已抓到的内容
@@ -886,11 +989,29 @@ def collect(args) -> dict:
             scanned_v += 1
             try:
                 info = client.video_info(bvid)
+                if not info:
+                    raise BiliError("视频元信息不可见")
             except BiliError as exc:
-                problems.append(f"视频 {bvid} 元信息失败：{exc}")
-                continue
-            if not info:
-                problems.append(f"视频 {bvid} 不存在或不可见")
+                reason = f"视频 {bvid} 元信息失败：{exc}"
+                problems.append(reason)
+                state["videos"][bvid] = {
+                    **cached,
+                    "bvid": bvid,
+                    "title": cached.get("title") or item.get("title") or bvid,
+                    "pub_ts": pub_ts,
+                    "fetch_failed": True,
+                    "pending_reason": str(exc),
+                    "checked_ts": now,
+                }
+                pending_targets.append(
+                    {
+                        "target": "video",
+                        "id": bvid,
+                        "url": f"https://www.bilibili.com/video/{bvid}",
+                        "title": state["videos"][bvid]["title"],
+                        "reason": str(exc),
+                    }
+                )
                 continue
             aid, cid = info.get("aid"), (info.get("cid") or 0)
             stat = info.get("stat") or {}
@@ -913,20 +1034,37 @@ def collect(args) -> dict:
             )
             items: list[dict] = []
             if args.mode == "backfill" or fresh or grew or cached.get("fetch_failed"):
-                failed = False
+                failed_reasons: list[str] = []
                 try:
-                    items += client.video_comments(aid, up_mid)
+                    comments = client.video_comments(aid, up_mid)
+                    items += comments
+                    visible = sum(1 + len(row.get("replies") or []) for row in comments)
+                    if entry["reply"] > visible:
+                        failed_reasons.append(f"评论统计 {entry['reply']} 条，实际读取 {visible} 条")
                 except BiliError as exc:
                     problems.append(f"视频《{title}》评论失败：{exc}")
-                    failed = True
+                    failed_reasons.append(f"评论失败：{exc}")
                 try:
-                    items += client.danmaku(cid, info.get("duration") or 0)
+                    bullets = client.danmaku(cid, info.get("duration") or 0)
+                    items += bullets
+                    if entry["danmaku"] > len(bullets):
+                        failed_reasons.append(f"弹幕统计 {entry['danmaku']} 条，实际读取 {len(bullets)} 条")
                 except BiliError as exc:
                     problems.append(f"视频《{title}》弹幕失败：{exc}")
-                    failed = True
-                if failed:
+                    failed_reasons.append(f"弹幕失败：{exc}")
+                if failed_reasons:
                     # 数量按列表记，但标记未取全，下一轮必须重试，不能当作已核对
                     entry["fetch_failed"] = True
+                    entry["pending_reason"] = "；".join(failed_reasons)
+                    pending_targets.append(
+                        {
+                            "target": "video",
+                            "id": bvid,
+                            "url": f"https://www.bilibili.com/video/{bvid}",
+                            "title": title,
+                            "reason": entry["pending_reason"],
+                        }
+                    )
             else:
                 entry["cid"] = cached.get("cid", cid)
             state["videos"][bvid] = entry
@@ -963,20 +1101,63 @@ def collect(args) -> dict:
         for dyn_id in sorted(dyn_targets, key=lambda d: -_as_ts(dyn_targets[d].get("pub_ts"))):
             meta = dyn_targets[dyn_id]
             scanned_d += 1
-            try:
-                comments = client.dynamic_comments(dyn_id, up_mid)
-            except BiliError as exc:
-                problems.append(f"动态 {dyn_id} 评论失败：{exc}")
+            ctype, oid, resolve_err = resolve_dynamic_comment_target(meta)
+            if ctype is None or oid is None:
+                problems.append(f"动态 {dyn_id} 留待核查：{resolve_err}")
                 state["dynamics"][dyn_id] = {
                     **meta,
                     "dynamic_id": dyn_id,
                     "comment": int(meta.get("comment") or 0),
                     "fetch_failed": True,
+                    "pending_reason": resolve_err,
                     "checked_ts": now,
                 }
+                pending_targets.append(
+                    {
+                        "target": "dynamic",
+                        "id": dyn_id,
+                        "url": meta.get("url") or f"https://t.bilibili.com/{dyn_id}",
+                        "title": meta.get("title") or _first_line(meta.get("desc")) or f"动态 {dyn_id}",
+                        "reason": resolve_err,
+                    }
+                )
                 continue
-            entry_d = {**meta, "dynamic_id": dyn_id, "comment": len(comments), "checked_ts": now}
+            try:
+                comments = client.dynamic_comments(ctype, oid, up_mid)
+            except BiliError as exc:
+                problems.append(f"动态 {dyn_id} 评论失败：{exc}")
+                state["dynamics"][dyn_id] = {
+                    **meta,
+                    "dynamic_id": dyn_id,
+                    "comment_type": ctype,
+                    "comment_id_str": oid,
+                    "comment": int(meta.get("comment") or 0),
+                    "fetch_failed": True,
+                    "pending_reason": str(exc),
+                    "checked_ts": now,
+                }
+                pending_targets.append(
+                    {
+                        "target": "dynamic",
+                        "id": dyn_id,
+                        "url": meta.get("url") or f"https://t.bilibili.com/{dyn_id}",
+                        "title": meta.get("title") or _first_line(meta.get("desc")) or f"动态 {dyn_id}",
+                        "comment_type": ctype,
+                        "comment_id_str": oid,
+                        "reason": str(exc),
+                    }
+                )
+                continue
+            entry_d = {
+                **meta,
+                "dynamic_id": dyn_id,
+                "comment_type": ctype,
+                "comment_id_str": oid,
+                "comment": len(comments),
+                "checked_ts": now,
+            }
             entry_d.pop("fetch_failed", None)
+            entry_d.pop("pending_reason", None)
             state["dynamics"][dyn_id] = entry_d
             kept = _record(state, comments, seen, now)
             if kept:
@@ -984,13 +1165,15 @@ def collect(args) -> dict:
                     {
                         "target": "dynamic",
                         "dynamic_id": dyn_id,
+                        "comment_type": ctype,
+                        "comment_id_str": oid,
                         "title": meta.get("title") or _first_line(meta.get("desc")) or f"动态 {dyn_id}",
                         "url": meta.get("url") or f"https://t.bilibili.com/{dyn_id}",
                         "laplace_signal": _hint_hit(str(meta.get("title", "")) + " " + str(meta.get("desc", ""))),
                         "items": kept,
                     }
                 )
-                print(f"[动态] {dyn_id} 新增 {len(kept)} 条", file=sys.stderr)
+                print(f"[动态] {dyn_id}（type={ctype}）新增 {len(kept)} 条", file=sys.stderr)
             time.sleep(0.5)
     except Exception as exc:  # noqa: BLE001
         problems.append(f"采集中断，已保留此前抓到的内容：{type(exc).__name__}: {exc}")
@@ -1002,11 +1185,317 @@ def collect(args) -> dict:
         "generated_ts": now,
         "generated_at": _fmt(now),
         "problems": problems,
+        "pending_targets": pending_targets,
         "videos_known": len(state["videos"]),
         "dynamics_known": len(state["dynamics"]),
         "targets_scanned": scanned_v + scanned_d,
         "groups": new_items,
     }
+
+
+def _norm_browser_comment(raw: dict, *, kind: str, sub: bool = False, up_mid: int = 0) -> dict | None:
+    """将浏览器网页抽取的评论规范化为与接口采集一致的结构。缺少 rpid 或正文为空时丢弃。"""
+    if not isinstance(raw, dict):
+        return None
+    rpid = str(raw.get("rpid") or raw.get("id") or "").strip()
+    text = str(raw.get("text") or raw.get("msg") or "").strip()
+    if not rpid or not text:
+        return None
+    sent_ts = _as_ts(raw.get("sent_ts") or raw.get("ctime"))
+    author = str(raw.get("author") or raw.get("user") or "?").strip() or "?"
+    author_mid = str(raw.get("author_mid") or raw.get("mid") or "").strip()
+    is_up = bool(raw.get("is_up")) or (bool(up_mid) and author_mid == str(up_mid)) or author == "拉皇L"
+    node = {
+        "kind": kind,
+        "id": rpid,
+        "author": author,
+        "is_up": is_up,
+        "text": text,
+        "likes": int(raw.get("likes") if raw.get("likes") is not None else (raw.get("like") or 0)),
+        "sent_ts": sent_ts,
+        "sent_at": raw.get("sent_at") or _fmt(sent_ts),
+        "reply_to": str(raw.get("reply_to") or ""),
+        "mentions": list(raw.get("mentions") or []),
+        "pictures": int(raw.get("pictures") or 0),
+        "laplace_mention": _hint_hit(text),
+        "sub": sub,
+    }
+    if not sub:
+        subs: list[dict] = []
+        for s in raw.get("replies") or raw.get("subs") or []:
+            ns = _norm_browser_comment(s, kind=kind, sub=True, up_mid=0)
+            if ns:
+                subs.append(ns)
+        node["replies"] = subs
+    return node
+
+
+def ingest_browser_results(args) -> dict:
+    """导入已登录浏览器只读补查的 JSON，与 state.json 合并去重。
+
+    约束：
+    - 只有 status == "ok" 或 status == "partial" 中实际读到的评论才会写入 seen；
+    - status == "blocked" / "unknown" / "needs_login" 或 status == "partial" 必须保留 fetch_failed=True 与明确原因，
+      避免静默漏掉未显示/未读全的内容；
+    - 视频动态（comment_type == 1）与视频页统一按 kind="video" 写入 seen，避免重复归档。
+    """
+    state_path = Path(args.state_dir) / "state.json"
+    state = load_state(state_path)
+    seen: dict = state["seen"]
+    now = int(time.time())
+    try:
+        up_mid = int(args.mid)
+    except ValueError:
+        up_mid = 0
+
+    payload = json.loads(Path(args.ingest_browser).read_text(encoding="utf-8"))
+    records = payload.get("targets") if isinstance(payload, dict) else payload
+    if not isinstance(records, list):
+        raise BiliError("浏览器补查结果格式错误：顶层应为列表或含 targets 列表的对象")
+
+    problems: list[str] = []
+    pending_targets: list[dict] = []
+    new_items: list[dict] = []
+    summary_rows: list[dict] = []
+
+    for rec in records:
+        if not isinstance(rec, dict):
+            continue
+        target_type = rec.get("target")
+        tid = str(rec.get("id") or rec.get("bvid") or rec.get("dynamic_id") or "").strip()
+        if target_type not in ("video", "dynamic") or not tid:
+            continue
+        status = str(rec.get("status") or "blocked").strip().lower()
+        reason = str(rec.get("reason") or "").strip()
+        title = str(rec.get("title") or tid).strip()
+        url = str(
+            rec.get("url")
+            or (f"https://www.bilibili.com/video/{tid}" if target_type == "video" else f"https://t.bilibili.com/{tid}")
+        )
+
+        if target_type == "video":
+            cached = dict(state["videos"].get(tid) or {})
+            raw_threads = rec.get("threads") or []
+            norm_threads = [
+                n for n in (_norm_browser_comment(t, kind="video", up_mid=up_mid) for t in raw_threads) if n
+            ]
+            reported = rec.get("reported_reply")
+            visible_count = sum(1 + len(t.get("replies") or []) for t in norm_threads)
+            # 若页面宣称评论数大于实际可见数且未明确标记为平台折叠说明，自动降级为 partial 保留证据
+            effective_status = status
+            note = reason
+            if effective_status == "ok" and isinstance(reported, int) and reported > visible_count:
+                effective_status = "partial"
+                note = note or f"页面统计 {reported} 条，实际可见 {visible_count} 条（可能含折叠/未展开项）"
+
+            dms = [d for d in (rec.get("danmaku") or []) if isinstance(d, dict) and d.get("id") and d.get("text")]
+            dm_total = rec.get("reported_danmaku", cached.get("danmaku"))
+            if effective_status == "ok" and (not isinstance(dm_total, int) or dm_total > len(dms)):
+                effective_status = "partial"
+                note = note or "弹幕可见范围尚未核实完整"
+            if effective_status == "ok" and not isinstance(reported, int):
+                effective_status = "partial"
+                note = note or "缺少评论统计，待核实完整性"
+
+            kept: list[dict] = []
+            if effective_status in ("ok", "partial"):
+                kept = _record(state, norm_threads, seen, now)
+                # 弹幕若提供也按同一 seen 去重
+                if dms:
+                    kept.extend(_record(state, [{**d, "kind": "danmaku"} for d in dms], seen, now))
+
+            entry = {
+                **cached,
+                "bvid": tid,
+                "aid": rec.get("aid") or cached.get("aid"),
+                "cid": rec.get("cid") or cached.get("cid") or 0,
+                "title": title or cached.get("title") or tid,
+                "pub_ts": _as_ts(rec.get("pub_ts")) or _as_ts(cached.get("pub_ts")),
+                "duration": rec.get("duration") if rec.get("duration") is not None else (cached.get("duration") or 0),
+                "reply": reported if isinstance(reported, int) else (cached.get("reply") or visible_count),
+                "danmaku": rec.get("reported_danmaku")
+                if isinstance(rec.get("reported_danmaku"), int)
+                else (cached.get("danmaku") or 0),
+                "laplace_signal": _hint_hit((title or "") + " " + str(rec.get("desc") or "")),
+                "checked_ts": now,
+                "last_check_via": "browser",
+                "visible_count": visible_count,
+            }
+            if effective_status == "ok":
+                entry.pop("fetch_failed", None)
+                entry.pop("pending_reason", None)
+            else:
+                entry["fetch_failed"] = True
+                entry["pending_reason"] = note or f"浏览器补查状态：{effective_status}"
+                problems.append(f"视频 {tid} 浏览器补查未完整（{effective_status}）：{entry['pending_reason']}")
+                pending_targets.append(
+                    {
+                        "target": "video",
+                        "id": tid,
+                        "url": url,
+                        "title": entry["title"],
+                        "status": effective_status,
+                        "reason": entry["pending_reason"],
+                    }
+                )
+            state["videos"][tid] = entry
+            if kept:
+                new_items.append(
+                    {
+                        "target": "video",
+                        "bvid": tid,
+                        "aid": entry.get("aid"),
+                        "title": entry["title"],
+                        "url": url,
+                        "laplace_signal": entry["laplace_signal"],
+                        "items": kept,
+                    }
+                )
+            summary_rows.append(
+                {
+                    "target": "video",
+                    "id": tid,
+                    "status": effective_status,
+                    "reported": reported,
+                    "visible": visible_count,
+                    "added": len(kept),
+                    "reason": note,
+                }
+            )
+            continue
+
+        # dynamic
+        cached_d = dict(state["dynamics"].get(tid) or {})
+        merged_meta = {**cached_d, **rec, "dynamic_id": tid}
+        ctype, oid, resolve_err = resolve_dynamic_comment_target(merged_meta)
+        kind = "video" if ctype == 1 else "dynamic"
+        raw_threads = rec.get("threads") or []
+        norm_threads = [n for n in (_norm_browser_comment(t, kind=kind, up_mid=up_mid) for t in raw_threads) if n]
+        reported = rec.get("reported_reply")
+        visible_count = sum(1 + len(t.get("replies") or []) for t in norm_threads)
+
+        effective_status = status
+        note = reason
+        if effective_status == "ok" and (ctype is None or oid is None):
+            effective_status = "unknown"
+            note = note or resolve_err
+        elif effective_status == "ok" and isinstance(reported, int) and reported > visible_count:
+            effective_status = "partial"
+            note = note or f"页面统计 {reported} 条，实际可见 {visible_count} 条（可能含折叠/未展开项）"
+
+        kept = []
+        if effective_status in ("ok", "partial"):
+            kept = _record(state, norm_threads, seen, now)
+
+        entry_d = {
+            **cached_d,
+            "type": cached_d.get("type") or "dynamic",
+            "dynamic_id": tid,
+            "title": title or cached_d.get("title") or _first_line(rec.get("desc")) or f"动态 {tid}",
+            "desc": rec.get("desc") or cached_d.get("desc") or "",
+            "url": url,
+            "pub_ts": _as_ts(rec.get("pub_ts")) or _as_ts(cached_d.get("pub_ts")),
+            "comment": reported if isinstance(reported, int) else visible_count,
+            "checked_ts": now,
+            "last_check_via": "browser",
+            "visible_count": visible_count,
+        }
+        if merged_meta.get("dynamic_type"):
+            entry_d["dynamic_type"] = str(merged_meta["dynamic_type"]).strip().upper()
+        if ctype is not None:
+            entry_d["comment_type"] = ctype
+        if oid is not None:
+            entry_d["comment_id_str"] = oid
+        if effective_status == "ok":
+            entry_d.pop("fetch_failed", None)
+            entry_d.pop("pending_reason", None)
+        else:
+            entry_d["fetch_failed"] = True
+            entry_d["pending_reason"] = note or f"浏览器补查状态：{effective_status}"
+            problems.append(f"动态 {tid} 浏览器补查未完整（{effective_status}）：{entry_d['pending_reason']}")
+            pending_targets.append(
+                {
+                    "target": "dynamic",
+                    "id": tid,
+                    "url": url,
+                    "title": entry_d["title"],
+                    "status": effective_status,
+                    "reason": entry_d["pending_reason"],
+                }
+            )
+        state["dynamics"][tid] = entry_d
+        if kept:
+            new_items.append(
+                {
+                    "target": "dynamic",
+                    "dynamic_id": tid,
+                    "comment_type": ctype,
+                    "comment_id_str": oid,
+                    "title": entry_d["title"],
+                    "url": url,
+                    "laplace_signal": _hint_hit(str(entry_d["title"]) + " " + str(entry_d["desc"])),
+                    "items": kept,
+                }
+            )
+        summary_rows.append(
+            {
+                "target": "dynamic",
+                "id": tid,
+                "comment_type": ctype,
+                "comment_id_str": oid,
+                "status": effective_status,
+                "reported": reported,
+                "visible": visible_count,
+                "added": len(kept),
+                "reason": note,
+            }
+        )
+
+    _prune_seen(seen, now, args.keep_seen_days)
+    save_state(state_path, state)
+    return {
+        "mode": "browser-ingest",
+        "generated_ts": now,
+        "generated_at": _fmt(now),
+        "problems": problems,
+        "pending_targets": pending_targets,
+        "browser_summary": summary_rows,
+        "videos_known": len(state["videos"]),
+        "dynamics_known": len(state["dynamics"]),
+        "targets_scanned": len(summary_rows),
+        "groups": new_items,
+    }
+
+
+def list_pending_targets(state_path: Path) -> list[dict]:
+    """返回 state.json 中所有仍标记 fetch_failed 或缺少评论计数的待查目标。"""
+    state = load_state(state_path)
+    out: list[dict] = []
+    for bvid, meta in sorted(state["videos"].items(), key=lambda kv: -_as_ts(kv[1].get("pub_ts"))):
+        if meta.get("fetch_failed"):
+            out.append(
+                {
+                    "target": "video",
+                    "id": bvid,
+                    "url": f"https://www.bilibili.com/video/{bvid}",
+                    "title": meta.get("title") or bvid,
+                    "reason": meta.get("pending_reason") or "上次采集未完成",
+                }
+            )
+    for dyn_id, meta in sorted(state["dynamics"].items(), key=lambda kv: -_as_ts(kv[1].get("pub_ts"))):
+        if meta.get("fetch_failed") or "comment" not in meta:
+            out.append(
+                {
+                    "target": "dynamic",
+                    "id": dyn_id,
+                    "url": meta.get("url") or f"https://t.bilibili.com/{dyn_id}",
+                    "title": meta.get("title") or _first_line(meta.get("desc")) or f"动态 {dyn_id}",
+                    "comment_type": meta.get("comment_type"),
+                    "comment_id_str": meta.get("comment_id_str"),
+                    "reason": meta.get("pending_reason") or "上次采集未完成",
+                }
+            )
+    return out
 
 
 def _record(state: dict, items: list[dict], seen: dict, now: int) -> list[dict]:
@@ -1055,6 +1544,11 @@ def render_markdown(report: dict) -> str:
     ]
     if report["problems"]:
         lines += ["## 采集告警"] + [f"- {p}" for p in report["problems"]] + [""]
+    if report.get("pending_targets"):
+        lines += ["## 仍待补查目标"]
+        for p in report["pending_targets"]:
+            lines.append(f"- [{p['target']}] {p['id']}（{p.get('title', '')}）— {p.get('reason', '待查')} | {p['url']}")
+        lines.append("")
     if not report["groups"]:
         lines += ["本轮没有新的评论或弹幕。", ""]
     for group in report["groups"]:
@@ -1100,12 +1594,27 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--no-http-discovery", action="store_true", help="只用 --discovery 投喂的目标，不请求动态流接口"
     )
+    parser.add_argument(
+        "--ingest-browser",
+        default="",
+        help="导入已登录浏览器只读补查的 JSON，写入 seen 并生成增量素材（仅对实际读到的条目落盘）",
+    )
+    parser.add_argument(
+        "--list-pending",
+        action="store_true",
+        help="仅输出 state.json 中当前待补查目标清单 JSON，不发起网络请求",
+    )
     parser.add_argument("--json-out", default="", help="原始条目 JSON 落地路径")
     parser.add_argument("--markdown-out", default="", help="素材 Markdown 落地路径")
     args = parser.parse_args(argv)
 
+    if args.list_pending:
+        pending = list_pending_targets(Path(args.state_dir) / "state.json")
+        print(json.dumps(pending, ensure_ascii=False, indent=2))
+        return 0
+
     try:
-        report = collect(args)
+        report = ingest_browser_results(args) if args.ingest_browser else collect(args)
     except BiliError as exc:
         print(f"采集失败：{exc}", file=sys.stderr)
         return 2

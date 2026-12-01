@@ -523,7 +523,7 @@
     "containerStartup": "docker-entrypoint.sh 不构建数据，只检查 gamedata_*.sqlite 与 shared_teams.sqlite 并告警",
     "sharedTeams": "本机 fetch → build → publish；每周检查新增活动",
     "schemaMirror": "python server/sync_chaldea.py 重新生成 server/knowledge/（需要 Chaldea 源码，CHALDEA_SRC_PATH）",
-    "playerFeedback": "Cindy 定时任务每天北京时间 09:00（本机）：scripts/bilibili_feedback/collect.py 匿名只读采集拉皇L（UID 3125055）投稿视频的评论 / 楼中楼 / 弹幕与动态评论，增量去重、限流冷却后下轮重试；再由 Agent 判断是否在讲 Laplace，按需求 / bug / 其他反馈三段写入 docs/feedback/bilibili/daily/。10:00 由独立推进任务只读核查站内差评、归并反馈和复测，BI 日报展示评分与闭环状态。手册见 docs/sop/project-feedback-loop.md"
+    "playerFeedback": "Cindy 定时任务每天北京时间 09:00（本机）：scripts/bilibili_feedback/collect.py 匿名只读采集拉皇L（UID 3125055）投稿视频的评论 / 楼中楼 / 弹幕与动态评论，动态按实际类型及对象 ID 查询，通过已登录浏览器只读补查待查目标并增量去重；再由 Agent 判断是否在讲 Laplace，按需求 / bug / 其他反馈三段写入 docs/feedback/bilibili/daily/。10:00 由独立推进任务只读核查站内差评、归并反馈和复测，BI 日报展示评分与闭环状态。手册见 docs/sop/project-feedback-loop.md"
   },
   "api": [
     {
