@@ -50,6 +50,307 @@ const STORAGE_KEY = "laplace_chat_history";
 let currentSessionId = Date.now().toString(36);
 let chatHistory = []; // 当前会话的消息数组
 
+// === Dialogue Sharing ===
+const shareElement = id => document.getElementById(`share-${id}`);
+const shareDialog = shareElement("dialog");
+const shareButton = shareElement("btn");
+const shareSnapshots = new WeakMap();
+const shareKeyPrefix = "laplace_share:";
+const shareRecords = new Map();
+let shareMode = "";
+let shareChoices = [];
+let sharePreview = [];
+let shareScrollTop = 0;
+let shareBusy = false;
+
+// Project only fields used in the public cards. Never copy an SSE payload or HTML snapshot wholesale.
+const publicList = fields => value => Array.isArray(value)
+  ? value.map(item => projectPublicFields(item, fields)).filter(item => item !== undefined)
+  : undefined;
+const publicStrings = publicList();
+const publicEffects = publicList(["效果", "数值", "对象", "条件", "成长", "持续", "次数", "限定", "触发"]);
+const publicSkills = publicList(["名称", "槽位", "卡色", "范围", "冷却", ["效果", publicEffects]]);
+const publicServants = publicList(["名称", "职阶", "稀有度", "数值", "数据说明", ["基础", ["职阶", "稀有度"]],
+  ["依据", publicStrings], ["命中的宝具", publicStrings], ["技能", publicSkills],
+  ["宝具", value => typeof value === "string" ? value : publicSkills(value)],
+  ["职阶技能", publicSkills], ["附加技能", publicSkills]]);
+const publicTeams = publicList(["来源", "队伍来源区服", "魔术礼装", ["匹配依据", publicStrings],
+  ["国服尚未实装", publicStrings], ["说明", publicStrings],
+  ["编队", publicList(["位置", "从者", "来源", "练度", "礼装", "附加技能", ["冠位礼装", publicStrings]])],
+  ["回合", publicList(["回合", ["操作", publicStrings]])],
+  ["首回合出卡前NP", publicList(["从者", "NP", "本回合宝具"])],
+  ["单场羁绊", ["合计", "说明", ["成员", publicList(["从者", "单场羁绊"])]]]]);
+
+function projectPublicFields(value, fields) {
+  if (!fields) return typeof value === "string" || Number.isFinite(value) ? value : undefined;
+  if (typeof fields === "function") return fields(value);
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const result = {};
+  for (const field of fields) {
+    const [key, shape] = typeof field === "string" ? [field, undefined] : field;
+    const entry = projectPublicFields(value[key], shape);
+    if (entry !== undefined) result[key] = entry;
+  }
+  return result;
+}
+
+function publicShareDisplay(data) {
+  const type = data?.["类型"];
+  const fields = type === "共享队伍"
+    ? ["类型", "数据说明", "结论", ["关卡", ["名称", "敌人数据"]], ["推荐编队", publicTeams], ["说明", publicStrings]]
+    : ["类型", "条件", "总数", ["项目", publicServants]];
+  if (!["共享队伍", "从者", "从者列表", "从者对比"].includes(type)) return undefined;
+  return projectPublicFields(data, fields);
+}
+
+function bindShareMessage(row, { role, text, display }) {
+  if (typeof text !== "string") return;
+  const snapshot = { role, text };
+  const cards = role === "assistant" && publicShareDisplay(display);
+  if (cards) snapshot.display = cards;
+  if (!text.trim() && !snapshot.display) return;
+  shareSnapshots.set(row, snapshot);
+  updateShareEntry();
+}
+
+function shareableRows() {
+  return [...chatMessages.children].filter(row => shareSnapshots.has(row));
+}
+
+function updateShareEntry() {
+  const hasLinks = shareRecords.size > 0;
+  shareButton.hidden = Boolean(shareMode) || !hasLinks && !shareableRows().length;
+  shareButton.disabled = isProcessing && !hasLinks;
+  shareButton.textContent = hasLinks ? "管理分享" : "分享对话";
+  shareElement("new").disabled = shareBusy || isProcessing || !shareableRows().length;
+}
+
+function setShareMode(mode) {
+  shareMode = mode;
+  chatMessages.hidden = mode === "preview";
+  shareElement("preview").hidden = mode !== "preview";
+  shareElement("select-bar").hidden = mode !== "select";
+  shareElement("preview-bar").hidden = mode !== "preview";
+  document.getElementById("chat-input-area").hidden = Boolean(mode);
+  document.querySelector("#app-header .header-actions").inert = Boolean(mode);
+  chatMessages.classList.toggle("share-selecting", mode === "select");
+  for (const { picker } of shareChoices) picker.hidden = mode !== "select";
+  updateShareEntry();
+}
+
+function updateShareSelection() {
+  const count = shareChoices.filter(({ input }) => input.checked).length;
+  shareElement("selection-count").textContent = `已选 ${count} 条`;
+  shareElement("next").disabled = count === 0;
+  shareElement("select-all").textContent = count === shareChoices.length ? "清空" : "全选";
+}
+
+function startShareSelection() {
+  if (isProcessing || shareMode) return;
+  const rows = shareableRows();
+  if (!rows.length) return;
+  shareChoices = rows.map((row, index) => {
+    const message = shareSnapshots.get(row);
+    const picker = document.createElement("label");
+    picker.className = "share-picker";
+    picker.hidden = true;
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.setAttribute("aria-label", `选择第 ${index + 1} 条${message.role === "user" ? "提问" : "回答"}`);
+    input.addEventListener("change", updateShareSelection);
+    picker.append(input);
+    row.append(picker);
+    return { message, picker, input };
+  });
+  shareElement("legacy-note").hidden = !chatMessages.querySelector(".share-legacy-answer");
+  setShareMode("select");
+  updateShareSelection();
+  shareElement("cancel").focus({ preventScroll: true });
+}
+
+function endShareSelection() {
+  const wasPreview = shareMode === "preview";
+  for (const { picker } of shareChoices) picker.remove();
+  shareChoices = [];
+  sharePreview = [];
+  shareElement("preview-messages").replaceChildren();
+  setShareMode("");
+  if (wasPreview) chatContainer.scrollTo({ top: shareScrollTop, behavior: "instant" });
+  shareButton.focus({ preventScroll: true });
+}
+
+function previewShareSelection() {
+  if (shareMode !== "select") return;
+  sharePreview = shareChoices.filter(({ input }) => input.checked).map(({ message }) => message);
+  if (!sharePreview.length) return;
+  let questionSelected = false;
+  const missingQuestion = shareChoices.some(({ input, message }) => {
+    if (message.role === "user") questionSelected = input.checked;
+    return message.role === "assistant" && input.checked && !questionSelected;
+  });
+  shareElement("preview-hint").textContent = missingQuestion
+    ? "有回答未选对应提问，不会自动补入。" : "仅包含已选消息及它们的卡片，按原顺序展示。";
+  shareElement("preview-count").textContent = `${sharePreview.length} 条消息`;
+  shareElement("preview-messages").replaceChildren(ShareRender.renderMessages(sharePreview));
+  shareScrollTop = chatContainer.scrollTop;
+  setShareMode("preview");
+  chatContainer.scrollTo({ top: 0, behavior: "instant" });
+  shareElement("preview-title").focus({ preventScroll: true });
+}
+
+function loadShareRecords() {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(shareKeyPrefix)) continue;
+      const record = JSON.parse(localStorage.getItem(key));
+      const id = key.slice(shareKeyPrefix.length);
+      if (typeof record?.key === "string" && Number.isFinite(record.created)) shareRecords.set(id, record);
+    }
+  } catch { /* Sharing still works while this page is open. */ }
+}
+
+function showShareNotice(message = "") {
+  const notice = shareElement("notice");
+  notice.textContent = message;
+  notice.hidden = !message;
+}
+
+function showSharePanel(name) {
+  for (const panel of ["create", "manage", "revoke"]) shareElement(`${panel}-panel`).hidden = panel !== name;
+  showShareNotice();
+  if (!shareDialog.open) shareDialog.showModal();
+  shareElement(`${name}-panel`).querySelector("button:not(:disabled), select")?.focus();
+}
+
+function updateShareLink() {
+  const id = shareElement("manage-list").value;
+  const url = new URL(`/share/${encodeURIComponent(id)}`, location.origin).href;
+  shareElement("link").value = url;
+  shareElement("open").href = url;
+}
+
+function manageShares(id) {
+  const list = shareElement("manage-list");
+  const records = [...shareRecords].sort((a, b) => b[1].created - a[1].created);
+  list.replaceChildren(...records.map(([publicId, record]) =>
+    new Option(`${new Date(record.created).toLocaleString("zh-CN")} · ${publicId.slice(-6)}`, publicId)));
+  if (shareRecords.has(id)) list.value = id;
+  updateShareLink();
+  showSharePanel("manage");
+}
+
+function setShareBusy(busy) {
+  shareBusy = busy;
+  for (const button of shareDialog.querySelectorAll("button")) button.disabled = busy;
+  if (!busy) updateShareEntry();
+}
+
+async function createShare() {
+  if (shareBusy || shareMode !== "preview" || !sharePreview.length) return;
+  setShareBusy(true);
+  showShareNotice("正在创建链接…");
+  let createdId;
+  let persisted = false;
+  try {
+    const response = await fetch("/api/shares", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: sharePreview }),
+    });
+    if (!response.ok) {
+      showShareNotice(response.status === 413 || response.status === 422
+        ? "所选内容无法分享，请返回预览并减少消息后重试。" : "未能创建链接，请稍后重试。");
+      return;
+    }
+    const { id, revoke_key: key } = await response.json();
+    if (typeof id !== "string" || !id || typeof key !== "string" || !key) throw new Error();
+    const record = { key, created: Date.now() };
+    shareRecords.set(id, record);
+    try {
+      localStorage.setItem(shareKeyPrefix + id, JSON.stringify(record));
+      persisted = true;
+    } catch { /* Tell the sender before leaving the page. */ }
+    createdId = id;
+  } catch {
+    showShareNotice("未能创建链接，请稍后重试。");
+  } finally {
+    setShareBusy(false);
+  }
+  if (createdId) {
+    endShareSelection();
+    manageShares(createdId);
+    if (!persisted) showShareNotice("此浏览器未能保存管理凭据，关闭或刷新页面后可能无法撤销。请在离开前处理这条链接。");
+  }
+}
+
+async function revokeShare() {
+  if (shareBusy) return;
+  const id = shareElement("manage-list").value;
+  const record = shareRecords.get(id);
+  if (!record) return;
+  setShareBusy(true);
+  showShareNotice("正在取消分享…");
+  try {
+    const response = await fetch(`/api/shares/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${record.key}` },
+    });
+    if (!response.ok && response.status !== 404 && response.status !== 410) throw new Error();
+    shareRecords.delete(id);
+    try { localStorage.removeItem(shareKeyPrefix + id); } catch { /* Already revoked on the server. */ }
+    updateShareEntry();
+    if (shareRecords.size) {
+      manageShares();
+      showShareNotice("该链接已失效。");
+    } else {
+      shareDialog.close();
+      showToast("该链接已失效。", "success");
+    }
+  } catch {
+    showShareNotice("未能取消分享，请稍后重试。");
+  } finally {
+    setShareBusy(false);
+  }
+}
+
+function initSharing() {
+  loadShareRecords();
+  updateShareEntry();
+  shareButton.onclick = () => shareRecords.size ? manageShares() : startShareSelection();
+  shareElement("cancel").onclick = endShareSelection;
+  shareElement("select-all").onclick = () => {
+    const all = shareChoices.every(({ input }) => input.checked);
+    for (const { input } of shareChoices) input.checked = !all;
+    updateShareSelection();
+  };
+  shareElement("next").onclick = previewShareSelection;
+  shareElement("back").onclick = () => {
+    setShareMode("select");
+    chatContainer.scrollTo({ top: shareScrollTop, behavior: "instant" });
+    shareElement("next").focus({ preventScroll: true });
+  };
+  shareElement("confirm").onclick = () => showSharePanel("create");
+  shareElement("create").onclick = createShare;
+  shareElement("edit").onclick = shareElement("close").onclick = () => shareDialog.close();
+  shareDialog.addEventListener("cancel", event => { if (shareBusy) event.preventDefault(); });
+  shareElement("manage-list").onchange = () => { updateShareLink(); showShareNotice(); };
+  shareElement("copy").onclick = async () => {
+    const link = shareElement("link");
+    try {
+      await navigator.clipboard.writeText(link.value);
+      showShareNotice("已复制链接。");
+    } catch {
+      link.focus();
+      link.select();
+      showShareNotice("请手动复制选中的链接。");
+    }
+  };
+  shareElement("new").onclick = () => { shareDialog.close(); startShareSelection(); };
+  shareElement("revoke").onclick = () => showSharePanel("revoke");
+  shareElement("keep").onclick = () => showSharePanel("manage");
+  shareElement("confirm-revoke").onclick = revokeShare;
+}
+
 // === Thinking Step Labels ===
 const THINKING_LABELS = {
   // Skill 路由阶段（新）
@@ -165,9 +466,7 @@ function finalizeStreamingContainer(els) {
 // === Send Message (SSE Stream) ===
 async function sendMessage() {
   const text = chatInput.value.trim();
-  if (isProcessing) return;
-
-  if (!text) return;
+  if (isProcessing || shareMode || !text) return;
 
   document.getElementById('supply-banner')?.remove();
   isProcessing = true;
@@ -220,7 +519,8 @@ async function sendMessage() {
     currentAbortController = null;
     isProcessing = false;
     setSendButtonToSend();
-    chatInput.focus();
+    updateShareEntry();
+    if (!shareDialog.open && !shareMode) chatInput.focus();
   }
 }
 
@@ -371,6 +671,7 @@ function handleThinking(data, els) {
 
 // === Handle Clarification Event ===
 function handleClarification(data, els) {
+  els.needsConfirmation = true;
   // 移除骨架屏
   const skel = els.container.querySelector(".skeleton-placeholder");
   if (skel) skel.remove();
@@ -477,10 +778,11 @@ async function sendWithConfirmation(confirmationText, confirmationId) {
 
   // 复用现有的 stream 发送逻辑，携带 confirmation_context + confirmation_id
   const query = originalQuery || chatInput.value.trim();
-  if (!query) return;
+  if (!query || isProcessing || shareMode) return;
 
   isProcessing = true;
   setSendButtonToStop();
+  updateShareEntry();
 
   disableResultActions();
   const els = createStreamingContainer();
@@ -524,7 +826,8 @@ async function sendWithConfirmation(confirmationText, confirmationId) {
     currentAbortController = null;
     isProcessing = false;
     setSendButtonToSend();
-    chatInput.focus();
+    updateShareEntry();
+    if (!shareDialog.open && !shareMode) chatInput.focus();
   }
 }
 
@@ -725,6 +1028,7 @@ function handleStructuredResult(data, els) {
       + resultDetails("查看更多", cards.slice(6).map(renderResultServant).join(""));
   }
   if (!html) return;
+  els.shareDisplay = publicShareDisplay(data);
   els.container.querySelector(".skeleton-placeholder")?.remove();
   els.cardsArea.classList.add("result-area");
   els.cardsArea.classList.remove("stream-hidden");
@@ -808,15 +1112,22 @@ function handleDone(data, els) {
     }
   }
   // clarification 是中间询问步骤，不追加评分按钮
-  const isClarification = data.needs_confirmation === true;
+  const isClarification = data.needs_confirmation === true || els?.needsConfirmation;
   if (els && data.traceId && !isClarification) {
     appendRatingButtons(els.container, data.traceId);
   }
   // 追踪助手回复到历史（保存完整 HTML 快照以保留样式）
-  if (els && !isClarification) {
-    const bubbleEl = els.container.querySelector(".message-bubble");
-    const html = bubbleEl ? bubbleEl.innerHTML : "";
-    chatHistory.push({ role: "assistant", html });
+  if (els?.container.parentElement === chatMessages && !isClarification && !els.failed && !els.saved && data.model !== "error") {
+    els.saved = true;
+    els.replyBody.querySelector(".stream-cursor")?.remove();
+    const html = els.container.querySelector(".message-bubble")?.innerHTML || "";
+    const message = { role: "assistant", html };
+    if (els.accumulatedText.trim() || els.shareDisplay) {
+      message.text = els.accumulatedText;
+      if (els.shareDisplay) message.display = els.shareDisplay;
+      bindShareMessage(els.container, message);
+    }
+    chatHistory.push(message);
     saveSession();
   }
 }
@@ -861,6 +1172,7 @@ function appendRatingButtons(messageEl, traceId) {
 
 // === Handle Error Event ===
 function handleError(data, els) {
+  els.failed = true;
   // 移除骨架屏
   const skel = els.container.querySelector(".skeleton-placeholder");
   if (skel) skel.remove();
@@ -915,6 +1227,7 @@ function appendMessage(role, text, isError = false) {
   `;
 
   chatMessages.appendChild(msg);
+  if (role === "user" && !isError) bindShareMessage(msg, { role, text });
   scrollToBottom();
 }
 
@@ -1149,7 +1462,7 @@ function disableResultActions() {
 
 // Suggestion chips (event delegation)
 document.addEventListener("click", (e) => {
-  if (e.target.classList.contains("chip") && !e.target.disabled && !isProcessing) {
+  if (e.target.classList.contains("chip") && !e.target.disabled && !isProcessing && !shareMode) {
     chatInput.value = e.target.dataset.query;
     sendMessage();
   }
@@ -1159,6 +1472,7 @@ document.addEventListener("click", (e) => {
 document.addEventListener("DOMContentLoaded", () => {
   chatInput.focus();
   createDebugPanel();
+  initSharing();
 });
 
 // === Debug Panel (Ctrl+D, localhost only) ===
@@ -1399,10 +1713,13 @@ function restoreSession(sessionId) {
         </div>
       `;
       chatMessages.appendChild(div);
+      if (typeof msg.text === "string") bindShareMessage(div, msg);
+      else div.classList.add("share-legacy-answer");
     } else {
       appendMessage(msg.role, msg.text);
     }
   }
+  updateShareEntry();
   disableResultActions();
   if (session.messages.at(-1)?.role === "assistant") {
     chatMessages.lastElementChild?.querySelectorAll("[data-result-action]").forEach(button => { button.disabled = false; });
@@ -1448,6 +1765,7 @@ document.getElementById("new-chat-btn").addEventListener("click", () => {
   currentSessionId = Date.now().toString(36);
   if (typeof refreshImportState === "function") refreshImportState(); // 持有数据按会话隔离
   appendWelcomeMessage();
+  updateShareEntry();
 });
 
 document.getElementById("clear-btn").addEventListener("click", () => {
@@ -1457,6 +1775,7 @@ document.getElementById("clear-btn").addEventListener("click", () => {
   currentSessionId = Date.now().toString(36);
   if (typeof refreshImportState === "function") refreshImportState(); // 持有数据按会话隔离
   appendWelcomeMessage();
+  updateShareEntry();
 });
 
 document.getElementById("history-btn").addEventListener("click", () => {

@@ -30,6 +30,8 @@ from server.admin.routes import router as admin_routes_router
 from server.logger import bind_trace_id, find_trace, read_trace_summaries, read_traces
 from server.pipeline import ChatResponse, handle_skill_mode, resume_skill_mode, stream_chat_events
 from server.rate_limiter import RateLimitMiddleware
+from server.shares import ShareRateLimitMiddleware
+from server.shares import router as shares_router
 
 app = FastAPI(
     title="Laplace API",
@@ -40,6 +42,7 @@ app = FastAPI(
 # ── Admin 路由挂载 ──
 app.include_router(auth_router, prefix="/api/admin")
 app.include_router(admin_routes_router, prefix="/api/admin")
+app.include_router(shares_router)
 
 # CORS — 从环境变量读取白名单（默认仅本地开发）
 _default_origins = "http://localhost:8000,http://127.0.0.1:8000"
@@ -59,6 +62,13 @@ app.add_middleware(
     max_requests=_rate_limit,
     global_max_requests=_rate_limit_global,
     paths=["/api/chat", "/api/chat/stream"],
+)
+# Anonymous shares have a separate budget from LLM queries.
+app.add_middleware(
+    ShareRateLimitMiddleware,
+    max_requests=int(os.getenv("SHARE_RATE_LIMIT_PER_MINUTE", "30")),
+    global_max_requests=int(os.getenv("SHARE_RATE_LIMIT_GLOBAL_PER_MINUTE", "300")),
+    paths=["/api/shares"],
 )
 
 

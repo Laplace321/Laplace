@@ -2127,3 +2127,92 @@ body {
 .result-actions .chip { min-height: 36px; }
 .result-actions .chip:focus-visible { outline: 2px solid var(--cyan); outline-offset: -3px; }
 .result-actions .chip:disabled { opacity: .58; cursor: default; transform: none; }
+
+/* Dialogue share: inline checkboxes, then the read-only transcript. */
+#share-btn[hidden], #chat-messages[hidden], #chat-input-area[hidden],
+.share-picker[hidden], .share-bar[hidden], .share-preview[hidden] { display: none; }
+
+.share-control {
+  min-height: 36px;
+  padding: 5px 11px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.share-control:hover:not(:disabled) { border-color: var(--ink); }
+.share-control.share-primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.share-control.share-danger { color: var(--err); }
+.share-control:disabled { opacity: .55; cursor: default; }
+.share-control:focus-visible, .share-picker input:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+#share-btn { min-height: 32px; padding-inline: 7px; }
+
+.share-picker {
+  flex: 0 0 28px;
+  align-self: flex-start;
+  display: grid;
+  place-items: center;
+  min-height: 36px;
+  cursor: pointer;
+}
+.share-picker input { width: 18px; height: 18px; accent-color: var(--ink); cursor: pointer; }
+.share-selecting .message:has(.share-picker) { gap: clamp(4px, 1.4vw, 14px); }
+.share-selecting .message:has(.share-picker) .message-content { max-width: calc(100% - 90px); }
+.share-selecting .message:has(.share-picker input:checked) .message-bubble { outline: 2px solid var(--gold-deep); }
+.share-selecting .rating-group, .share-selecting .result-actions,
+.share-selecting .clarification-btn-row, .share-selecting .clarification-input-row,
+.share-selecting #supply-banner { display: none; }
+.share-selecting .clarification-divider { display: none; }
+
+.share-bar { flex-shrink: 0; background: var(--paper); border-top: 1px solid var(--rule); }
+.share-bar-inner {
+  max-width: 880px;
+  margin: auto;
+  padding: 10px var(--space-lg) max(10px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+#share-selection-count, #share-preview-count { margin-left: auto; }
+#share-legacy-note { flex-basis: 100%; color: var(--ink-soft); }
+.share-preview { gap: var(--space-sm); }
+#share-preview-hint { color: var(--ink-soft); }
+
+#share-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 24px;
+  width: min(480px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  border: 1px solid var(--rule);
+  border-top: 3px solid var(--gold);
+  background: var(--paper);
+  color: var(--ink);
+}
+#share-dialog::backdrop { background: rgba(6, 21, 53, .45); }
+#share-dialog h2 { margin: 0 35px 12px 0; font-size: 20px; }
+#share-dialog p { margin: 0 0 12px; font-size: 14px; }
+#share-dialog label { display: block; margin-top: 10px; font-size: 13px; }
+#share-dialog input, #share-dialog select {
+  width: 100%;
+  padding: 7px;
+  border: 1px solid var(--rule);
+  color: var(--ink);
+  background: var(--paper-2);
+  font: inherit;
+}
+.share-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+#share-dialog p#share-notice { margin: 10px 0 0; color: var(--ink-soft); }
+
+@media (max-width: 480px) {
+  .share-selecting .message:has(.share-picker) .message-content { max-width: calc(100% - 74px); }
+  #share-dialog { padding: 16px; }
+}

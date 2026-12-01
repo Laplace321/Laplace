@@ -43,3 +43,6 @@ pyproject.toml
 server/data/raw/
 server/data/gamedata_*
 server/data/.gamedata_sync.lock
+
+# Anonymous dialogue snapshots belong only on the runtime data volume.
+server/data/shares.sqlite*

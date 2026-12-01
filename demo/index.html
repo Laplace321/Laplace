@@ -9,7 +9,8 @@
   <link rel="preconnect" href="https://fonts.loli.net" crossorigin>
   <link rel="preconnect" href="https://gstatic.loli.net" crossorigin>
   <link href="https://fonts.loli.net/css2?family=Cinzel:wght@400;600;700&family=Cormorant+Garamond:ital,wght@0,500;0,700;1,500;1,700&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=33">
+  <link rel="stylesheet" href="style.css?v=34">
+  <link rel="stylesheet" href="share.css?v=1">
   <script src="marked.min.js"></script>
 </head>
 <body>
@@ -28,6 +29,7 @@
         <span id="model-name">Ready</span>
       </div>
       <div class="header-actions">
+        <button id="share-btn" class="share-control" type="button" hidden>分享对话</button>
         <button id="new-chat-btn" class="icon-btn" title="新建对话">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -70,7 +72,29 @@
     <div class="chat-messages" id="chat-messages">
       <!-- Welcome message will be injected by app.js -->
     </div>
+    <section class="chat-messages share-preview" id="share-preview" aria-labelledby="share-preview-title" hidden>
+      <h2 id="share-preview-title" tabindex="-1">分享预览</h2>
+      <p id="share-preview-hint"></p>
+      <div class="share-transcript" id="share-preview-messages"></div>
+    </section>
   </main>
+
+  <section class="share-bar" id="share-select-bar" aria-label="选择分享消息" hidden>
+    <div class="share-bar-inner">
+      <p id="share-legacy-note" hidden>旧版回答未保存可分享的原文，无法选中。</p>
+      <button class="share-control" id="share-cancel" type="button">取消</button>
+      <button class="share-control" id="share-select-all" type="button">全选</button>
+      <span id="share-selection-count" role="status"></span>
+      <button class="share-control share-primary" id="share-next" type="button">下一步</button>
+    </div>
+  </section>
+  <section class="share-bar" id="share-preview-bar" aria-label="确认分享内容" hidden>
+    <div class="share-bar-inner">
+      <button class="share-control" id="share-back" type="button">返回选择</button>
+      <span id="share-preview-count"></span>
+      <button class="share-control share-primary" id="share-confirm" type="button">创建链接</button>
+    </div>
+  </section>
 
   <!-- Chat Input -->
   <div id="chat-input-area">
@@ -98,6 +122,41 @@
       <span class="disclaimer">本项目为个人学习与技术验证用途，处于内部测试阶段，尚未正式上线运营。数据来源于第三方开源 API，内容仅供参考，不构成任何商业服务。本站与 TYPE-MOON / Lasengle / Aniplex 无任何关联。</span>
     </div>
   </div>
+
+  <dialog id="share-dialog" aria-labelledby="share-dialog-title">
+    <h2 id="share-dialog-title">分享对话</h2>
+    <button class="help-close-btn" id="share-close" type="button" aria-label="关闭分享">&times;</button>
+    <section id="share-create-panel" hidden>
+      <p>拿到链接的人都能看到并转发你选择的内容。请确认没有账号信息或其他不愿公开的内容。</p>
+      <div class="share-dialog-actions">
+        <button class="share-control" id="share-edit" type="button">返回预览</button>
+        <button class="share-control share-primary" id="share-create" type="button">确认创建公开链接</button>
+      </div>
+    </section>
+    <section id="share-manage-panel" hidden>
+      <p>请在创建链接的浏览器中管理分享。清除浏览器数据后可能无法撤销。</p>
+      <label for="share-manage-list">已创建的分享</label>
+      <select id="share-manage-list"></select>
+      <label for="share-link">公开链接</label>
+      <input id="share-link" readonly>
+      <div class="share-dialog-actions">
+        <a class="share-control" id="share-open" target="_blank" rel="noopener noreferrer">打开分享页</a>
+        <button class="share-control share-primary" id="share-copy" type="button">复制链接</button>
+      </div>
+      <div class="share-dialog-actions">
+        <button class="share-control" id="share-new" type="button">另选消息</button>
+        <button class="share-control share-danger" id="share-revoke" type="button">取消这条分享</button>
+      </div>
+    </section>
+    <section id="share-revoke-panel" hidden>
+      <p>取消后，已发出的链接会失效，但无法收回他人已经复制的内容。</p>
+      <div class="share-dialog-actions">
+        <button class="share-control" id="share-keep" type="button">保留链接</button>
+        <button class="share-control share-danger" id="share-confirm-revoke" type="button">确认取消分享</button>
+      </div>
+    </section>
+    <p id="share-notice" role="status" hidden></p>
+  </dialog>
 
   <!-- Support Modal -->
   <dialog id="support-overlay" aria-labelledby="support-title">
@@ -135,6 +194,7 @@
     </div>
   </dialog>
 
-  <script src="app.js?v=39"></script>
+  <script src="share-render.js?v=1"></script>
+  <script src="app.js?v=40"></script>
 </body>
 </html>

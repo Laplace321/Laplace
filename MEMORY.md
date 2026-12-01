@@ -12,6 +12,8 @@
 2. **多语言 UI 本地化支持 (I18n)**: 按照系统本地的语言（Locale）做显示。
 3. **更多查询维度的支持**: 增加指令卡性能、宝具 NP 回收等进阶硬核数值查询。
 
+- **WEB-02 对话分享**：Laplace 已确认原位勾选、精确预览、匿名快照和本地密钥撤销。待集成验收，未发布；见[项目管理](docs/PROJECT_MANAGEMENT.md#web-02-对话分享)。
+
 ## 活跃问题 & 注意事项
 
 - **macOS pip 外部管理**: 需使用 `python3 -m venv .venv` 创建虚拟环境
@@ -68,6 +70,7 @@
 | 042 | [配队推荐以 Chaldea 共享队伍为主、模拟器兜底；收集范围与增益口径](docs/adr/ADR-042-shared-teams-first.md) | 2026-11-29 | 已决策 |
 | 044 | [知识库：黑话只做用语展开、剧情用官方剧本、攻略并入、并行多步](docs/adr/ADR-044-knowledge-base.md) | 2026-11-29 | 已决策 |
 | 046 | [共享队伍逐槽筛选与实战职责依据](docs/adr/ADR-046-shared-team-member-constraints.md) | 2026-12-01 | 已上线（v1.0.6，`3df758d`） |
+| 047 | [对话分享使用匿名且可撤销的独立快照](docs/adr/ADR-047-dialogue-sharing.md) | 2026-12-02 | 已采纳，待集成验收 |
 
 ## 技术备忘
 

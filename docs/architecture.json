@@ -1,6 +1,14 @@
 {
   "version": "1.0.8",
   "supportFlow": "L7：首页通知或页脚 → 本站说明 → B 站 UP 主空间；不连接支付服务，不记录充电结果。",
+  "dialogueSharing": {
+    "status": "已采纳，待集成验收",
+    "flow": ["L7 在原对话逐条勾选", "预览原顺序的选中消息及其卡片", "匿名创建独立快照", "接收页按公开 ID 只读渲染"],
+    "snapshot": "所选玩家／助手消息原文及所选回答的展示卡片；预览与接收使用同一公开展示模型；不含未选内容或私有会话信息。",
+    "boundary": "公开 ID 与创建浏览器本地持有的撤销密钥分离；不查询私有会话，不经 L6 或 LLM，不建立搜索索引。",
+    "decision": "docs/adr/ADR-047-dialogue-sharing.md",
+    "audit": "docs/audits/dialogue-sharing.md"
+  },
   "llmCallBudgets": {"completionAttemptSeconds": 16, "completionTotalSeconds": 40, "streamFirstTextSeconds": 12, "streamIdleSeconds": 15, "streamTotalSeconds": 50, "fallbackBeforeTextOnly": true, "tracePhase": "llm_attempt"},
   "lastUpdated": "2026-12-02",
   "system": {
@@ -543,6 +551,30 @@
       "path": "/api/chat/resume",
       "auth": "无",
       "desc": "从 pending 澄清恢复"
+    },
+    {
+      "method": "POST",
+      "path": "/api/shares",
+      "auth": "匿名",
+      "desc": "创建已确认快照，返回公开 ID 与独立撤销密钥"
+    },
+    {
+      "method": "GET",
+      "path": "/api/shares/{id}",
+      "auth": "公开 ID",
+      "desc": "读取所选内容快照；撤销后不可读"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/shares/{id}",
+      "auth": "创建浏览器本地持有的撤销密钥",
+      "desc": "撤销链接"
+    },
+    {
+      "method": "GET",
+      "path": "/share/{id}",
+      "auth": "公开 ID",
+      "desc": "公开只读接收页，禁止搜索索引"
     },
     {
       "method": "POST",
@@ -1152,6 +1184,12 @@
       "title": "公开数据回答缓存",
       "path": "docs/adr/ADR-045-public-answer-cache.md",
       "status1_0": "有效（已上线）"
+    },
+    {
+      "id": "ADR-047",
+      "title": "对话分享使用匿名且可撤销的独立快照",
+      "path": "docs/adr/ADR-047-dialogue-sharing.md",
+      "status1_0": "已采纳，待集成验收"
     }
   ],
   "docs": {

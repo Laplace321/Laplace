@@ -585,11 +585,17 @@ python server/sync_chaldea.py                                   # 从 Chaldea �
 <p>项目维护闭环：Cindy 09:00 采集 B 站反馈。动态按实际评论类型及对象 ID 查询，未完成目标由已登录浏览器只读补查并按条去重，10:00 核查站内差评、归并项目待办并复测。BI 日报展示评分与闭环进度。通过 develop 验收的变更经 Laplace 确认后上线，再按原问法验证。详见 <a href="sop/project-feedback-loop.md">反馈与交付闭环</a>。</p>
 
 <h2 id="api">13. API 端点</h2>
+<h3>对话分享（WEB-02，待集成验收）</h3>
+<p>L7：原对话逐条勾选 → 精确预览 → 匿名创建独立快照 → 接收页只读渲染。快照只含选中的玩家／助手消息原文与对应回答卡片，保持原顺序，不含未选内容或私有会话信息。撤销密钥只交给创建端并由创建浏览器本地持有，与公开 ID 分离。分享链路不读原会话、不经 L6 编排或 LLM，也不建立搜索索引。见 <a href="adr/ADR-047-dialogue-sharing.md">ADR-047</a> 与 <a href="audits/dialogue-sharing.md">验收矩阵</a>。</p>
 <table>
 <tr><th>方法</th><th>路径</th><th>说明</th><th>鉴权</th></tr>
 <tr><td>GET</td><td><code>/api/chat/stream</code></td><td>SSE 对话（前端主路径）；参数 <code>message</code>、<code>confirmation_context</code>、<code>session_id</code>（<code>preset_name</code> / <code>confirmation_id</code> 仅为兼容保留，已不使用）</td><td>限流</td></tr>
 <tr><td>POST</td><td><code>/api/chat</code></td><td>JSON 对话，返回 <code>ChatResponse</code>（请求中 <code>mode</code> / <code>preset_name</code> / <code>params</code> / <code>response_skill</code> 为兼容字段，已不使用）</td><td>限流</td></tr>
 <tr><td>POST</td><td><code>/api/chat/resume</code></td><td>从 pending 澄清状态恢复（<code>session_id</code> + <code>message</code>）</td><td>—</td></tr>
+<tr><td>POST</td><td><code>/api/shares</code></td><td>创建已确认快照，返回公开 ID 与独立撤销密钥</td><td>匿名</td></tr>
+<tr><td>GET</td><td><code>/api/shares/{id}</code></td><td>读取所选内容快照；撤销后不可读</td><td>公开 ID</td></tr>
+<tr><td>DELETE</td><td><code>/api/shares/{id}</code></td><td>撤销链接</td><td>创建浏览器本地持有的撤销密钥</td></tr>
+<tr><td>GET</td><td><code>/share/{id}</code></td><td>公开只读接收页，禁止搜索索引</td><td>公开 ID</td></tr>
 <tr><td>POST</td><td><code>/api/rate</code></td><td>回答评分 bad / ok / good，同步刷新 BI 索引</td><td>—</td></tr>
 <tr><td>POST</td><td><code>/api/track</code></td><td>前端埋点，写入追踪日志（<code>frontend_*</code>）</td><td>—</td></tr>
 <tr><td>GET</td><td><code>/api/health</code></td><td>健康检查（含模型可用性，<code>ok</code> / <code>degraded</code>）</td><td>—</td></tr>
@@ -800,6 +806,7 @@ python server/sync_chaldea.py                                   # 从 Chaldea �
 <tr><td><a href="adr/ADR-041-knowledge-retrieval.md">ADR-041</a></td><td>知识检索——黑话 llm-wiki + BM25，剧情 RAG</td><td>已决策未实施（1.x）</td></tr>
 <tr><td><a href="adr/ADR-042-shared-teams-first.md">ADR-042</a></td><td>配队推荐以 Chaldea 共享队伍为主，模拟器为兜底</td><td>有效（1.0 只用共享队伍）</td></tr>
 <tr><td><a href="adr/ADR-045-public-answer-cache.md">ADR-045</a></td><td>公开数据回答缓存</td><td>有效（已上线）</td></tr>
+<tr><td><a href="adr/ADR-047-dialogue-sharing.md">ADR-047</a></td><td>对话分享使用匿名且可撤销的独立快照</td><td>已采纳，待集成验收</td></tr>
 </table>
 
 <h3>相关文档</h3>
