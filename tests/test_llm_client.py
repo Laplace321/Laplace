@@ -548,3 +548,25 @@ def test_obao_invalid_argument_downgrades_and_is_remembered(monkeypatch):
         )
         assert result["_response_format"] == "json_object"
     assert formats == ["json_schema", "json_object", "json_object"]  # 第二次直接用 JSON 模式
+
+
+@pytest.mark.parametrize("legacy_options", [False, True])
+def test_dashscope_stream_appends_only_new_text(monkeypatch, legacy_options):
+    def generate(**kwargs):
+        if legacy_options and "stream_options" in kwargs:
+            raise TypeError("stream_options unsupported")
+        pieces = ["出", "云阿国", "是术阶", "。"]
+        if not kwargs.get("incremental_output"):
+            pieces = ["".join(pieces[:end]) for end in range(1, len(pieces) + 1)]
+        return iter(
+            SimpleNamespace(output=SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=p))]))
+            for p in pieces
+        )
+
+    monkeypatch.setattr("server.llm.adapters.dashscope_adapter.Generation.call", generate)
+    adapter = DashscopeAdapter(name="dashscope", api_key="test", base_url="")
+
+    async def answer():
+        return "".join([text async for text in adapter.chat_completion_stream("qwen-plus", "", "介绍下出云阿国")])
+
+    assert asyncio.run(answer()) == "出云阿国是术阶。"

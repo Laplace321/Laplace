@@ -56,6 +56,9 @@ class DashscopeAdapter(BaseLLMAdapter):
             "stream": stream,
             "request_timeout": DASHSCOPE_REQUEST_TIMEOUT_SECONDS,
         }
+        if stream:
+            # SSE 调用方逐段追加正文，要求 SDK 每次只返回新增文字。
+            kwargs["incremental_output"] = True
         if response_format is not None:
             kwargs["response_format"] = response_format
         if tools is not None:
