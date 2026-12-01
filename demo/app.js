@@ -94,12 +94,16 @@ function projectPublicFields(value, fields) {
   return result;
 }
 
+const publicCraftEssences = publicList(["名称", "稀有度", "数值", ["基础", ["稀有度", "满级ATK", "满级HP"]],
+  ["依据", publicStrings], ["礼装效果", publicList(["名称", "版本", ["效果", publicEffects]])]]);
+
 function publicShareDisplay(data) {
   const type = data?.["类型"];
+  const isCe = ["礼装", "礼装列表", "礼装对比"].includes(type);
   const fields = type === "共享队伍"
     ? ["类型", "数据说明", "结论", ["关卡", ["名称", "敌人数据"]], ["推荐编队", publicTeams], ["说明", publicStrings]]
-    : ["类型", "条件", "总数", ["项目", publicServants]];
-  if (!["共享队伍", "从者", "从者列表", "从者对比"].includes(type)) return undefined;
+    : ["类型", "条件", "总数", ["项目", isCe ? publicCraftEssences : publicServants]];
+  if (!isCe && !["共享队伍", "从者", "从者列表", "从者对比"].includes(type)) return undefined;
   return projectPublicFields(data, fields);
 }
 

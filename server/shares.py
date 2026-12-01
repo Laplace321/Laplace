@@ -65,6 +65,22 @@ _TEAM = {
 _SERVANT_DISPLAY = {"类型": _TEXT, "条件": _TEXT, "总数": int, "项目": [_SERVANT]}
 _DISPLAY = {
     **dict.fromkeys(("从者", "从者列表", "从者对比"), _SERVANT_DISPLAY),
+    **dict.fromkeys(
+        ("礼装", "礼装列表", "礼装对比"),
+        {
+            "类型": _TEXT,
+            "条件": _TEXT,
+            "总数": int,
+            "项目": [
+                {
+                    **dict.fromkeys(("名称", "稀有度", "数值"), _TEXT),
+                    "基础": dict.fromkeys(("稀有度", "满级ATK", "满级HP"), _TEXT),
+                    "依据": _TEXTS,
+                    "礼装效果": [{"名称": _TEXT, "版本": _TEXT, "效果": [_EFFECT]}],
+                }
+            ],
+        },
+    ),
     "共享队伍": {
         "类型": _TEXT,
         "关卡": {"名称": _TEXT, "敌人数据": _TEXT},

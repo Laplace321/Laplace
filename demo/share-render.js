@@ -177,6 +177,23 @@ window.ShareRender = (() => {
     return card;
   }
 
+  function craftEssenceCard(row) {
+    const card = node('article', 'share-card');
+    card.append(node('h3', null, row['名称']));
+    const base = row['基础'];
+    paragraph(card, join([base?.['稀有度'] || row['稀有度'],
+      base?.['满级ATK'] != null ? `ATK ${text(base['满级ATK'])}` : '',
+      base?.['满级HP'] != null ? `HP ${text(base['满级HP'])}` : '']));
+    paragraph(card, row['数值'], 'share-summary');
+    list(card, row['依据']);
+    for (const effect of rows(row['礼装效果'])) {
+      const body = node('div');
+      list(body, rows(effect['效果']).map(item => join(['效果','数值','对象','条件','成长','持续','次数','限定','触发'].map(key => item[key]))));
+      section(card, join([effect['名称'], effect['版本']]) || '礼装效果', body);
+    }
+    return card;
+  }
+
   function renderDisplay(data) {
     const cards = node("div", "share-results");
     if (!record(data)) return cards;
@@ -188,21 +205,23 @@ window.ShareRender = (() => {
       paragraph(cards, data["结论"], "share-summary");
       rows(data["推荐编队"]).forEach((team, index) => teamCard(team, index, cards));
       list(cards, data["说明"]);
-    } else if (["从者", "从者列表", "从者对比"].includes(type)) {
+    } else if (["从者", "从者列表", "从者对比", "礼装", "礼装列表", "礼装对比"].includes(type)) {
       const entries = rows(data["项目"]);
-      const compare = type === "从者对比";
+      const compare = type.endsWith('对比');
+      const isCe = type.startsWith('礼装');
+      const render = isCe ? craftEssenceCard : servantCard;
       if (!entries.length) return cards;
       const count = data["总数"];
       if (Number.isInteger(count)) {
-        paragraph(cards, `符合条件共 ${count} 位${entries.length < count ? `，本次列出 ${entries.length} 位` : ""}`);
+        paragraph(cards, `符合条件共 ${count} ${isCe ? '张' : '位'}${entries.length < count ? `，本次列出 ${entries.length} ${isCe ? '张' : '位'}` : ""}`);
       }
       paragraph(cards, data["条件"]);
       const grid = node("div", compare ? "share-compare" : "share-profiles");
-      grid.append(...(compare ? entries : entries.slice(0, 6)).map(row => servantCard(row, compare)));
+      grid.append(...(compare ? entries : entries.slice(0, 6)).map(row => render(row, compare)));
       cards.append(grid);
       if (!compare && entries.length > 6) {
         const more = node("div", "share-card share-profiles");
-        more.append(...entries.slice(6).map(row => servantCard(row, false)));
+        more.append(...entries.slice(6).map(row => render(row, false)));
         disclosure(cards, "查看更多", more);
       }
     }
