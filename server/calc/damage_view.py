@@ -23,7 +23,7 @@ from server.calc.np_view import POSITIONS, resolve_mystic_code
 from server.gamedata.entity_view import _reverse, entity_label, resolve_entity
 from server.gamedata.model import Enemy, Quest
 from server.gamedata.naming import Naming
-from server.gamedata.query import AmbiguousQuery, NotFound, QueryError, find_quests
+from server.gamedata.query import NotFound, QueryError, choose_candidate, find_quests
 from server.gamedata.store import FactStore
 
 DEFAULT_FOU = 1000
@@ -73,9 +73,15 @@ def resolve_battle_quest(
     usable = [q for q in exact if q.phases_with_enemies and (phase is None or phase in q.phases_with_enemies)]
     if not usable:
         raise QueryError(f"关卡「{exact[0].name}」没有敌人明细（可能是剧情关卡或尚未同步）")
-    labels = list(dict.fromkeys(f"{q.name}（{q.war_name}）" for q in usable))
-    if len(labels) > 1:
-        raise AmbiguousQuery(f"「{name}」对应多个关卡", [(str(i), lb) for i, lb in enumerate(labels[:10])])
+    distinct = {}
+    for q in usable:
+        q = q
+        distinct.setdefault(f"{q.name}（{q.war_name}）", q)
+    if len(distinct) > 1:
+        choices = [(str(q.id), label) for label, q in list(distinct.items())[:10]]
+        key = choose_candidate("battle_quest", name, f"「{name}」对应多个关卡", choices)
+        q = next(q for q in usable if str(q.id) == key)
+        return q, phase or max(q.phases_with_enemies)
     q = usable[0]
     return q, phase or max(q.phases_with_enemies)
 

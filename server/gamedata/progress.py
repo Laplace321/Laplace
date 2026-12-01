@@ -20,8 +20,9 @@ _GREEK = {"zeta": "ζ", "epsilon": "ε", "delta": "δ", "gamma": "γ", "beta": "
 class PillarNotSpecified(ValueError):
     """说了活动但没说是哪个据点。candidates：(关卡 ID, 说明)。"""
 
-    def __init__(self, group: str, candidates: list[tuple[int, str]]):
+    def __init__(self, group: str, candidates: list[tuple[int, str]], *, query: str = ""):
         super().__init__(f"「{group}」共有 {len(candidates)} 个关卡")
+        self.query = query
         self.group = group
         self.candidates = candidates
 
@@ -91,7 +92,12 @@ def resolve_progress_quest(text: str) -> tuple[str, int] | None:
         cands = [
             (int(p["追忆战"][tier]) if tier else int(p["决断战"]), pillar_label(p, tier)) for p in pillars.values()
         ]
-        raise PillarNotSpecified(group, cands)
+        from server.gamedata.selection import selected_key
+
+        key = selected_key("pillar", text, [(str(key), label) for key, label in cands])
+        if key is not None:
+            return group, int(key)
+        raise PillarNotSpecified(group, cands, query=text)
     p = pillars[num]
     return group, int(p["追忆战"][tier]) if tier else int(p["决断战"])
 

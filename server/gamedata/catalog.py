@@ -307,7 +307,13 @@ class EffectCatalog:
         """按效果键或中文别名解析效果；一词多义且声明为 clarify 时抛 AmbiguousEffectName；找不到时报错。"""
         lowered = name.strip().lower()
         if self.alias_resolution.get(lowered) == "clarify" and lowered in self._alias_owners:
-            raise AmbiguousEffectName(name, [self.effects[k] for k in self._alias_owners[lowered]])
+            from server.gamedata.selection import selected_key
+
+            candidates = [self.effects[k] for k in self._alias_owners[lowered]]
+            key = selected_key("effect", name, [(c.key, c.name_zh) for c in candidates])
+            if key is not None:
+                return self.effects[key]
+            raise AmbiguousEffectName(name, candidates)
         curated = self._alias_owners.get(lowered)
         key = curated[0] if curated else (self._alias_index.get(lowered) if self._alias_index else None)
         if key is None and name in self.effects:

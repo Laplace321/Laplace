@@ -7,7 +7,7 @@ from server.calc.bond_solver import Box, SolverError, solve_max_bond
 from server.gamedata.entity_view import entity_label, resolve_entity
 from server.gamedata.model import Quest
 from server.gamedata.naming import Naming
-from server.gamedata.query import AmbiguousQuery, NotFound, QueryError, find_quests
+from server.gamedata.query import NotFound, QueryError, choose_candidate, find_quests
 from server.gamedata.store import FactStore
 
 POSITION_NAMES = {0: "前排1", 1: "前排2", 2: "前排3", 3: "后排1", 4: "后排2", 5: "后排3"}
@@ -29,9 +29,15 @@ def resolve_bond_quest(store: FactStore, name: str) -> tuple[Quest, int, int]:
             with_bond.append((q, rows[0][0], rows[0][1]))
     if not with_bond:
         raise QueryError(f"关卡「{exact[0].name}」没有基础羁绊数据（可能是剧情关卡或尚未同步明细）")
-    labels = list(dict.fromkeys(f"{q.name}（{q.war_name}）" for q, _, _ in with_bond))
-    if len(labels) > 1:
-        raise AmbiguousQuery(f"「{name}」对应多个关卡", [(str(i), lb) for i, lb in enumerate(labels[:10])])
+    distinct = {}
+    for entry in with_bond:
+        q = entry[0]
+        distinct.setdefault(f"{q.name}（{q.war_name}）", entry)
+    if len(distinct) > 1:
+        choices = [(str(entry[0].id), label) for label, entry in list(distinct.items())[:10]]
+        key = choose_candidate("bond_quest", name, f"「{name}」对应多个关卡", choices)
+        entry = next(entry for entry in with_bond if str(entry[0].id) == key)
+        return entry
     return with_bond[0]
 
 

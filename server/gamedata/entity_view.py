@@ -16,7 +16,6 @@ from server.gamedata.catalog import EffectCatalog
 from server.gamedata.model import Entity, EntityDetail, FuncFact, SkillVariant
 from server.gamedata.naming import Naming
 from server.gamedata.query import (
-    AmbiguousQuery,
     NotFound,
     QueryError,
     VariantMode,
@@ -135,10 +134,11 @@ def _single(hits: list[Entity], query: str | int, naming: Naming | None) -> Enti
     if not hits:
         raise QueryError(f"没有找到「{query}」")
     if len(hits) > 1:
-        raise AmbiguousQuery(
-            f"「{query}」对应多个对象",
-            [(str(e.id), entity_label(e, naming)) for e in hits[:10]],
-        )
+        from server.gamedata.query import choose_candidate
+
+        candidates = [(str(e.id), entity_label(e, naming)) for e in hits[:10]]
+        key = choose_candidate(f"entity:{hits[0].kind}", str(query), f"「{query}」对应多个对象", candidates)
+        return next(e for e in hits if str(e.id) == key)
     return hits[0]
 
 

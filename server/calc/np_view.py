@@ -5,7 +5,7 @@ from __future__ import annotations
 from server.calc.np import GAUGE_MAX, NP_READY_PCT, NpMember, first_turn_np
 from server.gamedata.entity_view import entity_label, resolve_entity
 from server.gamedata.naming import Naming
-from server.gamedata.query import AmbiguousQuery, NotFound
+from server.gamedata.query import NotFound, choose_candidate
 from server.gamedata.store import FactStore
 
 POSITIONS = ("前排1", "前排2", "前排3", "后排1", "后排2", "后排3")
@@ -24,7 +24,9 @@ def resolve_mystic_code(store: FactStore, name: str):
             [mc.name_cn for mc in codes if mc.name_cn and set(text) & set(mc.name_cn)][:5],
         )
     if len(hits) > 1:
-        raise AmbiguousQuery(f"「{name}」对应多个魔术礼装", [(str(mc.id), mc.name_cn or mc.name) for mc in hits[:10]])
+        choices = [(str(mc.id), mc.name_cn or mc.name) for mc in hits[:10]]
+        key = choose_candidate("mystic_code", name, f"「{name}」对应多个魔术礼装", choices)
+        return next(mc for mc in hits if str(mc.id) == key)
     return hits[0]
 
 

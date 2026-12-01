@@ -28,6 +28,7 @@ from server.gamedata.ir import (
 )
 from server.gamedata.ir_exec import Outcome, QueryContext, run
 from server.gamedata.runtime import get_query_context, userdata_import_enabled
+from server.gamedata.selection import use_selections
 from server.graph.decorators import with_trace
 from server.graph.results import ExecutionResult
 from server.graph.state import PipelineState
@@ -163,6 +164,25 @@ def _thinking(state: PipelineState, phase: str, message: str) -> None:
         state.pending_events.append({"type": "thinking", "data": {"phase": phase, "message": message}})
 
 
+async def _execute(state: PipelineState, ctx: QueryContext, ir: dict) -> Outcome:
+    box = session_box.get(state.session_id) if userdata_import_enabled() else None  # 支线功能，默认不用玩家数据
+    try:  # 计算类问题绝不无限等待：求解器自带时间上限，这里再兜底一层
+        reference = state.extras.get("prev_result_reference")
+        rec = ir.get("推荐")
+        outcome = _team_conflict(ir) if isinstance(rec, dict) else None
+        if outcome is None:
+            if isinstance(rec, dict) and rec.get("队伍范围") == "全关" and not rec.get("比较共享队伍羁绊"):
+                if rec.get("关卡") or rec.get("活动"):
+                    reference = None  # 按完整规划重新查询，不带旧关卡或首屏引用。
+            kwargs = {"previous_result": reference} if reference else {}
+            with use_selections(state.extras.get("confirmed_selections", ())):
+                call = asyncio.to_thread(run, ir, ctx, box, **kwargs)
+                outcome = await asyncio.wait_for(call, timeout=EXEC_TIMEOUT_SECONDS)
+    except TimeoutError:
+        outcome = Outcome("无法执行", {"原因": ["计算超时，没有算出结果；可以放宽条件（少指定几个从者或限制）后再问"]})
+    return outcome
+
+
 async def _plan(
     state: PipelineState, ctx: QueryContext, model: str | None = None
 ) -> tuple[dict | None, Outcome | None, list[str]]:
@@ -199,22 +219,7 @@ async def _plan(
         state.trace_total_tokens += usage.get("total_tokens", 0)
         ir = _inherit_team_query(response, prev_ir, state.turn_type)
         state.extras["ir_attempts"] = attempt + 1
-        box = session_box.get(state.session_id) if userdata_import_enabled() else None  # 支线功能，默认不用玩家数据
-        try:  # 计算类问题绝不无限等待：求解器自带时间上限，这里再兜底一层
-            reference = state.extras.get("prev_result_reference")
-            rec = ir.get("推荐")
-            outcome = _team_conflict(ir) if isinstance(rec, dict) else None
-            if outcome is None:
-                if isinstance(rec, dict) and rec.get("队伍范围") == "全关" and not rec.get("比较共享队伍羁绊"):
-                    if rec.get("关卡") or rec.get("活动"):
-                        reference = None  # 按完整规划重新查询，不带旧关卡或首屏引用。
-                kwargs = {"previous_result": reference} if reference else {}
-                call = asyncio.to_thread(run, ir, ctx, box, **kwargs)
-                outcome = await asyncio.wait_for(call, timeout=EXEC_TIMEOUT_SECONDS)
-        except TimeoutError:
-            outcome = Outcome(
-                "无法执行", {"原因": ["计算超时，没有算出结果；可以放宽条件（少指定几个从者或限制）后再问"]}
-            )
+        outcome = await _execute(state, ctx, ir)
         await log_trace_event(
             state.trace_id,
             Phase.QUERY_IR_PLAN,
@@ -243,7 +248,20 @@ async def query_ir_node(state: PipelineState) -> PipelineState:
         state.metric_labels["error_reason"] = "query_context_unavailable"  # 缺事实库或 Buff 规则表：写入追踪，便于排查
         return state
 
-    ir, outcome, problems = await _plan(state, ctx)
+    ir = state.extras.get("confirmed_query")
+    if ir is None:
+        prev = state.extras.get("prev_turn")
+        if state.turn_type in ("MINOR", "CORRECTION") and prev and prev.query:
+            state.extras["confirmed_selections"] = prev.query.get("confirmed_selections", ())
+        ir, outcome, problems = await _plan(state, ctx)
+    else:
+        outcome = await _execute(state, ctx, ir)
+        problems = outcome.body.get("原因", [])
+        # 数据变化或重复解析同一歧义时结束本轮，避免把原选项再次交给玩家。
+        if outcome.selection and any(
+            choice[:2] == outcome.selection[:2] for choice in state.extras["confirmed_selections"]
+        ):
+            outcome = Outcome("澄清", {"问题": "刚才的选项已无法继续查询，请重新发起问题。", "候选": []})
     state.metric_labels["skill_names"] = "query_ir"
     state.extras["query_ir"] = ir
     state.skill_calls = []
@@ -256,7 +274,13 @@ async def query_ir_node(state: PipelineState) -> PipelineState:
         rec = (ir or {}).get("推荐") or {}
         if outcome.display["类型"] == "共享队伍" and not rec.get("解释打法"):
             state.extras["direct_result_reply"] = outcome.display["结论"]
-    if state.extras.get("answer_cache_key") and outcome is not None and outcome.status == "结果" and ir:
+    if (
+        state.extras.get("answer_cache_key")
+        and not state.extras.get("confirmed_selections")
+        and outcome is not None
+        and outcome.status == "结果"
+        and ir
+    ):
         state.extras["cacheable_answer"] = state.classified_pipeline in ("A", "B") and is_eligible(
             ir, outcome.body, shared_summary=bool(state.extras.get("direct_result_reply"))
         )
@@ -278,11 +302,17 @@ async def query_ir_node(state: PipelineState) -> PipelineState:
     await log_trace_event(state.trace_id, Phase.QUERY_IR_RESULT, {"status": outcome.status, "body": outcome.body})
     if outcome.status == "澄清":
         state.extras["bail_out"] = "clarification"
+        options = [{"id": f"ir-{i}", "label": str(c)} for i, c in enumerate(outcome.body.get("候选", []))]
+        if outcome.selection and state.session_id:
+            target, name, choices = outcome.selection
+            options = [{"id": f"pick-{state.trace_id}-{i}", "label": label} for i, (_, label) in enumerate(choices)]
+            state.extras["selection_options"] = {
+                option["id"]: (target, name, key) for option, (key, _) in zip(options, choices, strict=True)
+            }
         state.extras["routing_result"] = {
             "clarification": {
                 "question": outcome.body.get("问题", ""),
-                # 前端按 {id, label} 渲染选项；id 不能是纯数字（纯数字会走旧链路的「按图鉴编号直达」）
-                "options": [{"id": f"ir-{i}", "label": str(c)} for i, c in enumerate(outcome.body.get("候选", []))],
+                "options": options,
                 "ambiguous_field": "名称",
                 "type": "query_ir",
             }

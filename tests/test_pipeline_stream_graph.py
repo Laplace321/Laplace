@@ -147,3 +147,83 @@ async def test_structured_team_result_keeps_text_reply_without_model_generation(
     assert ("result", {"类型": "共享队伍", "匹配队伍数": 30}) in events
     assert ("delta", {"text": "共有 30 支共享队伍", "structured_summary": True}) in events
     assert "private" not in str(events) and events[-1][0] == "done"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("ir", "question", "labels"),
+    [
+        (
+            {"对象": "从者", "意图": "对比", "名称": ["卡斯特", "斯卡蒂"]},
+            "比较卡斯特和斯卡蒂",
+            ["阿尔托莉雅·卡斯特（狂阶）", "术阶"],
+        ),
+        (
+            {"对象": "从者", "意图": "推荐", "推荐": {"目标": "通关", "关卡": "冠位戴冠战"}},
+            "戴冠战怎么配队",
+            ["キャスター"],
+        ),
+    ],
+)
+async def test_picking_ir_options_resumes_saved_query(tmp_path, monkeypatch, ir, question, labels):
+    from unittest.mock import AsyncMock
+
+    from httpx import ASGITransport, AsyncClient
+
+    from server import pipeline
+    from server.gamedata.runtime import get_query_context
+    from server.graph.checkpointer import SqliteCheckpointer
+    from server.graph.session import SessionStore
+    from server.main import app
+
+    if get_query_context() is None:
+        pytest.skip("未构建本地事实库")
+
+    async def fake_stream(**kwargs):
+        yield "已完成查询"
+
+    classifier = AsyncMock(return_value={"pipeline": "A", "confidence": 0.99, "turn_type": "MAJOR"})
+    planner = AsyncMock(return_value=ir)
+    session_store = SessionStore(SqliteCheckpointer(str(tmp_path / "checkpoints.db")))
+    monkeypatch.setattr(pipeline, "_SESSION_STORE", session_store)
+    monkeypatch.setattr(pipeline, "_GRAPHS", {})
+    monkeypatch.setattr("server.nodes.classify.chat_completion", classifier)
+    monkeypatch.setattr("server.nodes.query_ir.chat_completion", planner)
+    monkeypatch.setattr("server.nodes.generate.chat_completion_stream", fake_stream)
+
+    transport = ASGITransport(app=app, client=("192.0.2.16" if len(labels) == 2 else "192.0.2.17", 12345))
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+
+        async def query(session="selection-session", **params):
+            response = await client.get(
+                "/api/chat/stream", params={"message": question, "session_id": session, **params}
+            )
+            assert response.status_code == 200
+            return [
+                (lines[0].removeprefix("event: "), json.loads(lines[1].removeprefix("data: ")))
+                for block in response.text.strip().split("\n\n")
+                if (lines := block.splitlines()) and len(lines) > 1
+            ]
+
+        events = await query()
+        confirmed = []
+        for label in labels:
+            clarification = next(data for event, data in events if event == "clarification")
+            option = next(opt for opt in clarification["options"] if label in opt["label"])
+            assert option["id"].startswith("pick-")
+            assert any(event == "error" for event, _ in await query("different-session", confirmation_id=option["id"]))
+            events = await query(confirmation_id=option["id"], confirmation_context="改写后的无关选项文案")
+            assert any(event == "error" for event, _ in await query(confirmation_id=option["id"]))
+            confirmed.append(option)
+
+        assert not any(event in ("error", "clarification") for event, _ in events)
+        assert any(event == "delta" for event, _ in events)
+        classifier.assert_awaited_once()
+        planner.assert_awaited_once()
+        snapshot = session_store.load_prev_turn("selection-session")
+        assert snapshot.query["query_ir"] == ir
+        assert len(snapshot.query["confirmed_selections"]) == len(confirmed)
+        if len(labels) == 2:
+            assert snapshot.query["confirmed_selections"][0] == ("entity:servant", "卡斯特", "704700")
+        else:
+            assert snapshot.query["result_reference"]["quest"] == 94151247

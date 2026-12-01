@@ -38,9 +38,19 @@ class QueryError(ValueError):
 class AmbiguousQuery(QueryError):
     """说法对应多个效果，需要澄清；candidates 为 (效果键, 中文名)。"""
 
-    def __init__(self, message: str, candidates: list[tuple[str, str]]):
+    def __init__(self, message: str, candidates: list[tuple[str, str]], *, selection: tuple[str, str] | None = None):
         super().__init__(message)
         self.candidates = candidates
+        self.selection = selection
+
+
+def choose_candidate(target: str, name: str, message: str, candidates: list[tuple[str, str]]) -> str:
+    from server.gamedata.selection import selected_key
+
+    key = selected_key(target, name, candidates)
+    if key is None:
+        raise AmbiguousQuery(message, candidates, selection=(target, name))
+    return key
 
 
 class NotFound(QueryError):

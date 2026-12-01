@@ -71,6 +71,7 @@ class ChatRequest(BaseModel):
     params: dict | list | None = None
     response_skill: str | None = None
     confirmation_context: str | None = None
+    confirmation_id: str | None = None
     # Task 4 Batch B：多轮对话会话 ID（前端 UUID）。空字符串=单轮模式。
     session_id: str = ""
 
@@ -84,6 +85,7 @@ class ResumeRequest(BaseModel):
 
     session_id: str
     message: str
+    confirmation_id: str | None = None
 
 
 @app.get("/api/traces")
@@ -240,6 +242,7 @@ async def chat(request: ChatRequest, raw_request: Request):
         client_ip=client_ip,
         confirmation_context=request.confirmation_context,
         session_id=request.session_id or "",
+        confirmation_id=request.confirmation_id,
     )
 
 
@@ -270,6 +273,7 @@ async def chat_resume(request: ResumeRequest, raw_request: Request):
         supplement_message=request.message or "",
         trace_id=trace_id,
         client_ip=client_ip,
+        confirmation_id=request.confirmation_id,
     )
 
 
@@ -285,7 +289,7 @@ async def chat_stream(
     """SSE 流式对话端点 — 分阶段推送思考过程和结果（分类 → 查询中间语言 / 攻略检索 → 生成）。
 
     confirmation_context：玩家点选澄清选项后携带的原问题上下文。
-    preset_name / confirmation_id：旧链路参数，保留以兼容旧前端，已不再使用。
+    confirmation_id：当前澄清选项；preset_name 为兼容参数。
     session_id：前端会话 ID，用于多轮追问。
     """
     client_ip = (
@@ -299,6 +303,7 @@ async def chat_stream(
             message,
             client_ip=client_ip,
             confirmation_context=confirmation_context,
+            confirmation_id=confirmation_id,
             session_id=session_id,
         ):
             yield event

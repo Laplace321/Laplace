@@ -46,7 +46,7 @@ from server.nodes.query_ir import query_ir_node
 from server.nodes.share_link import share_link_node
 
 
-def _build_graph(*, streaming: bool) -> StateGraph:
+def _build_graph(*, streaming: bool, confirmed: bool = False) -> StateGraph:
     g = StateGraph()
     g.add_node("classify", classify_node)
     g.add_node("query_ir", query_ir_node)
@@ -59,7 +59,7 @@ def _build_graph(*, streaming: bool) -> StateGraph:
     else:
         g.add_node("guide", guide_node)
         g.add_node("generate", generate_node)
-    g.set_entry("classify")
+    g.set_entry("query_ir" if confirmed else "classify")
     g.add_conditional_edge("classify", after_classify)
     g.add_conditional_edge("query_ir", after_query_ir)
     g.add_conditional_edge("share_link", after_share_link)
@@ -69,13 +69,14 @@ def _build_graph(*, streaming: bool) -> StateGraph:
     return g
 
 
-_GRAPHS: dict[bool, StateGraph] = {}
+_GRAPHS: dict[tuple[bool, bool], StateGraph] = {}
 
 
-def _get_graph(*, streaming: bool) -> StateGraph:
-    if streaming not in _GRAPHS:
-        _GRAPHS[streaming] = _build_graph(streaming=streaming)
-    return _GRAPHS[streaming]
+def _get_graph(*, streaming: bool, confirmed: bool = False) -> StateGraph:
+    key = (streaming, confirmed)
+    if key not in _GRAPHS:
+        _GRAPHS[key] = _build_graph(streaming=streaming, confirmed=confirmed)
+    return _GRAPHS[key]
 
 
 # ── 全局 SessionStore（多轮对话 + 系统主动中断）──
@@ -185,6 +186,7 @@ async def handle_skill_mode(
     client_ip: str = "unknown",
     confirmation_context: str | None = None,
     session_id: str = "",
+    confirmation_id: str | None = None,
 ) -> ChatResponse:
     """JSON 接口入口：跑完整图，把 state 拼装为 ChatResponse（降级节点已写好回复）。"""
     if confirmation_context:
@@ -193,8 +195,13 @@ async def handle_skill_mode(
     bind_trace_id(trace_id)
     await _log_routing_input(trace_id, user_message, client_ip, confirmation_context)
     state = _new_state(user_message, trace_id, start, client_ip, session_id, confirmation_context)
+    confirmed = bool(confirmation_id and confirmation_id.startswith("pick-"))
+    if confirmed and not _restore_selection(state, confirmation_id):
+        return ChatResponse(reply=EXPIRED_SELECTION, servants=[], count=0, query={}, model="error", traceId=trace_id)
     try:
-        if await _restore_answer(state) is None:
+        if confirmed:
+            state = await _get_graph(streaming=False, confirmed=True).run(state)
+        elif await _restore_answer(state) is None:
             state = await _get_graph(streaming=False).run(state)
     except Exception as e:  # noqa: BLE001
         await _log_error_final(state, trace_id, start, "routing_error", e)
@@ -215,8 +222,17 @@ async def resume_skill_mode(
     supplement_message: str,
     trace_id: str,
     client_ip: str = "unknown",
+    confirmation_id: str | None = None,
 ) -> ChatResponse:
     """从 pending checkpoint 恢复：原问题作为确认上下文、补充答复作为新消息，重新跑一次完整管线。"""
+    if confirmation_id and confirmation_id.startswith("pick-"):
+        return await handle_skill_mode(
+            user_message=supplement_message,
+            trace_id=trace_id,
+            client_ip=client_ip,
+            session_id=session_id,
+            confirmation_id=confirmation_id,
+        )
     store = _get_session_store()
     pending = store.load_pending(session_id)
     if pending is None:
@@ -249,16 +265,43 @@ async def resume_skill_mode(
     )
 
 
+EXPIRED_SELECTION = "这个选项已失效，请重新发起查询。"
+
+
+def _restore_selection(state: PipelineState, option_id: str) -> bool:
+    store = state.extras.get("session_store")
+    pending = store.load_pending(state.session_id) if store is not None else None
+    if pending is None:
+        return False
+    choice = pending.extras.get("selection_options", {}).get(option_id)
+    ir = pending.extras.get("query_ir")
+    if choice is None or not isinstance(ir, dict):
+        return False
+    store.clear_pending(state.session_id)
+    state.user_message = pending.user_message
+    state.classified_pipeline = pending.classified_pipeline
+    state.turn_type = pending.turn_type
+    state.metric_labels.update(pending.metric_labels)
+    for field in ("error_reason", "clarification_type"):
+        state.metric_labels.pop(field, None)
+    state.extras["confirmed_query"] = ir
+    state.extras["confirmed_selections"] = (*pending.extras.get("confirmed_selections", ()), choice)
+    if reference := pending.extras.get("prev_result_reference"):
+        state.extras["prev_result_reference"] = reference
+    return True
+
+
 async def stream_chat_events(
     message: str,
     *,
     client_ip: str = "unknown",
     confirmation_context: str | None = None,
+    confirmation_id: str | None = None,
     session_id: str = "",
 ):
     """SSE 流式入口：每条事件由 ``sse_event`` 序列化，最后一定 yield 一条 done 事件。
 
-    confirmation_context：玩家点选澄清选项后回传的原问题上下文，拼接到消息里交给规划器。
+    结构化点选恢复原查询，自定义补充继续走规划器。
     """
     trace_id = uuid.uuid4().hex[:8]
     start = time.monotonic()
@@ -267,9 +310,14 @@ async def stream_chat_events(
         message = f"{message}\n[用户确认：{confirmation_context}]"
     state = _new_state(message, trace_id, start, client_ip, session_id, confirmation_context)
     state.extras["streaming"] = True
+    confirmed = bool(confirmation_id and confirmation_id.startswith("pick-"))
+    if confirmed and not _restore_selection(state, confirmation_id):
+        yield sse_event("error", {"message": EXPIRED_SELECTION})
+        yield sse_event("done", {"model": "error", "traceId": trace_id})
+        return
     await _log_routing_input(trace_id, message, client_ip, confirmation_context)
     try:
-        cached = await _restore_answer(state)
+        cached = None if confirmed else await _restore_answer(state)
         if cached is not None:
             if cached.display:
                 yield sse_event("result", cached.display)
@@ -277,7 +325,8 @@ async def stream_chat_events(
                 yield sse_event("thinking", {"phase": "routed", "message": "已找到查询结果"})
             yield sse_event("delta", {"text": cached.reply, "structured_summary": cached.structured_summary})
         else:
-            async for produced in _get_graph(streaming=True).run_stream(state):
+            graph = _get_graph(streaming=True, confirmed=True) if confirmed else _get_graph(streaming=True)
+            async for produced in graph.run_stream(state):
                 yield sse_event(produced["type"], produced["data"])
     except Exception as e:  # noqa: BLE001
         await _log_error_final(state, trace_id, start, "stream_error", e)

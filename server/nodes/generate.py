@@ -88,6 +88,11 @@ def _snapshot(state: PipelineState, final_reply: str, total_found: int, query_in
     raw_summary = f"上一轮：{brief or '（无）'}；命中 {total_found} 条；回复要点：{final_reply}"
     if len(raw_summary) > PREV_SUMMARY_MAX_CHARS:
         raw_summary = raw_summary[: PREV_SUMMARY_MAX_CHARS - 1] + "…"
+    snapshot_query = dict(query_info)
+    if ref := state.extras.get("result_reference"):
+        snapshot_query["result_reference"] = ref
+    if selections := state.extras.get("confirmed_selections"):
+        snapshot_query["confirmed_selections"] = selections
     return TurnSnapshot(
         session_id=state.session_id,
         user_message=state.user_message,
@@ -98,7 +103,7 @@ def _snapshot(state: PipelineState, final_reply: str, total_found: int, query_in
         response_skill_name=state.response_skill_name or "respond_query_ir",
         servants=[],
         servant_briefs=[],
-        query=query_info | ({"result_reference": ref} if (ref := state.extras.get("result_reference")) else {}),
+        query=snapshot_query,
         turn_type=state.turn_type or "MAJOR",
         timestamp=time.time(),
     )

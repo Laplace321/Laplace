@@ -365,7 +365,7 @@ li { margin-bottom: 0.3rem; }
 <table>
 <tr><th>事件</th><th>来源</th><th>数据</th></tr>
 <tr><td><code>thinking</code></td><td>各节点 <code>pending_events</code></td><td><code>{phase, message}</code>，如「正在理解你的问题...」「查询：…」，全中文（§9 零技术术语）</td></tr>
-<tr><td><code>clarification</code></td><td>clarify 节点</td><td>问题 + 选项 <code>{id, label}</code>（id 形如 <code>ir-0</code>）</td></tr>
+<tr><td><code>clarification</code></td><td>clarify 节点</td><td>问题 + 选项 <code>{id, label}</code>（可直接执行的选项绑定当前会话）</td></tr>
 <tr><td><code>result</code></td><td>generate 节点</td><td>从者或共享队伍的结构化展示数据；普通入口对应 <code>display</code> 字段</td></tr>
 <tr><td><code>delta</code></td><td>generate / guide 流式节点</td><td>回答增量文本</td></tr>
 <tr><td><code>error</code></td><td>管线异常</td><td><code>{message}</code></td></tr>
@@ -445,7 +445,7 @@ li { margin-bottom: 0.3rem; }
 </div>
 <div class="card">
 <div class="card-title">澄清</div>
-<p><code>server/nodes/clarify.py</code> 把澄清问题与选项（<code>{id, label}</code>）写入 <code>state.query</code>（<code>mode=clarification</code>），有会话时 <code>save_pending</code>。前端点选后：流式接口用 <code>confirmation_context</code> 回传原问题；JSON 接口也可调 <code>POST /api/chat/resume</code>，从 pending 状态把原问题作为确认上下文重新跑完整管线。</p>
+<p><code>server/nodes/clarify.py</code> 把澄清问题与选项（<code>{id, label}</code>）写入 <code>state.query</code>（<code>mode=clarification</code>），有会话时 <code>save_pending</code>。点选具体候选时，流式或 JSON 接口通过 <code>confirmation_id</code> 恢复原查询与已选对象，直接执行。连续点选保留前序选择。自定义补充走正常规划，失效选项提示重新发起查询。</p>
 </div>
 
 <!-- 7 -->

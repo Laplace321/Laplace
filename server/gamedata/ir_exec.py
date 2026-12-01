@@ -51,6 +51,7 @@ from server.gamedata.query import (
     Evidence,
     NotFound,
     QueryError,
+    choose_candidate,
     find_entities,
     find_quests,
     get_quest_phase,
@@ -81,6 +82,7 @@ class Outcome:
     body: dict
     display: dict | None = None
     reference: dict | None = None
+    selection: tuple[str, str, list[tuple[str, str]]] | None = None
 
     def to_dict(self) -> dict:
         return {"状态": self.status, **self.body}
@@ -525,15 +527,24 @@ def run(raw: dict | str | Query, ctx: QueryContext, box=None, *, previous_result
         return Outcome(
             "澄清",
             {"问题": f"「{exc.name}」可能指以下几种效果，想查哪一种？", "候选": [c.name_zh for c in exc.candidates]},
+            selection=("effect", exc.name, [(c.key, c.name_zh) for c in exc.candidates]),
         )
     except NotFound as exc:
         if exc.suggestions:  # 找不到但有相近的真实名称：请玩家确认，而不是让大模型猜
             return Outcome("澄清", {"问题": f"{exc}，你是不是想找：", "候选": exc.suggestions})
         return Outcome("无法执行", {"原因": [str(exc)]})
     except AmbiguousQuery as exc:
-        return Outcome("澄清", {"问题": f"{exc}，想查哪一个？", "候选": [label for _, label in exc.candidates]})
+        return Outcome(
+            "澄清",
+            {"问题": f"{exc}，想查哪一个？", "候选": [label for _, label in exc.candidates]},
+            selection=(*exc.selection, exc.candidates) if exc.selection else None,
+        )
     except PillarNotSpecified as exc:
-        return Outcome("澄清", {"问题": f"{exc.group}要查哪一根柱子？", "候选": [label for _, label in exc.candidates]})
+        return Outcome(
+            "澄清",
+            {"问题": f"{exc.group}要查哪一根柱子？", "候选": [label for _, label in exc.candidates]},
+            selection=("pillar", exc.query, [(str(key), label) for key, label in exc.candidates]),
+        )
     except (QueryError, KeyError) as exc:
         return Outcome("无法执行", {"原因": [str(exc).strip("'\"")]})
 
@@ -561,10 +572,14 @@ def _dispatch(q: Query, ctx: QueryContext, box=None, previous_result: dict | Non
             if not previous_result or "matched" not in previous_result:
                 return Outcome("澄清", {"问题": "请先告诉我要查哪个关卡的共享队伍。", "候选": []})
             if rec.bond_scope == "范围待确认":
-                return Outcome(
-                    "澄清",
-                    {"问题": "要比较全部匹配的队伍，还是只比较刚才展示的队伍？", "候选": ["全部匹配", "已展示"]},
+                scope = choose_candidate(
+                    "team_scope",
+                    rec.bond_scope,
+                    "要比较全部匹配的队伍，还是只比较刚才展示的队伍",
+                    [("全部匹配", "全部匹配"), ("已展示", "已展示")],
                 )
+                rec = rec.model_copy(update={"bond_scope": scope})
+                q = q.model_copy(update={"recommend": rec})
             old_region = previous_result["region"]
             if ("region" in q.params.model_fields_set or q.params.cn_unreleased) and region != old_region:
                 return Outcome("澄清", {"问题": "区服与上一轮不同，请先查询该区服的共享队伍。", "候选": []})
@@ -736,15 +751,19 @@ def _entity_list(q: Query, ctx: QueryContext, store, naming, kind, region_note) 
 # ── 内容域 ──────────────────────────────────────────────────
 
 
-def _pick(name: str, candidates: list, label: Callable, exact: Callable) -> object:
+def _pick(target: str, name: str, candidates: list, label: Callable, exact: Callable) -> object:
     """名称检索结果 → 唯一对象；完全匹配优先；多个候选抛 AmbiguousQuery；没有抛 NotFound。"""
     if not candidates:
         raise NotFound(f"没有找到「{name}」")
     exact_hits = [c for c in candidates if exact(c)]
     pool = exact_hits or candidates
-    labels = list(dict.fromkeys(label(c) for c in pool))
-    if len(labels) > 1:
-        raise AmbiguousQuery(f"「{name}」对应多个对象", [(str(i), lb) for i, lb in enumerate(labels[:10])])
+    distinct = {}
+    for candidate in pool:
+        distinct.setdefault(label(candidate), candidate)
+    if len(distinct) > 1:
+        choices = [(str(obj.id), label) for label, obj in list(distinct.items())[:10]]
+        key = choose_candidate(target, name, f"「{name}」对应多个对象", choices)
+        return next(obj for obj in pool if str(obj.id) == key)
     return pool[0]
 
 
@@ -778,7 +797,7 @@ def _quests(q: Query, ctx: QueryContext, region, store, naming, region_note) -> 
             quests, keyword = [cq], cq.name
     if not quests:
         raise NotFound(f"没有找到关卡「{keyword}」", _quest_suggestions(store, keyword))
-    quest = _pick(keyword, quests, lambda x: f"{x.name}（{x.war_name}）", lambda x: x.name == keyword)
+    quest = _pick("quest", keyword, quests, lambda x: f"{x.name}（{x.war_name}）", lambda x: x.name == keyword)
     phases = quest.phases_with_enemies or quest.phases
     phase = q.phase or (max(phases) if phases else 1)
     note = region_note
@@ -854,7 +873,7 @@ def _events(q: Query, ctx: QueryContext, region, store, naming, region_note) -> 
         found = [e for e in found if e.ended_at < NEVER_CLOSES]  # 常驻内容（主线、进阶关卡）不是「当前活动」
     events = found
     if q.intent == "详情":
-        event = _pick(keyword, events, lambda e: e.name, lambda e: e.name == keyword)
+        event = _pick("event", keyword, events, lambda e: e.name, lambda e: e.name == keyword)
         shop = get_event_shop(store, event.id)
         items = [
             {
@@ -915,7 +934,7 @@ def _items(q: Query, ctx: QueryContext, region, store, naming, region_note) -> O
     if q.intent in ("列表", "计数"):
         rows = [{"名称": i.name_cn or i.name} for i in items]
         return Outcome("结果", {"总数": len(rows), "结果": rows[: q.limit], "条件": region_note})
-    item = _pick(keyword, items, lambda i: i.name_cn or i.name, lambda i: keyword in (i.name, i.name_cn))
+    item = _pick("item", keyword, items, lambda i: i.name_cn or i.name, lambda i: keyword in (i.name, i.name_cn))
     sections = q.sections or ["掉落", "用途"]
     body: dict = {"道具": item.name_cn or item.name}
     if "掉落" in sections:
@@ -1087,7 +1106,10 @@ def _event_quest(store, jp_store, event_text: str, level: str | None) -> tuple[i
     event, others = resolve_event(store, event_text, jp_store=jp_store)
     if event is None:
         if others:
-            raise AmbiguousQuery(f"「{event_text}」对应多个活动", [(str(o.event_id), o.name) for o in others])
+            choices = [(str(o.event_id), o.name) for o in others]
+            key = choose_candidate("farming_event", event_text, f"「{event_text}」对应多个活动", choices)
+            event = next(o for o in others if str(o.event_id) == key)
+    if event is None:
         raise NotFound(f"没有找到活动「{event_text}」，或该活动没有周回本")
     quests = farming_quests([store, jp_store], event)
     chosen = next((x for x in quests if x.recommend_lv == level), None) if level else quests[0]

@@ -78,7 +78,7 @@ def _class_matches(store: FactStore, class_key: str, traits: tuple[int, ...]) ->
 
 def resolve_coronation(store: FactStore, naming, text: str):
     """「冠位戴冠战 + 职阶」→ 该职阶最终本；不是戴冠战说法时返回 None。多个候选时抛 AmbiguousQuery。"""
-    from server.gamedata.query import AmbiguousQuery
+    from server.gamedata.query import choose_candidate
 
     if not any(k in text for k in KEYWORDS):
         return None
@@ -100,5 +100,7 @@ def resolve_coronation(store: FactStore, naming, text: str):
         return None
     if len(hits) > 1:
         labels = [f"{q.name}（{q.war_name}）" for q in hits]
-        raise AmbiguousQuery(f"「{text}」对应多个冠位戴冠战关卡", [(str(q.id), lb) for q, lb in zip(hits, labels)])
+        choices = [(str(q.id), label) for q, label in zip(hits, labels)]
+        key = choose_candidate("coronation", text, f"「{text}」对应多个冠位戴冠战关卡", choices)
+        return next(q for q in hits if str(q.id) == key)
     return hits[0]

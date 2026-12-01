@@ -191,7 +191,7 @@
       "endpoint": "GET /api/chat/stream",
       "events": {
         "thinking": "{phase, message}，全中文进度",
-        "clarification": "澄清问题 + 选项 {id, label}（id 形如 ir-0）",
+        "clarification": "澄清问题 + 选项 {id, label}；可直接执行的选项绑定当前会话",
         "result": "可选，类型为从者、从者列表、从者对比或共享队伍；从者列表与对比有卡片时回答只写结论与条件，详情保持完整回答；JSON 接口用 display 字段",
         "delta": "回答增量文本；直接结论有对应 result 时带 structured_summary，网页只展示一次",
         "error": "{message}",
@@ -753,7 +753,7 @@
       "steps": [
         "ir_exec 返回 澄清 + 候选",
         "clarify 推送选项 {id,label}",
-        "玩家点选 → confirmation_context 回传 → 重新规划"
+        "玩家点选具体候选 → confirmation_id 恢复原查询与已确认条件 → 直接执行；自定义补充正常规划"
       ]
     },
     {
