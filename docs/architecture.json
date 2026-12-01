@@ -1,5 +1,5 @@
 {
-  "version": "1.0.8",
+  "version": "1.0.9",
   "supportFlow": "L7：首页通知或页脚 → 本站说明 → B 站 UP 主空间；不连接支付服务，不记录充电结果。",
   "llmCallBudgets": {"completionAttemptSeconds": 16, "completionTotalSeconds": 40, "streamFirstTextSeconds": 12, "streamIdleSeconds": 15, "streamTotalSeconds": 50, "fallbackBeforeTextOnly": true, "tracePhase": "llm_attempt"},
   "lastUpdated": "2026-12-02",
