@@ -693,6 +693,28 @@ function renderCompareServant(row) {
   </article>`;
 }
 
+function renderCeCard(row, { compare = false } = {}) {
+  const base = row["基础"] || {};
+  const url = row["头像"] || "";
+  const image = /^https:\/\/static\.atlasacademy\.io\/(CN|JP)\/Faces\/f_\d+\.png$/.test(url)
+    ? `<img src="${url}" alt="" width="48" height="48" loading="lazy" data-result-face>` : "";
+  const stats = [base["稀有度"] || row["稀有度"], base["满级ATK"] != null ? `ATK ${base["满级ATK"]}` : "",
+    base["满级HP"] != null ? `HP ${base["满级HP"]}` : ""].filter(Boolean).join(" · ");
+  const effects = (row["礼装效果"] || []).map(entry => `<section class="result-compare-block">
+    <p class="result-compare-name"><b>${escapeHtml(entry["名称"] || "")}</b>
+      ${entry["版本"] ? `<span class="result-meta">${escapeHtml(entry["版本"])}</span>` : ""}</p>
+    ${resultList(entry["效果"], renderCompareEffect)}
+  </section>`).join("");
+  const evidence = compare ? "" : resultList(row["依据"], highlightResultNumbers);
+  return `<article class="result-servant result-ce-card${compare ? " result-compare-card" : ""}">
+    <div class="result-servant-heading">${image}<div class="result-profile">
+      <h4>${escapeHtml(row["名称"] || "")}</h4>
+      <div class="result-meta">${escapeHtml(stats)}</div>
+    </div>${row["数值"] ? `<strong class="result-servant-value">${escapeHtml(row["数值"])}</strong>` : ""}</div>
+    ${evidence}${effects}
+  </article>`;
+}
+
 function handleStructuredResult(data, els) {
   let html = "";
   if (data["类型"] === "共享队伍") {
@@ -714,6 +736,20 @@ function handleStructuredResult(data, els) {
     if (cards.length < 2) return;
     html = (data["条件"] ? `<p class="result-meta">${escapeHtml(data["条件"])}</p>` : "")
       + `<div class="result-compare" style="--compare-count:${cards.length}">${cards.map(renderCompareServant).join("")}</div>`;
+  } else if (data["类型"] === "礼装对比") {
+    const cards = data["项目"] || [];
+    if (cards.length < 2) return;
+    html = (data["条件"] ? `<p class="result-meta">${escapeHtml(data["条件"])}</p>` : "")
+      + `<div class="result-compare" style="--compare-count:${cards.length}">${cards.map(row => renderCeCard(row, { compare: true })).join("")}</div>`;
+  } else if (data["类型"] === "礼装" || data["类型"] === "礼装列表") {
+    const cards = data["项目"] || [];
+    if (!cards.length) return;
+    const count = data["总数"];
+    const header = Number.isInteger(count)
+      ? `<p>符合条件共 <strong>${count}</strong> 张${cards.length < count ? `，本次列出 ${cards.length} 张` : ""}</p>` : "";
+    const note = data["条件"] ? `<p class="result-meta">${escapeHtml(data["条件"])}</p>` : "";
+    html = header + note + cards.slice(0, 6).map(row => renderCeCard(row)).join("")
+      + resultDetails("查看更多", cards.slice(6).map(row => renderCeCard(row)).join(""));
   } else if (data["类型"] === "从者" || data["类型"] === "从者列表") {
     const cards = data["项目"] || [];
     if (!cards.length) return;

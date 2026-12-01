@@ -629,6 +629,12 @@ def _entity_compare(q: Query, ctx: QueryContext, store, naming, kind, region_not
             for e, view in zip(entities, views, strict=True)
         ]
         display = {"类型": "从者对比", "项目": cards, "条件": conditions}
+    elif kind == "ce":
+        cards = [
+            {k: v for k, v in view.items() if k in ("名称", "基础", "礼装效果")} | {"头像": _face_url(e, store)}
+            for e, view in zip(entities, views, strict=True)
+        ]
+        display = {"类型": "礼装对比", "项目": cards, "条件": conditions}
     return Outcome("结果", body, display)
 
 
@@ -671,7 +677,8 @@ def _entity_detail(q: Query, ctx: QueryContext, region, store, naming, kind, reg
                 f"在已收录的 {total} 支 Chaldea 共享队伍（冠位戴冠战与活动最终本）中出现 {used} 支"
             )
     view["数据说明"] = note
-    display = {"类型": "从者", "项目": [view | {"头像": _face_url(entity, store)}]} if kind == "servant" else None
+    card_type = {"servant": "从者", "ce": "礼装"}.get(kind)
+    display = {"类型": card_type, "项目": [view | {"头像": _face_url(entity, store)}]} if card_type else None
     return Outcome("结果", view, display)
 
 
@@ -741,6 +748,13 @@ def _entity_list(q: Query, ctx: QueryContext, store, naming, kind, region_note) 
                 body["共享队伍出场说明"] = (
                     f"在已收录的 {total} 支 Chaldea 共享队伍（冠位戴冠战与活动最终本）中出现的支数"
                 )
+        elif kind == "ce":
+            cards = [
+                # 礼装名称不再带「（概念礼装）」；日服尚无中文名时回退日文原名
+                row | {"名称": entity.name_cn or entity.name or row["名称"], "头像": _face_url(entity, store)}
+                for (entity, _), row in zip(rows[: q.limit], body["结果"], strict=True)
+            ]
+            display = {"类型": "礼装列表", "项目": cards, "总数": len(rows), "条件": body["条件"]}
         if len(rows) > q.limit:
             body["说明"] = f"共{len(rows)}个，按{by}{'降序' if desc else '升序'}列出前{q.limit}个"
     else:

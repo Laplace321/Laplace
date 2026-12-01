@@ -33,7 +33,7 @@ STRENGTHENED = 99  # Atlas strengthStatus：强化后版本
 
 def entity_label(entity: Entity, naming: Naming | None = None) -> str:
     """带区分信息的中文标签：从者附职阶（同名从者不同职阶时必须可区分），礼装注明类型。"""
-    name = entity.name_cn or "暂无中文名"
+    name = entity.name_cn or entity.name or "暂无中文名"
     if entity.kind == "ce":
         return f"{name}（概念礼装）"
     cls = naming.class_name(entity.class_name) if naming else None
@@ -279,7 +279,7 @@ def describe_fact(
 
 
 def _skill_name(v: SkillVariant) -> str:
-    return v.name_cn or "暂无中文名"
+    return v.name_cn or v.name or "暂无中文名"
 
 
 def _version_note(v: SkillVariant, siblings: list[SkillVariant]) -> str | None:
@@ -372,7 +372,7 @@ def get_entity(
             lines.extend(describe_fact(catalog, naming, fact, tags, **lv))
         return lines
 
-    view: dict = {"名称": entity.name_cn or "暂无中文名", "类型": _kind_label(entity)}
+    view: dict = {"名称": entity.name_cn or entity.name or "暂无中文名", "类型": _kind_label(entity)}
     nicknames = store.aliases(entity.id)
     if nicknames:
         view["昵称"] = nicknames[:10]
