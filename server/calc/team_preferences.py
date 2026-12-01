@@ -1,6 +1,64 @@
 """Use recorded slots to compare shared teams with the player's stated preferences."""
 
 from server.gamedata.entity_view import entity_label
+from server.gamedata.ir import MemberPreference
+
+
+def apply_max_bond_defaults(players, preferences, required, constraints):
+    """A max-bond fact defaults to avoiding the player's own copy."""
+    normalized = list(preferences)
+    for sid, player in players.items():
+        if player.bond != 15 or player.ownership == "未持有":
+            continue
+        relevant = [
+            (key, pref)
+            for key, pref in normalized
+            if key == sid and pref.source in ("全队", "自备") and pref.direction == "优先使用"
+        ]
+        # A roster fact can be cited as evidence of ownership, but not as an instruction to field it.
+        unsupported = [(key, pref) for key, pref in relevant if not _explicit_use(pref.quote)]
+        normalized = [entry for entry in normalized if entry not in unsupported]
+        explicit = (
+            len(relevant) > len(unsupported)
+            or sid in required
+            or any(
+                source in ("全队", "自备") and member == sid and minimum > 0
+                for source, member, _, minimum, _ in constraints
+            )
+        )
+        if explicit or any(
+            key == sid and pref.source in ("全队", "自备") and pref.direction == "尽量回避" for key, pref in normalized
+        ):
+            continue
+        normalized.append(
+            (sid, MemberPreference(servant=player.servant, source="自备", direction="尽量回避", quote=player.quote))
+        )
+    return normalized
+
+
+def _explicit_use(quote: str) -> bool:
+    """Keep priority only when the quoted language actually requests use."""
+    return not any(
+        word in quote for word in ("不用", "不带", "不想", "不要", "回避", "别用", "少用", "能不用")
+    ) and any(
+        word in quote
+        for word in (
+            "优先用",
+            "优先带",
+            "继续用",
+            "继续带",
+            "想用",
+            "想带",
+            "要用",
+            "要带",
+            "仍用",
+            "仍带",
+            "还是用",
+            "还是带",
+            "可以用",
+            "可以带",
+        )
+    )
 
 
 def assess_team(data, players, preferences, owned_only, store, naming):

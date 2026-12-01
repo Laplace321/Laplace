@@ -464,6 +464,7 @@ def farm_recommend_view(
 ) -> dict:
     """给定关卡 → 推荐编队。来源按 config/shared_team_scope.json「推荐来源」依次尝试（1.0 只用共享队伍）。"""
     from server.calc.farm_recommend import recommend
+    from server.calc.team_preferences import apply_max_bond_defaults
     from server.gamedata.chaldea_teams import scope
 
     sources = sources if sources is not None else scope().get("推荐来源", ["共享队伍"])
@@ -511,6 +512,7 @@ def farm_recommend_view(
     if owned_only and not any(p.ownership == "持有" for p in players.values()):
         raise AmbiguousQuery("请告诉我可以自备哪些从者，好友助战可另选。", [])
     constraints = [*(constraints or []), *(("全队", sid, None, n, None) for sid, n in counts.items() if n > 1)]
+    resolved_preferences = apply_max_bond_defaults(players, resolved_preferences, required, constraints)
     # 排除：同名不同职阶的都排除（「不用梅林」不追问是哪个梅林）
     excluded: set[int] = set()
     for n in exclude or []:
