@@ -15,8 +15,17 @@ from __future__ import annotations
 import asyncio
 import json
 
+from pydantic import ValidationError
+
 from server.answer_cache import is_eligible
-from server.gamedata.ir import class_vocabulary, effect_vocabulary, field_guide, query_json_schema
+from server.gamedata.ir import (
+    MemberCondition,
+    class_vocabulary,
+    effect_vocabulary,
+    field_guide,
+    parse_query,
+    query_json_schema,
+)
 from server.gamedata.ir_exec import Outcome, QueryContext, run
 from server.gamedata.runtime import get_query_context, userdata_import_enabled
 from server.graph.decorators import with_trace
@@ -87,6 +96,68 @@ def _prev_ir(state: PipelineState) -> dict | None:
     return ir if isinstance(ir, dict) else None
 
 
+def _inherit_team_query(ir: dict, previous: dict | None, turn_type: str) -> dict:
+    rec = ir.get("推荐")
+    old = (previous or {}).get("推荐")
+    if not isinstance(rec, dict) or not isinstance(old, dict) or old.get("目标") != "通关":
+        return ir
+    if rec.get("目标", "通关") != "通关" or rec.get("比较共享队伍羁绊"):
+        return ir
+    if not (rec.get("队伍范围") or rec.get("成员条件") or old.get("成员条件")):
+        return ir
+    implicit_followup = rec.get("成员条件") and not (rec.get("关卡") or rec.get("活动"))
+    if not rec.get("队伍范围") and not implicit_followup and turn_type not in ("MINOR", "CORRECTION"):
+        return ir
+    merged = {**old, **rec, "队伍范围": rec.get("队伍范围", "全关")}
+    if "活动" in rec and "关卡" not in rec:
+        merged.pop("关卡", None)
+    if "关卡" in rec and "活动" not in rec:
+        merged.pop("活动", None)
+        merged.pop("关卡等级", None)
+    if turn_type != "CORRECTION":
+        for key in ("成员条件", "必须使用", "不使用"):
+            if key in rec and isinstance(rec[key], list):
+                merged[key] = [*(old.get(key) or []), *(v for v in rec[key] if v not in (old.get(key) or []))]
+    params = ir.get("参数", {})
+    if isinstance(params, dict):
+        params = {**(previous.get("参数") or {}), **params}
+    previous_phase = {"阶段": previous["阶段"]} if "阶段" in previous else {}
+    return {**previous_phase, **ir, "推荐": merged, "参数": params, "独立公开查询": False}
+
+
+def _team_conflict(ir: dict) -> Outcome | None:
+    try:
+        rec = parse_query(ir).recommend
+    except ValidationError:
+        return None  # 普通格式错误仍走校验修复流程
+    if not rec or rec.goal != "通关" or not (rec.member_conditions or rec.team_scope):
+        return None
+    conditions = [*rec.member_conditions]
+    for name in set(rec.must_use):
+        if name.strip():
+            conditions.append(MemberCondition(servant=name, minimum=rec.must_use.count(name)))
+    conditions.extend(MemberCondition(servant=n, minimum=0, maximum=0) for n in rec.exclude if n.strip())
+    for upper in conditions:
+        if upper.maximum is None:
+            continue
+        minima: dict[str, int] = {}
+        for lower in conditions:
+            if upper.source not in ("全队", lower.source):
+                continue
+            if (upper.servant and upper.servant != lower.servant) or (upper.role and upper.role != lower.role):
+                continue
+            minima[lower.source] = max(minima.get(lower.source, 0), lower.minimum)
+        if max(minima.get("全队", 0), minima.get("自备", 0) + minima.get("好友助战", 0)) > upper.maximum:
+            return Outcome(
+                "澄清",
+                {
+                    "问题": f"关于{upper.source}的{upper.servant or upper.role}，数量要求有冲突。请确认要保留哪个条件？",
+                    "候选": [],
+                },
+            )
+    return None
+
+
 def _thinking(state: PipelineState, phase: str, message: str) -> None:
     if state.extras.get("streaming"):
         state.pending_events.append({"type": "thinking", "data": {"phase": phase, "message": message}})
@@ -126,17 +197,20 @@ async def _plan(
         for key in ("_provider", "_attempts"):
             response.pop(key, None)
         state.trace_total_tokens += usage.get("total_tokens", 0)
-        ir = response
+        ir = _inherit_team_query(response, prev_ir, state.turn_type)
         state.extras["ir_attempts"] = attempt + 1
         box = session_box.get(state.session_id) if userdata_import_enabled() else None  # 支线功能，默认不用玩家数据
         try:  # 计算类问题绝不无限等待：求解器自带时间上限，这里再兜底一层
             reference = state.extras.get("prev_result_reference")
-            call = (
-                asyncio.to_thread(run, ir, ctx, box, previous_result=reference)
-                if reference
-                else asyncio.to_thread(run, ir, ctx, box)
-            )
-            outcome = await asyncio.wait_for(call, timeout=EXEC_TIMEOUT_SECONDS)
+            rec = ir.get("推荐")
+            outcome = _team_conflict(ir) if isinstance(rec, dict) else None
+            if outcome is None:
+                if isinstance(rec, dict) and rec.get("队伍范围") == "全关" and not rec.get("比较共享队伍羁绊"):
+                    if rec.get("关卡") or rec.get("活动"):
+                        reference = None  # 按完整规划重新查询，不带旧关卡或首屏引用。
+                kwargs = {"previous_result": reference} if reference else {}
+                call = asyncio.to_thread(run, ir, ctx, box, **kwargs)
+                outcome = await asyncio.wait_for(call, timeout=EXEC_TIMEOUT_SECONDS)
         except TimeoutError:
             outcome = Outcome(
                 "无法执行", {"原因": ["计算超时，没有算出结果；可以放宽条件（少指定几个从者或限制）后再问"]}

@@ -602,6 +602,7 @@ function renderSharedTeam(team, index) {
      ${escapeHtml(row["本回合宝具"] ? ` · ${row["本回合宝具"]}` : "")}`);
   const bondBreakdown = resultList(bond?.["成员"], row =>
     `${escapeHtml(row["从者"])} <strong>${escapeHtml(String(row["单场羁绊"]))}</strong>`);
+  const evidence = resultList(team["匹配依据"]);
   const source = [team["来源"], team["队伍来源区服"]].filter(Boolean).join(" · ");
   return `<details class="result-team"${index === 0 ? " open" : ""}>
     <summary class="result-team-summary">
@@ -612,6 +613,7 @@ function renderSharedTeam(team, index) {
     </summary>
     <div class="result-team-body">
       ${source ? `<p class="result-meta">${escapeHtml(source)}</p>` : ""}
+      ${evidence ? `<h4>匹配依据</h4>${evidence}` : ""}
       ${resultList(team["国服尚未实装"], text => `<strong>国服尚未实装</strong> · ${escapeHtml(text)}`)}
       ${lineup.length ? `<h4>编队</h4><ul class="result-roster">${lineup.map(renderTeamMember).join("")}</ul>` : ""}
       ${team["魔术礼装"] ? `<p class="result-equipment"><span>魔术礼装</span> ${renderEquipmentName(team["魔术礼装"])}</p>` : ""}

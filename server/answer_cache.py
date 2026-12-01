@@ -11,6 +11,7 @@ from hashlib import sha256
 from server.gamedata.runtime import query_data_files, userdata_import_enabled
 from server.graph.state import PipelineState
 
+_ANSWER_VERSION = "qa14-team-slot-roles-v1"  # 队内职责口径变更时递增；共享包另由数据文件指纹覆盖。
 _TTL_SECONDS = 15 * 60
 _CAPACITY = 256
 _MAX_ANSWER_BYTES = 64 * 1024
@@ -55,7 +56,7 @@ def _data_version() -> tuple:
             stamp.append((path, None))
         else:
             stamp.append((path, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
-    return tuple(stamp)
+    return _ANSWER_VERSION, tuple(stamp)
 
 
 def get(key: tuple) -> CachedAnswer | None:
@@ -95,7 +96,17 @@ def is_eligible(ir: dict, body: dict, *, shared_summary: bool) -> bool:
             shared_summary
             and rec.get("目标") == "通关"
             and not any(
-                rec.get(key) for key in ("比较共享队伍羁绊", "仅持有", "必须使用", "不使用", "COST上限", "解释打法")
+                rec.get(key)
+                for key in (
+                    "比较共享队伍羁绊",
+                    "队伍范围",
+                    "成员条件",
+                    "仅持有",
+                    "必须使用",
+                    "不使用",
+                    "COST上限",
+                    "解释打法",
+                )
             )
         )
     return ir.get("意图") in ("详情", "列表") and ir.get("对象") in ("从者", "礼装", "关卡", "道具")

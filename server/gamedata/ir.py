@@ -169,6 +169,22 @@ class TimeFilter(_M):
         return self
 
 
+class MemberCondition(_M):
+    source: Literal["全队", "自备", "好友助战"] = Field("全队", alias="来源")
+    servant: str | None = Field(None, alias="从者", pattern=r"\S")
+    role: Literal["辅助"] | None = Field(None, alias="职责")
+    minimum: int = Field(1, alias="最少", ge=0, strict=True)
+    maximum: int | None = Field(None, alias="最多", ge=0, strict=True)
+
+    @model_validator(mode="after")
+    def _check(self) -> MemberCondition:
+        if self.servant is None and self.role is None:
+            raise ValueError("成员条件至少填写「从者」或「职责」之一")
+        if self.maximum is not None and self.minimum > self.maximum:
+            raise ValueError("成员数量下限不能高于上限")
+        return self
+
+
 class Recommend(_M):
     """组队推荐：只声明目标与约束，由 L5 求解器执行。「羁绊最大」（ADR-038）；「通关」：周回本 3T 配队（ADR-039）。"""
 
@@ -189,6 +205,8 @@ class Recommend(_M):
         alias="不使用",
         description="通关推荐：不想用的从者（如「不用梅林」）；共享队伍中含这些从者的不推荐",
     )
+    member_conditions: list[MemberCondition] = Field(default_factory=list, alias="成员条件")
+    team_scope: Literal["全关", "已展示"] | None = Field(None, alias="队伍范围", description="追问重筛上一轮关卡的范围")
     no_bond_ce: list[str] = Field(
         default_factory=list,
         alias="不带羁绊礼装",
@@ -305,6 +323,9 @@ class Query(_M):
 
     @model_validator(mode="after")
     def _check(self) -> Query:
+        if self.recommend and (self.recommend.member_conditions or self.recommend.team_scope):
+            if self.intent != "推荐" or self.recommend.goal != "通关":
+                raise ValueError("成员条件与队伍范围只用于通关推荐")
         if self.intent == "计算" and self.calc is None:
             raise ValueError("「计算」需要填写「计算」字段")
         if self.calc is not None and self.intent != "计算":
@@ -507,6 +528,7 @@ _MODEL_TITLES = {
     "Sort": "排序",
     "TimeFilter": "时间",
     "Recommend": "推荐",
+    "MemberCondition": "成员条件",
     "Calc": "计算",
 }
 
@@ -514,7 +536,20 @@ _MODEL_TITLES = {
 def field_guide() -> str:
     """各对象的中文字段、取值与说明（列表形式），供规划 Prompt 使用。"""
     blocks = []
-    for model in (Query, Clause, EffectCond, AttrCond, NPCond, EntityRef, Params, Sort, TimeFilter, Recommend, Calc):
+    for model in (
+        Query,
+        Clause,
+        EffectCond,
+        AttrCond,
+        NPCond,
+        EntityRef,
+        Params,
+        Sort,
+        TimeFilter,
+        Recommend,
+        MemberCondition,
+        Calc,
+    ):
         lines = [f"【{_MODEL_TITLES[model.__name__]}】"]
         for name, info in model.model_fields.items():
             if model is Query and name == "version":

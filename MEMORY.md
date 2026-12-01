@@ -67,6 +67,7 @@
 | 041 | [知识检索：黑话 llm-wiki + BM25，剧情 RAG + 摘要导航](docs/adr/ADR-041-knowledge-retrieval.md) | 2026-11-29 | 已决策 |
 | 042 | [配队推荐以 Chaldea 共享队伍为主、模拟器兜底；收集范围与增益口径](docs/adr/ADR-042-shared-teams-first.md) | 2026-11-29 | 已决策 |
 | 044 | [知识库：黑话只做用语展开、剧情用官方剧本、攻略并入、并行多步](docs/adr/ADR-044-knowledge-base.md) | 2026-11-29 | 已决策 |
+| 046 | [共享队伍逐槽筛选与实战职责依据](docs/adr/ADR-046-shared-team-member-constraints.md) | 2026-12-01 | 已采纳，本机验收通过，待发布 |
 
 ## 技术备忘
 

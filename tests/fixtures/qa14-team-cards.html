@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>QA-14 共享队伍卡片回归</title>
+<output id="status">PENDING</output>
+<iframe id="page" width="320" src="../../demo/index.html"></iframe>
+<script>
+page.onload = () => {
+  const win = page.contentWindow;
+  const doc = win.document;
+  const cards = doc.createElement('div');
+  doc.getElementById('chat-messages').append(cards);
+  const reasons = ['好友助战：水梣', '自备辅助：孔明为队友充能 <示例>'];
+  win.handleStructuredResult({ 类型: '共享队伍', 推荐编队: [
+    { 匹配依据: reasons }, { 匹配依据: ['自备辅助：梅林'] }, {}, { 匹配依据: [] }
+  ] }, { container: cards, cardsArea: cards });
+  const [first, second, legacy, empty] = cards.querySelectorAll('details.result-team');
+  function check(ok, message) { if (!ok) throw Error(message); }
+  try {
+    check(first.open && !second.open, '一详两简的默认展开状态改变');
+    check(first.querySelector('h4').textContent === '匹配依据', '缺少标题');
+    check(JSON.stringify([...first.querySelectorAll('li')].map(li => li.textContent)) === JSON.stringify(reasons), '依据未按原文分行显示');
+    second.querySelector('summary').click();
+    check(second.open && second.querySelector('li').textContent === '自备辅助：梅林', '展开后依据未对应本队');
+    check([legacy, empty].every(card => !card.querySelector('h4, ul')), '无依据却显示空标题或列表');
+    document.querySelector('output').textContent = 'PASS';
+  } catch (err) { document.querySelector('output').textContent = `FAIL: ${err.message}`; }
+};
+</script>

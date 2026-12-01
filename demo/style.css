@@ -909,7 +909,8 @@ body {
   .logo-icon { font-size: 19px; }
   .logo-group { gap: var(--space-sm); }
 
-  #chat-input { padding: 10px 14px; font-size: 13px; }
+  /* iOS 输入框小于 16px 会自动放大，发送后会把匹配依据卡片右侧留在视口外。 */
+  #chat-input { padding: 10px 14px; font-size: 16px; min-width: 0; }
   #send-btn { width: 40px; height: 40px; clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%); }
 
   .chat-messages { padding: 12px; }

@@ -553,15 +553,21 @@ def _dispatch(q: Query, ctx: QueryContext, box=None, previous_result: dict | Non
         return _bond_calc(q, store, naming, region_note, box)
     if q.intent == "推荐" or q.recommend is not None:
         rec = q.recommend
-        if rec is not None and rec.bond_scope:
-            if not previous_result or not previous_result.get("matched"):
-                return Outcome("澄清", {"问题": "还没有可以比较的共享队伍。请先查询一个关卡的共享队伍。", "候选": []})
+        if rec is not None and (
+            rec.bond_scope
+            or rec.team_scope == "已展示"
+            or ((rec.team_scope or rec.member_conditions) and not (rec.quest or rec.event))
+        ):
+            if not previous_result or "matched" not in previous_result:
+                return Outcome("澄清", {"问题": "请先告诉我要查哪个关卡的共享队伍。", "候选": []})
             if rec.bond_scope == "范围待确认":
                 return Outcome(
                     "澄清",
                     {"问题": "要比较全部匹配的队伍，还是只比较刚才展示的队伍？", "候选": ["全部匹配", "已展示"]},
                 )
             old_region = previous_result["region"]
+            if ("region" in q.params.model_fields_set or q.params.cn_unreleased) and region != old_region:
+                return Outcome("澄清", {"问题": "区服与上一轮不同，请先查询该区服的共享队伍。", "候选": []})
             if old_region not in ctx.stores:
                 return Outcome("澄清", {"问题": "上一轮的区服数据暂不可用，请重新查询队伍。", "候选": []})
             old_note = "日服数据" if old_region == "JP" else "国服数据"
@@ -1107,26 +1113,47 @@ def _farm_recommend(
 
     rec = q.recommend
     jp = ctx.stores.get("JP") if region != "JP" else None
-    if previous_result is not None:
+    if previous_result is not None and not (rec.quest or rec.event):
         quest, event_note = previous_result["quest"], None
     elif rec.event and not rec.quest:
         quest, event_note = _event_quest(store, jp, rec.event, rec.quest_level)
     else:
         quest, event_note = rec.quest, None
     reference = dict(previous_result) if previous_result is not None else {"region": region}
+    # 规划层已合并或替换条件，不能把明确改掉的旧限制再追加回来。
+    # 单纯比较上一轮羁绊时，队伍范围由引用固定，恢复逐槽条件以重验并显示证据。
+    constraints = (
+        [tuple(c) for c in reference.get("member_conditions", [])]
+        if rec.bond_scope and not (rec.team_scope or rec.member_conditions)
+        else []
+    )
+    for c in rec.member_conditions:
+        sid = resolve_entity(store, c.servant, kind="servant", naming=naming).id if c.servant is not None else None
+        condition = (c.source, sid, c.role, c.minimum, c.maximum)
+        if condition not in constraints:
+            constraints.append(condition)
+    if constraints and q.conditions is not None:
+        raise Unsupported("共享队伍暂不能同时按这些从者属性或效果筛选，未放宽条件推荐")
+    if constraints and (rec.owned_only or rec.cost_cap is not None or rec.no_bond_ce):
+        raise Unsupported("共享队伍暂不能同时核验持有情况、队伍费用或羁绊礼装限制，未放宽条件推荐")
+    reference["member_conditions"] = constraints
     view = farm_recommend_view(
         store,
         naming,
         quest=quest,
-        must_use=rec.must_use if previous_result is None else None,
-        exclude=rec.exclude if previous_result is None else None,
-        phase=previous_result["phase"] if previous_result is not None else q.phase,
+        must_use=rec.must_use,
+        exclude=rec.exclude,
+        constraints=constraints,
+        member_scope=rec.team_scope,
+        phase=q.phase or (previous_result["phase"] if previous_result is not None else None),
         enemy_store=jp,
         reference=reference,
         bond_scope=rec.bond_scope,
     )
     if event_note:
         view["活动"] = event_note
+    if constraints and rec.turns and rec.turns != view["关卡"].get("波数"):
+        raise Unsupported(f"无法在这些成员条件下核验 {rec.turns} 回合通关，未放宽条件推荐")
     if rec.turns and view["关卡"].get("波数") and rec.turns != view["关卡"]["波数"]:
         view["说明"].append(f"目前按「一回合一面」模拟（{view['关卡']['波数']} 回合），暂不支持指定 {rec.turns} 回合")
     view["数据说明"] = region_note

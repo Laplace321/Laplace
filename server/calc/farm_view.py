@@ -213,6 +213,8 @@ def _shared_teams_view(
     excluded: set[int] | None = None,
     *,
     phase: int,
+    constraints: list[tuple],
+    member_scope: str | None = None,
     reference: dict | None = None,
     bond_scope: str | None = None,
 ) -> dict | None:
@@ -223,10 +225,40 @@ def _shared_teams_view(
     from server.gamedata.share_link import decode_share_link, explain_share, parse_share_team
 
     stores = [store, *([enemy_store] if enemy_store is not None else [])]
-    teams = lookup(same_quest_ids(stores, q), must_use=required or None)
-    if excluded:
-        teams = [t for t in teams if not excluded & set(t["members"])]
-    if not teams:
+    teams = lookup(same_quest_ids(stores, q))
+    if not teams and not (constraints or member_scope or bond_scope):
+        return None  # 无收录：沿用旧入口的范围提示；有收录但无匹配则明确返回零队。
+    others = {"JP": enemy_store} if enemy_store is not None else {}
+
+    def team_key(team: dict) -> str:
+        return sha256(team["share_data"].encode()).hexdigest()
+
+    scope = "已展示" if "已展示" in (member_scope, bond_scope) else bond_scope
+    if scope:
+        if not reference or (q.id, phase) != (reference.get("quest"), reference.get("phase")):
+            raise QueryError("当前关卡或阶段与上一轮不同，请重新查询此关卡的共享队伍")
+        keyed = {team_key(t): t for t in teams}
+        ids = (reference or {}).get("shown" if scope == "已展示" else "matched")
+        if ids is None or any(tid not in keyed for tid in ids):
+            raise QueryError("上一次的队伍范围已失效，请重新查询此关卡的共享队伍")
+        teams = [keyed[tid] for tid in ids]
+    if required or excluded:
+        teams = [t for t in teams if required <= set(t["members"]) and not (excluded or set()) & set(t["members"])]
+    unknown = 0
+    evidence = {}
+    if constraints:
+        from server.calc.team_slots import match_team_slots
+
+        confirmed = []
+        for team in teams:
+            matched, lines = match_team_slots(team, constraints, store, naming, others)
+            if matched is True:
+                confirmed.append(team)
+                evidence[team_key(team)] = lines
+            elif matched is None:
+                unknown += 1
+        teams = confirmed
+    if not teams and not (constraints or required or excluded or scope):
         return None
 
     def needs_np_ce(team: dict) -> bool:
@@ -239,21 +271,25 @@ def _shared_teams_view(
         )
 
     teams.sort(key=lambda t: (needs_np_ce(t), -t["likes"], t["dislikes"]))
-    keyed = {sha256(team["share_data"].encode()).hexdigest(): team for team in teams}
-    if bond_scope is not None:
-        key = "shown" if bond_scope == "已展示" else "matched"
-        ids = (reference or {}).get(key) or []
-        if not ids or any(tid not in keyed for tid in ids):
-            raise QueryError("上一次的队伍范围已失效，请重新查询此关卡的共享队伍")
-        teams = [keyed[tid] for tid in ids]
-    elif reference is not None:
-        ids = list(keyed)
+    ids = [team_key(t) for t in teams]
+    if reference is not None and (not bond_scope or member_scope or required or excluded):
         reference.update({"quest": q.id, "phase": phase, "matched": ids, "shown": ids[:limit]})
-    others = {"JP": enemy_store} if enemy_store is not None else {}
+    uncertainty = {"未证实队伍数": unknown} if constraints else {}
+    unknown_note = f"另有 {unknown} 支记录不足，不能确认符合条件。" if unknown else ""
+    if not teams:
+        return {
+            "推荐编队": [],
+            "匹配队伍数": 0,
+            **uncertainty,
+            "结论": "当前范围内没有已证实符合条件的共享队伍。" + unknown_note,
+            "说明": [],
+        }
     plans = []
     for t in teams if bond_scope else teams[:limit]:
         detail = explain_share(parse_share_team(decode_share_link(t["share_data"])), store, naming, others)
         detail.pop("关卡", None)
+        if constraints:
+            detail["匹配依据"] = evidence[team_key(t)]
         plans.append({"来源": f"{SOURCE}（编号 {t['team_no']}，👍 {t['likes']}）"} | detail)
     if bond_scope:
         comparable = [
@@ -270,16 +306,19 @@ def _shared_teams_view(
         return {
             "推荐编队": [plan for _, plan in winners],
             "匹配队伍数": len(reference["matched"]),
-            "结论": summary,
+            **uncertainty,
+            "结论": summary + unknown_note,
             "说明": ["沿用原编队与礼装，助战成员不获得羁绊；使用当前游戏数据重算。"],
         }
     return {
         "推荐编队": plans,
         "匹配队伍数": len(teams),
-        "结论": f"该关卡收录了 {len(teams)} 支 Chaldea 共享队伍"
+        **uncertainty,
+        "结论": f"当前范围内有 {len(teams)} 支符合条件的 Chaldea 共享队伍"
         + ("（已按指定从者筛选）" if required else "")
         + ("（已排除不想用的从者）" if excluded else "")
-        + f"，以下为其中 {len(plans)} 支（不需要开场充能礼装的优先，其次按点赞）",
+        + f"，以下为其中 {len(plans)} 支（不需要开场充能礼装的优先，其次按点赞）。"
+        + unknown_note,
         "说明": [
             "共享队伍来自 Chaldea 玩家上传、经其战斗模拟器回放通关，练度与礼装以队伍原样为准",
             "职阶星图按队伍自带设定；国服未实装的从者或礼装会注明",
@@ -328,6 +367,8 @@ def farm_recommend_view(
     enemy_store: FactStore | None = None,
     limit: int = 3,
     sources: list[str] | None = None,
+    constraints: list[tuple] | None = None,
+    member_scope: str | None = None,
     reference: dict | None = None,
     bond_scope: str | None = None,
 ) -> dict:
@@ -354,7 +395,11 @@ def farm_recommend_view(
         borrowed = bool(waves_map)
     waves = [waves_map[w] for w in sorted(waves_map)]
     traits = quest_field_traits(store, q.id, ph, enemy_store)
-    required = {resolve_entity(store, n, kind="servant", naming=naming).id for n in must_use or []}
+    from collections import Counter
+
+    counts = Counter(resolve_entity(store, n, kind="servant", naming=naming).id for n in must_use or [])
+    required = set(counts)
+    constraints = [*(constraints or []), *(("全队", sid, None, n, None) for sid, n in counts.items() if n > 1)]
     # 排除：同名不同职阶的都排除（「不用梅林」不追问是哪个梅林）
     excluded: set[int] = set()
     for n in exclude or []:
@@ -362,6 +407,22 @@ def farm_recommend_view(
             excluded.add(resolve_entity(store, n, kind="servant", naming=naming).id)
         except AmbiguousQuery as exc:
             excluded |= {int(k) for k, _ in exc.candidates if str(k).isdigit()}
+    # 同一槽位的限制可蕴含更宽泛的数量上限（如「借一名」与「全队排除」冲突）。
+    bounds = [
+        *(constraints or []),
+        *(("全队", sid, None, 1, None) for sid in required),
+        *(("全队", sid, None, 0, 0) for sid in excluded),
+    ]
+    if any(
+        cap is not None
+        and minimum > cap
+        and broad_source in ("全队", source)
+        and (broad_sid is None or broad_sid == sid)
+        and (broad_role is None or broad_role == role)
+        for source, sid, role, minimum, _ in bounds
+        for broad_source, broad_sid, broad_role, _, cap in bounds
+    ):
+        raise AmbiguousQuery("成员条件互相冲突，请确认要保留哪项限制", [])
     from server.gamedata.progress import quest_label
 
     label = quest_label(q.id)  # 国服尚无译名的终章柱子战：中文标签 + 日文原名
@@ -384,7 +445,18 @@ def farm_recommend_view(
         ]
     # 1. Chaldea 共享队伍（ADR-042）：社区真实通关的队伍优先
     shared = _shared_teams_view(
-        store, naming, q, required, limit, enemy_store, excluded, phase=ph, reference=reference, bond_scope=bond_scope
+        store,
+        naming,
+        q,
+        required,
+        limit,
+        enemy_store,
+        excluded,
+        phase=ph,
+        constraints=constraints,
+        reference=reference,
+        member_scope=member_scope,
+        bond_scope=bond_scope,
     )
     if bond_scope and shared is None:
         raise QueryError("上一次的队伍范围已失效，请重新查询此关卡的共享队伍")
