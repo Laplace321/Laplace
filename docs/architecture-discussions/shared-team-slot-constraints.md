@@ -1,6 +1,6 @@
 # QA-14｜共享队伍：区分自备、好友助战和队内辅助
 
-状态：已完成实现并通过本机集成、真实对话与 iPhone 模拟器验收，见 [ADR-046](../adr/ADR-046-shared-team-member-constraints.md) 与 [专项验收](../audits/qa-14-team-slot-regression.md)；待授权发布上线。本项不处理关卡名翻译。
+状态：已上线并通过公网三轮抽测（`3df758d`，v1.0.6），见 [ADR-046](../adr/ADR-046-shared-team-member-constraints.md) 与 [专项验收](../audits/qa-14-team-slot-regression.md)。本项不处理关卡名翻译。
 
 ## 问题与基线
 
