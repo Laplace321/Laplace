@@ -1,0 +1,881 @@
+{
+  "tested_at": "2026-12-01T13:04:59.025021+00:00",
+  "provider": "dashscope",
+  "method": "24 evenly spaced eligible local fixture cases, online runtime and data; one key, sequential calls, OpenAI compatible JSON, thinking disabled, 15s request timeout; qwen4-max uses strict JSON Schema; other models use JSON object. No live config changes. Planner logging disabled in probe subprocess.",
+  "eligible": 97,
+  "baseline_failures": [],
+  "models": [
+    {
+      "model": "qwen3.7-plus",
+      "passed": 24,
+      "total": 24,
+      "mean_seconds": 2.784,
+      "p90_seconds": 4.555,
+      "repairs": 4,
+      "tokens": 195526,
+      "results": [
+        {
+          "question": "五星剑阶里自充50%以上的有谁",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.4609780199825764,
+          "tokens": 6973,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "能给队友加攻的从者有多少",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.6798954717814922,
+          "tokens": 6952,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "蓝卡光炮的术阶",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.7383464574813843,
+          "tokens": 6960,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "能自充又是蓝卡宝具的五星",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.998189676553011,
+          "tokens": 6973,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "有回避的五星杀阶",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 6.099793806672096,
+          "tokens": 14090,
+          "model": "qwen3.7-plus",
+          "repairs": 1
+        },
+        {
+          "question": "能产星的从者",
+          "passed": true,
+          "problems": [],
+          "status": "澄清",
+          "seconds": 1.603803027421236,
+          "tokens": 6943,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "剑阶或者枪阶里能自充50的",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 3.9274851344525814,
+          "tokens": 7068,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "初始NP50的礼装",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.588363341987133,
+          "tokens": 6950,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "村正的技能",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.824173130095005,
+          "tokens": 6941,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "万华镜是什么礼装",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.5593750476837158,
+          "tokens": 6940,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "找一下名字带泳装的活动",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.5979845151305199,
+          "tokens": 6939,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "龙之逆鳞有什么用",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.9302131161093712,
+          "tokens": 6942,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "能特攻某关卡敌人的从者",
+          "passed": true,
+          "problems": [],
+          "status": "暂不支持",
+          "seconds": 2.60552442073822,
+          "tokens": 6991,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "宝具带降防的从者",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.053321234881878,
+          "tokens": 6952,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "蛇龙的恶作剧挂羁绊怎么配最多，要带村正",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 4.5554783046245575,
+          "tokens": 6965,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "只带村正自己首回合能开宝具吗",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.6161409616470337,
+          "tokens": 6955,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "村正黑杯带双术呆，后排梅林，战斗服，王室的狩猎场能 3T 吗",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.3250224255025387,
+          "tokens": 6994,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "我想用术呆，月球购物怎么配 3T",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.8494530022144318,
+          "tokens": 6963,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "日服有哪些国服还没有的从者",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.1768294535577297,
+          "tokens": 6945,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "冠位戴冠战狂阶最终本，狂阶克里姆希尔德5宝能打多少",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.539819184690714,
+          "tokens": 7020,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "终章柱子战有几根柱子能3T",
+          "passed": true,
+          "problems": [],
+          "status": "澄清",
+          "seconds": 5.927394241094589,
+          "tokens": 21074,
+          "model": "qwen3.7-plus",
+          "repairs": 2
+        },
+        {
+          "question": "打蛇龙恶作剧，千子村正不带羁绊礼装，带上双C呆，羁绊怎么搭配最高",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 7.561816852539778,
+          "tokens": 14093,
+          "model": "qwen3.7-plus",
+          "repairs": 1
+        },
+        {
+          "question": "有哪些从者拥有多种可以切换的宝具？",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.8020752891898155,
+          "tokens": 6958,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        },
+        {
+          "question": "狂阶水武藏有灵衣吗",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.790416270494461,
+          "tokens": 6945,
+          "model": "qwen3.7-plus",
+          "repairs": 0
+        }
+      ],
+      "call_count": 28,
+      "call_errors": [],
+      "usage_totals": {
+        "prompt_tokens": 194336,
+        "completion_tokens": 1190,
+        "total_tokens": 195526
+      }
+    },
+    {
+      "model": "qwen3.8-max",
+      "passed": 23,
+      "total": 24,
+      "mean_seconds": 1.863,
+      "p90_seconds": 2.261,
+      "repairs": 1,
+      "tokens": 174211,
+      "results": [
+        {
+          "question": "五星剑阶里自充50%以上的有谁",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.0819702185690403,
+          "tokens": 6984,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "能给队友加攻的从者有多少",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.5222304612398148,
+          "tokens": 6952,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "蓝卡光炮的术阶",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.2137649953365326,
+          "tokens": 6960,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "能自充又是蓝卡宝具的五星",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.517511259764433,
+          "tokens": 6973,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "有回避的五星杀阶",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.0551223792135715,
+          "tokens": 6962,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "能产星的从者",
+          "passed": true,
+          "problems": [],
+          "status": "澄清",
+          "seconds": 1.1829471252858639,
+          "tokens": 6943,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "剑阶或者枪阶里能自充50的",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 4.724746078252792,
+          "tokens": 14154,
+          "model": "qwen3.8-max",
+          "repairs": 1
+        },
+        {
+          "question": "初始NP50的礼装",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.562371339648962,
+          "tokens": 6950,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "村正的技能",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.2258025780320168,
+          "tokens": 6947,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "万华镜是什么礼装",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.956047311425209,
+          "tokens": 6946,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "找一下名字带泳装的活动",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.0218485668301582,
+          "tokens": 6939,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "龙之逆鳞有什么用",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.3141330480575562,
+          "tokens": 6942,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "能特攻某关卡敌人的从者",
+          "passed": true,
+          "problems": [],
+          "status": "暂不支持",
+          "seconds": 1.3885511085391045,
+          "tokens": 6951,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "宝具带降防的从者",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.4326679669320583,
+          "tokens": 6952,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "蛇龙的恶作剧挂羁绊怎么配最多，要带村正",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 3.934062659740448,
+          "tokens": 6965,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "只带村正自己首回合能开宝具吗",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.3937802277505398,
+          "tokens": 6955,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "村正黑杯带双术呆，后排梅林，战斗服，王室的狩猎场能 3T 吗",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.5928556434810162,
+          "tokens": 6996,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "我想用术呆，月球购物怎么配 3T",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.1611145250499249,
+          "tokens": 6962,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "日服有哪些国服还没有的从者",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.41274543851614,
+          "tokens": 6945,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "冠位戴冠战狂阶最终本，狂阶克里姆希尔德5宝能打多少",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.4372979998588562,
+          "tokens": 6982,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "终章柱子战有几根柱子能3T",
+          "passed": false,
+          "problems": [
+            "状态应为「澄清」，实际「结果」：{\"状态\": \"结果\", \"总数\": 0, \"结果\": [], \"条件\": \"类别：讨伐本；国服数据\"}",
+            "缺少「第1柱（Lb1）」",
+            "缺少「M 柱」"
+          ],
+          "status": "结果",
+          "seconds": 2.260862197726965,
+          "tokens": 6950,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "打蛇龙恶作剧，千子村正不带羁绊礼装，带上双C呆，羁绊怎么搭配最高",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 4.639485824853182,
+          "tokens": 6993,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "有哪些从者拥有多种可以切换的宝具？",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.3838579542934895,
+          "tokens": 6958,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        },
+        {
+          "question": "狂阶水武藏有灵衣吗",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.3030239008367062,
+          "tokens": 6950,
+          "model": "qwen3.8-max",
+          "repairs": 0
+        }
+      ],
+      "call_count": 25,
+      "call_errors": [],
+      "usage_totals": {
+        "prompt_tokens": 173375,
+        "completion_tokens": 836,
+        "total_tokens": 174211
+      }
+    },
+    {
+      "model": "qwen4-max",
+      "passed": 23,
+      "total": 24,
+      "mean_seconds": 2.933,
+      "p90_seconds": 4.37,
+      "repairs": 4,
+      "tokens": 347060,
+      "results": [
+        {
+          "question": "五星剑阶里自充50%以上的有谁",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.8544608429074287,
+          "tokens": 12362,
+          "model": "qwen4-max",
+          "repairs": 0
+        },
+        {
+          "question": "能给队友加攻的从者有多少",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 3.229484885931015,
+          "tokens": 12346,
+          "model": "qwen4-max",
+          "repairs": 0
+        },
+        {
+          "question": "蓝卡光炮的术阶",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.8607106916606426,
+          "tokens": 12349,
+          "model": "qwen4-max",
+          "repairs": 0
+        },
+        {
+          "question": "能自充又是蓝卡宝具的五星",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.052408069372177,
+          "tokens": 12357,
+          "model": "qwen4-max",
+          "repairs": 0
+        },
+        {
+          "question": "有回避的五星杀阶",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 5.079275932163,
+          "tokens": 24840,
+          "model": "qwen4-max",
+          "repairs": 1
+        },
+        {
+          "question": "能产星的从者",
+          "passed": true,
+          "problems": [],
+          "status": "澄清",
+          "seconds": 1.8669150806963444,
+          "tokens": 12339,
+          "model": "qwen4-max",
+          "repairs": 0
+        },
+        {
+          "question": "剑阶或者枪阶里能自充50的",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.87784406542778,
+          "tokens": 12371,
+          "model": "qwen4-max",
+          "repairs": 0
+        },
+        {
+          "question": "初始NP50的礼装",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.991375409066677,
+          "tokens": 12345,
+          "model": "qwen4-max",
+          "repairs": 0
+        },
+        {
+          "question": "村正的技能",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.9418332241475582,
+          "tokens": 12338,
+          "model": "qwen4-max",
+          "repairs": 0
+        },
+        {
+          "question": "万华镜是什么礼装",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.858323834836483,
+          "tokens": 12354,
+          "model": "qwen4-max",
+          "repairs": 0
+        },
+        {
+          "question": "找一下名字带泳装的活动",
+          "passed": false,
+          "problems": [
+            "状态应为「结果」，实际「暂不支持」：{\"状态\": \"暂不支持\", \"原因\": \"「已结束」的时间筛选暂不支持，请改用月份\"}",
+            "缺少「泳装」",
+            "总数应至少 3，实际 None"
+          ],
+          "status": "暂不支持",
+          "seconds": 2.4614290967583656,
+          "tokens": 12346,
+          "model": "qwen4-max",
+          "repairs": 0
+        },
+        {
+          "question": "龙之逆鳞有什么用",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 5.33230897039175,
+          "tokens": 25225,
+          "model": "qwen4-max",
+          "repairs": 1
+        },
+        {
+          "question": "能特攻某关卡敌人的从者",
+          "passed": true,
+          "problems": [],
+          "status": "暂不支持",
+          "seconds": 3.97551216930151,
+          "tokens": 24831,
+          "model": "qwen4-max",
+          "repairs": 1
+        },
+        {
+          "question": "宝具带降防的从者",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.836618758738041,
+          "tokens": 12352,
+          "model": "qwen4-max",
+          "repairs": 0
+        },
+        {
+          "question": "蛇龙的恶作剧挂羁绊怎么配最多，要带村正",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 4.369585145264864,
+          "tokens": 12360,
+          "model": "qwen4-max",
+          "repairs": 0
+        },
+        {
+          "question": "只带村正自己首回合能开宝具吗",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.1970226131379604,
+          "tokens": 12386,
+          "model": "qwen4-max",
+          "repairs": 0
+        },
+        {
+          "question": "村正黑杯带双术呆，后排梅林，战斗服，王室的狩猎场能 3T 吗",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.134742643684149,
+          "tokens": 12391,
+          "model": "qwen4-max",
+          "repairs": 0
+        },
+        {
+          "question": "我想用术呆，月球购物怎么配 3T",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.2930564284324646,
+          "tokens": 12393,
+          "model": "qwen4-max",
+          "repairs": 0
+        },
+        {
+          "question": "日服有哪些国服还没有的从者",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.833784982562065,
+          "tokens": 12345,
+          "model": "qwen4-max",
+          "repairs": 0
+        },
+        {
+          "question": "冠位戴冠战狂阶最终本，狂阶克里姆希尔德5宝能打多少",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.1946111395955086,
+          "tokens": 12412,
+          "model": "qwen4-max",
+          "repairs": 0
+        },
+        {
+          "question": "终章柱子战有几根柱子能3T",
+          "passed": true,
+          "problems": [],
+          "status": "澄清",
+          "seconds": 2.474073201417923,
+          "tokens": 12382,
+          "model": "qwen4-max",
+          "repairs": 0
+        },
+        {
+          "question": "打蛇龙恶作剧，千子村正不带羁绊礼装，带上双C呆，羁绊怎么搭配最高",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 7.95953219756484,
+          "tokens": 24913,
+          "model": "qwen4-max",
+          "repairs": 1
+        },
+        {
+          "question": "有哪些从者拥有多种可以切换的宝具？",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.2628198489546776,
+          "tokens": 12353,
+          "model": "qwen4-max",
+          "repairs": 0
+        },
+        {
+          "question": "狂阶水武藏有灵衣吗",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.4586266987025738,
+          "tokens": 12370,
+          "model": "qwen4-max",
+          "repairs": 0
+        }
+      ],
+      "call_count": 28,
+      "call_errors": [],
+      "usage_totals": {
+        "prompt_tokens": 345451,
+        "completion_tokens": 1609,
+        "total_tokens": 347060
+      }
+    }
+  ],
+  "expanded_initial_12_case_screen": [
+    {
+      "model": "qwen3.7-plus",
+      "passed": 12,
+      "total": 12,
+      "mean_seconds": 2.356,
+      "p90_seconds": 3.257,
+      "repairs": 2,
+      "tokens": 97667
+    },
+    {
+      "model": "qwen3.8-max",
+      "passed": 12,
+      "total": 12,
+      "mean_seconds": 1.77,
+      "p90_seconds": 2.144,
+      "repairs": 1,
+      "tokens": 90641
+    },
+    {
+      "model": "qwen4-max",
+      "passed": 2,
+      "total": 12,
+      "mean_seconds": 2.278,
+      "p90_seconds": 2.636,
+      "repairs": 0,
+      "tokens": 13963
+    },
+    {
+      "model": "glm-5.3",
+      "passed": 0,
+      "total": 12,
+      "mean_seconds": 0.504,
+      "p90_seconds": 0.596,
+      "repairs": 0,
+      "tokens": 0
+    },
+    {
+      "model": "kimi-k3.1-pro",
+      "passed": 12,
+      "total": 12,
+      "mean_seconds": 2.954,
+      "p90_seconds": 3.708,
+      "repairs": 9,
+      "tokens": 142519
+    }
+  ],
+  "stream_test": {
+    "method": "One synthetic condition-disambiguation question per model; OpenAI compatible streaming, thinking disabled; not full answer quality evaluation.",
+    "results": [
+      {
+        "model": "qwen-plus",
+        "first_text_seconds": 0.479,
+        "total_seconds": 1.998,
+        "text": "甲可以单独在开场获得至少50%。  \n乙只能立即自充30%，下回合的20%不属于“立即”，且30% < 50%；丙虽能立即自充30%，但触发条件要求场上有另一名队友，无法“单独”达成，故不符合。"
+      },
+      {
+        "model": "qwen3.8-flash",
+        "first_text_seconds": 0.56,
+        "total_seconds": 1.398,
+        "text": "甲可以单独在开场获得至少50%。\n\n乙不符合，因为其立即自充仅为30%，未达到50%的门槛（剩余的20%属于下回合效果，不计入开场）。\n丙不符合，因为其立即自充也仅为30%，且其效果依赖场上有另一名队友这一条件，并非无条件单独达成50%。"
+      },
+      {
+        "model": "qwen3.7-plus",
+        "first_text_seconds": 0.873,
+        "total_seconds": 1.85,
+        "text": "甲可以单独在开场获得至少50%。\n\n乙不符合，因为其立即获得的自充量仅为30%，未达到50%（剩余的20%需在下回合获得）。\n\n丙不符合，因为其发动条件需要场上有另一名队友，无法在“单独”的情况下满足条件。"
+      },
+      {
+        "model": "qwen3.8-max",
+        "first_text_seconds": 0.82,
+        "total_seconds": 2.978,
+        "text": "**甲**可以单独在开场获得至少50%。\n\n另外两位不符合的原因：\n\n- **乙**：立即自充只有30%，虽然下回合还能再获得20%（合计达到50%），但那20%属于“下回合”而非“立即/开场”，因此开场时达不到至少50%。\n- **丙**：立即自充只有30%，且需要场上有另一名队友才能触发，无法“单独”达成条件，数值也不足50%。"
+      },
+      {
+        "model": "qwen4-max",
+        "first_text_seconds": 0.947,
+        "total_seconds": 1.575,
+        "text": "**只有甲可以单独在开场获得至少50%。**\n\n- **乙不符合：** 立即自充仅30%，不足50%；另外20%要到下回合才到账，无法在开场凑齐。\n- **丙不符合：** 立即自充同样只有30%，且需要场上有另一名队友才能发动，不满足\"单独\"的条件。"
+      }
+    ]
+  },
+  "limitations": [
+    "Single round on 24 sampled cases from 97 eligible fixtures; not full regression, stress test, or availability SLA.",
+    "Keys differ; account ownership and which account was topped up not determined.",
+    "GLM screen used enable_thinking=false and was rejected; zero pass means protocol/config incompatibility, not evaluated reasoning quality.",
+    "Qwen4 initial JSON object returned arrays; final evaluation used strict JSON Schema.",
+    "Kimi initial screen metrics retained; per-case stdout was truncated by remote tool and is not retained.",
+    "No application code, model config, or credentials changed."
+  ]
+}

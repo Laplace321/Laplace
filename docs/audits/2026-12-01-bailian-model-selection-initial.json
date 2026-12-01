@@ -1,0 +1,1577 @@
+{
+  "tested_at": "2026-12-01T12:59:38.647857+00:00",
+  "provider": "dashscope",
+  "method": "24 evenly spaced eligible local fixture cases, online runtime and data; one key, sequential calls, OpenAI compatible JSON, thinking disabled, 15s request timeout; no live config changes. Planner logging disabled in probe subprocess.",
+  "eligible": 97,
+  "baseline_failures": [],
+  "models": [
+    {
+      "model": "qwen-plus",
+      "passed": 22,
+      "total": 24,
+      "mean_seconds": 2.324,
+      "p90_seconds": 3.99,
+      "repairs": 14,
+      "tokens": 281197,
+      "results": [
+        {
+          "question": "五星剑阶里自充50%以上的有谁",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 4.017634689807892,
+          "tokens": 14873,
+          "model": "qwen-plus",
+          "repairs": 1
+        },
+        {
+          "question": "能给队友加攻的从者有多少",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.2826205007731915,
+          "tokens": 7344,
+          "model": "qwen-plus",
+          "repairs": 0
+        },
+        {
+          "question": "蓝卡光炮的术阶",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.2118930704891682,
+          "tokens": 7350,
+          "model": "qwen-plus",
+          "repairs": 0
+        },
+        {
+          "question": "能自充又是蓝卡宝具的五星",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.060741536319256,
+          "tokens": 7364,
+          "model": "qwen-plus",
+          "repairs": 0
+        },
+        {
+          "question": "有回避的五星杀阶",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 3.9898812994360924,
+          "tokens": 22292,
+          "model": "qwen-plus",
+          "repairs": 2
+        },
+        {
+          "question": "能产星的从者",
+          "passed": true,
+          "problems": [],
+          "status": "澄清",
+          "seconds": 1.2234271839261055,
+          "tokens": 7334,
+          "model": "qwen-plus",
+          "repairs": 0
+        },
+        {
+          "question": "剑阶或者枪阶里能自充50的",
+          "passed": false,
+          "problems": [
+            "缺少「阿尔托莉雅·潘德拉贡（枪阶）」"
+          ],
+          "status": "结果",
+          "seconds": 1.6132005602121353,
+          "tokens": 7359,
+          "model": "qwen-plus",
+          "repairs": 0
+        },
+        {
+          "question": "初始NP50的礼装",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.3801553174853325,
+          "tokens": 14799,
+          "model": "qwen-plus",
+          "repairs": 1
+        },
+        {
+          "question": "村正的技能",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.2147024609148502,
+          "tokens": 7332,
+          "model": "qwen-plus",
+          "repairs": 0
+        },
+        {
+          "question": "万华镜是什么礼装",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 0.9016246348619461,
+          "tokens": 7330,
+          "model": "qwen-plus",
+          "repairs": 0
+        },
+        {
+          "question": "找一下名字带泳装的活动",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.650369681417942,
+          "tokens": 14709,
+          "model": "qwen-plus",
+          "repairs": 1
+        },
+        {
+          "question": "龙之逆鳞有什么用",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.7866946831345558,
+          "tokens": 14797,
+          "model": "qwen-plus",
+          "repairs": 1
+        },
+        {
+          "question": "能特攻某关卡敌人的从者",
+          "passed": false,
+          "problems": [
+            "状态应为「暂不支持」，实际「结果」：{\"状态\": \"结果\", \"查询\": \"效果「特攻」（特攻；受益者：敌方）\", \"条件\": \"技能10级，宝具等级1、充能100%，强化后版本；国服数据\", \"总数\": 0, \"结果\": [], \"共享队伍出场说明\": \"在已收录的 767 支 Chaldea 共享队伍（冠位戴冠战与活动最终本）中出现的支数\"}"
+          ],
+          "status": "结果",
+          "seconds": 1.2018081173300743,
+          "tokens": 7344,
+          "model": "qwen-plus",
+          "repairs": 0
+        },
+        {
+          "question": "宝具带降防的从者",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.4082886055111885,
+          "tokens": 14783,
+          "model": "qwen-plus",
+          "repairs": 1
+        },
+        {
+          "question": "蛇龙的恶作剧挂羁绊怎么配最多，要带村正",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 4.8631424233317375,
+          "tokens": 14849,
+          "model": "qwen-plus",
+          "repairs": 1
+        },
+        {
+          "question": "只带村正自己首回合能开宝具吗",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.0894762873649597,
+          "tokens": 14810,
+          "model": "qwen-plus",
+          "repairs": 1
+        },
+        {
+          "question": "村正黑杯带双术呆，后排梅林，战斗服，王室的狩猎场能 3T 吗",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 3.762774556875229,
+          "tokens": 14937,
+          "model": "qwen-plus",
+          "repairs": 1
+        },
+        {
+          "question": "我想用术呆，月球购物怎么配 3T",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.941807433962822,
+          "tokens": 14855,
+          "model": "qwen-plus",
+          "repairs": 1
+        },
+        {
+          "question": "日服有哪些国服还没有的从者",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.0502183623611927,
+          "tokens": 7337,
+          "model": "qwen-plus",
+          "repairs": 0
+        },
+        {
+          "question": "冠位戴冠战狂阶最终本，狂阶克里姆希尔德5宝能打多少",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.9502435326576233,
+          "tokens": 14897,
+          "model": "qwen-plus",
+          "repairs": 1
+        },
+        {
+          "question": "终章柱子战有几根柱子能3T",
+          "passed": true,
+          "problems": [],
+          "status": "澄清",
+          "seconds": 1.3732760064303875,
+          "tokens": 7351,
+          "model": "qwen-plus",
+          "repairs": 0
+        },
+        {
+          "question": "打蛇龙恶作剧，千子村正不带羁绊礼装，带上双C呆，羁绊怎么搭配最高",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 6.434904385358095,
+          "tokens": 14986,
+          "model": "qwen-plus",
+          "repairs": 1
+        },
+        {
+          "question": "有哪些从者拥有多种可以切换的宝具？",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.5139606557786465,
+          "tokens": 14830,
+          "model": "qwen-plus",
+          "repairs": 1
+        },
+        {
+          "question": "狂阶水武藏有灵衣吗",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 0.8524980619549751,
+          "tokens": 7335,
+          "model": "qwen-plus",
+          "repairs": 0
+        }
+      ],
+      "calls": [
+        {
+          "seconds": 1.906,
+          "usage": {
+            "completion_tokens": 45,
+            "prompt_tokens": 7320,
+            "total_tokens": 7365,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.825,
+          "usage": {
+            "completion_tokens": 45,
+            "prompt_tokens": 7463,
+            "total_tokens": 7508,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.068,
+          "usage": {
+            "completion_tokens": 27,
+            "prompt_tokens": 7317,
+            "total_tokens": 7344,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.2,
+          "usage": {
+            "completion_tokens": 35,
+            "prompt_tokens": 7315,
+            "total_tokens": 7350,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.783,
+          "usage": {
+            "completion_tokens": 46,
+            "prompt_tokens": 7318,
+            "total_tokens": 7364,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.236,
+          "usage": {
+            "completion_tokens": 38,
+            "prompt_tokens": 7314,
+            "total_tokens": 7352,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.262,
+          "usage": {
+            "completion_tokens": 39,
+            "prompt_tokens": 7413,
+            "total_tokens": 7452,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.284,
+          "usage": {
+            "completion_tokens": 39,
+            "prompt_tokens": 7449,
+            "total_tokens": 7488,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.213,
+          "usage": {
+            "completion_tokens": 20,
+            "prompt_tokens": 7314,
+            "total_tokens": 7334,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.336,
+          "usage": {
+            "completion_tokens": 39,
+            "prompt_tokens": 7320,
+            "total_tokens": 7359,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.014,
+          "usage": {
+            "completion_tokens": 25,
+            "prompt_tokens": 7315,
+            "total_tokens": 7340,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.292,
+          "usage": {
+            "completion_tokens": 25,
+            "prompt_tokens": 7434,
+            "total_tokens": 7459,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.191,
+          "usage": {
+            "completion_tokens": 20,
+            "prompt_tokens": 7312,
+            "total_tokens": 7332,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 0.866,
+          "usage": {
+            "completion_tokens": 16,
+            "prompt_tokens": 7314,
+            "total_tokens": 7330,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 0.783,
+          "usage": {
+            "completion_tokens": 14,
+            "prompt_tokens": 7316,
+            "total_tokens": 7330,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 0.854,
+          "usage": {
+            "completion_tokens": 19,
+            "prompt_tokens": 7360,
+            "total_tokens": 7379,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 0.911,
+          "usage": {
+            "completion_tokens": 21,
+            "prompt_tokens": 7314,
+            "total_tokens": 7335,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 0.864,
+          "usage": {
+            "completion_tokens": 21,
+            "prompt_tokens": 7441,
+            "total_tokens": 7462,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.014,
+          "usage": {
+            "completion_tokens": 26,
+            "prompt_tokens": 7318,
+            "total_tokens": 7344,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 0.891,
+          "usage": {
+            "completion_tokens": 20,
+            "prompt_tokens": 7316,
+            "total_tokens": 7336,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.304,
+          "usage": {
+            "completion_tokens": 20,
+            "prompt_tokens": 7427,
+            "total_tokens": 7447,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.268,
+          "usage": {
+            "completion_tokens": 34,
+            "prompt_tokens": 7325,
+            "total_tokens": 7359,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.19,
+          "usage": {
+            "completion_tokens": 35,
+            "prompt_tokens": 7455,
+            "total_tokens": 7490,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.005,
+          "usage": {
+            "completion_tokens": 26,
+            "prompt_tokens": 7320,
+            "total_tokens": 7346,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.034,
+          "usage": {
+            "completion_tokens": 25,
+            "prompt_tokens": 7439,
+            "total_tokens": 7464,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.663,
+          "usage": {
+            "completion_tokens": 54,
+            "prompt_tokens": 7336,
+            "total_tokens": 7390,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.958,
+          "usage": {
+            "completion_tokens": 55,
+            "prompt_tokens": 7492,
+            "total_tokens": 7547,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.641,
+          "usage": {
+            "completion_tokens": 32,
+            "prompt_tokens": 7321,
+            "total_tokens": 7353,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.276,
+          "usage": {
+            "completion_tokens": 35,
+            "prompt_tokens": 7467,
+            "total_tokens": 7502,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 0.947,
+          "usage": {
+            "completion_tokens": 20,
+            "prompt_tokens": 7317,
+            "total_tokens": 7337,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.464,
+          "usage": {
+            "completion_tokens": 47,
+            "prompt_tokens": 7330,
+            "total_tokens": 7377,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.443,
+          "usage": {
+            "completion_tokens": 46,
+            "prompt_tokens": 7474,
+            "total_tokens": 7520,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.363,
+          "usage": {
+            "completion_tokens": 30,
+            "prompt_tokens": 7321,
+            "total_tokens": 7351,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.595,
+          "usage": {
+            "completion_tokens": 53,
+            "prompt_tokens": 7336,
+            "total_tokens": 7389,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.747,
+          "usage": {
+            "completion_tokens": 55,
+            "prompt_tokens": 7542,
+            "total_tokens": 7597,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.128,
+          "usage": {
+            "completion_tokens": 29,
+            "prompt_tokens": 7319,
+            "total_tokens": 7348,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 1.372,
+          "usage": {
+            "completion_tokens": 29,
+            "prompt_tokens": 7453,
+            "total_tokens": 7482,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        },
+        {
+          "seconds": 0.828,
+          "usage": {
+            "completion_tokens": 18,
+            "prompt_tokens": 7317,
+            "total_tokens": 7335,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 7168,
+              "image_tokens": null,
+              "text_tokens": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "model": "qwen3.8-flash",
+      "passed": 23,
+      "total": 24,
+      "mean_seconds": 1.758,
+      "p90_seconds": 2.899,
+      "repairs": 4,
+      "tokens": 195605,
+      "results": [
+        {
+          "question": "五星剑阶里自充50%以上的有谁",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.798493403941393,
+          "tokens": 6979,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        },
+        {
+          "question": "能给队友加攻的从者有多少",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.4528108015656471,
+          "tokens": 6952,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        },
+        {
+          "question": "蓝卡光炮的术阶",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.5785434134304523,
+          "tokens": 6960,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        },
+        {
+          "question": "能自充又是蓝卡宝具的五星",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.6448671407997608,
+          "tokens": 7027,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        },
+        {
+          "question": "有回避的五星杀阶",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 2.681234408169985,
+          "tokens": 14032,
+          "model": "qwen3.8-flash",
+          "repairs": 1
+        },
+        {
+          "question": "能产星的从者",
+          "passed": true,
+          "problems": [],
+          "status": "澄清",
+          "seconds": 0.8320462852716446,
+          "tokens": 6943,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        },
+        {
+          "question": "剑阶或者枪阶里能自充50的",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 3.0489775091409683,
+          "tokens": 14083,
+          "model": "qwen3.8-flash",
+          "repairs": 1
+        },
+        {
+          "question": "初始NP50的礼装",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.9794578328728676,
+          "tokens": 13999,
+          "model": "qwen3.8-flash",
+          "repairs": 1
+        },
+        {
+          "question": "村正的技能",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.082214828580618,
+          "tokens": 6941,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        },
+        {
+          "question": "万华镜是什么礼装",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 0.7432842031121254,
+          "tokens": 6940,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        },
+        {
+          "question": "找一下名字带泳装的活动",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 0.9700247831642628,
+          "tokens": 6939,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        },
+        {
+          "question": "龙之逆鳞有什么用",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 0.894913699477911,
+          "tokens": 6942,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        },
+        {
+          "question": "能特攻某关卡敌人的从者",
+          "passed": false,
+          "problems": [
+            "状态应为「暂不支持」，实际「结果」：{\"状态\": \"结果\", \"查询\": \"效果「特攻」\", \"条件\": \"技能10级，宝具等级1、充能100%，强化后版本；国服数据\", \"总数\": 118, \"结果\": [{\"名称\": \"平景清（复仇者）\", \"稀有度\": \"5星\", \"宝具\": \"Quick单体\", \"定位\": \"打手\", \"共享队伍出场\": \"1 支\", \"数值\": \"200%\", \"依据\": [\"技能1「源氏，受死吧 A++"
+          ],
+          "status": "结果",
+          "seconds": 2.8988646492362022,
+          "tokens": 14112,
+          "model": "qwen3.8-flash",
+          "repairs": 1
+        },
+        {
+          "question": "宝具带降防的从者",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.2937982641160488,
+          "tokens": 6995,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        },
+        {
+          "question": "蛇龙的恶作剧挂羁绊怎么配最多，要带村正",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 3.634557455778122,
+          "tokens": 6965,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        },
+        {
+          "question": "只带村正自己首回合能开宝具吗",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.3860492706298828,
+          "tokens": 6994,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        },
+        {
+          "question": "村正黑杯带双术呆，后排梅林，战斗服，王室的狩猎场能 3T 吗",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.45425321534276,
+          "tokens": 6994,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        },
+        {
+          "question": "我想用术呆，月球购物怎么配 3T",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.5782178863883018,
+          "tokens": 6963,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        },
+        {
+          "question": "日服有哪些国服还没有的从者",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 0.8627484329044819,
+          "tokens": 6945,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        },
+        {
+          "question": "冠位戴冠战狂阶最终本，狂阶克里姆希尔德5宝能打多少",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.7403970323503017,
+          "tokens": 7021,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        },
+        {
+          "question": "终章柱子战有几根柱子能3T",
+          "passed": true,
+          "problems": [],
+          "status": "澄清",
+          "seconds": 1.3365213386714458,
+          "tokens": 6956,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        },
+        {
+          "question": "打蛇龙恶作剧，千子村正不带羁绊礼装，带上双C呆，羁绊怎么搭配最高",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 4.256109427660704,
+          "tokens": 6993,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        },
+        {
+          "question": "有哪些从者拥有多种可以切换的宝具？",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.2475849725306034,
+          "tokens": 6958,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        },
+        {
+          "question": "狂阶水武藏有灵衣吗",
+          "passed": true,
+          "problems": [],
+          "status": "结果",
+          "seconds": 1.8053407184779644,
+          "tokens": 6972,
+          "model": "qwen3.8-flash",
+          "repairs": 0
+        }
+      ],
+      "calls": [
+        {
+          "seconds": 1.258,
+          "usage": {
+            "completion_tokens": 50,
+            "prompt_tokens": 6929,
+            "total_tokens": 6979,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 0,
+              "image_tokens": null,
+              "text_tokens": 6929
+            }
+          }
+        },
+        {
+          "seconds": 1.075,
+          "usage": {
+            "completion_tokens": 26,
+            "prompt_tokens": 6926,
+            "total_tokens": 6952,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6144,
+              "image_tokens": null,
+              "text_tokens": 6926
+            }
+          }
+        },
+        {
+          "seconds": 1.565,
+          "usage": {
+            "completion_tokens": 35,
+            "prompt_tokens": 6925,
+            "total_tokens": 6960,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6656,
+              "image_tokens": null,
+              "text_tokens": 6925
+            }
+          }
+        },
+        {
+          "seconds": 1.411,
+          "usage": {
+            "completion_tokens": 99,
+            "prompt_tokens": 6928,
+            "total_tokens": 7027,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6144,
+              "image_tokens": null,
+              "text_tokens": 6928
+            }
+          }
+        },
+        {
+          "seconds": 1.536,
+          "usage": {
+            "completion_tokens": 37,
+            "prompt_tokens": 6924,
+            "total_tokens": 6961,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6144,
+              "image_tokens": null,
+              "text_tokens": 6924
+            }
+          }
+        },
+        {
+          "seconds": 0.949,
+          "usage": {
+            "completion_tokens": 50,
+            "prompt_tokens": 7021,
+            "total_tokens": 7071,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6656,
+              "image_tokens": null,
+              "text_tokens": 7021
+            }
+          }
+        },
+        {
+          "seconds": 0.822,
+          "usage": {
+            "completion_tokens": 20,
+            "prompt_tokens": 6923,
+            "total_tokens": 6943,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6656,
+              "image_tokens": null,
+              "text_tokens": 6923
+            }
+          }
+        },
+        {
+          "seconds": 1.26,
+          "usage": {
+            "completion_tokens": 46,
+            "prompt_tokens": 6930,
+            "total_tokens": 6976,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6144,
+              "image_tokens": null,
+              "text_tokens": 6930
+            }
+          }
+        },
+        {
+          "seconds": 1.522,
+          "usage": {
+            "completion_tokens": 68,
+            "prompt_tokens": 7039,
+            "total_tokens": 7107,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6144,
+              "image_tokens": null,
+              "text_tokens": 7039
+            }
+          }
+        },
+        {
+          "seconds": 0.861,
+          "usage": {
+            "completion_tokens": 32,
+            "prompt_tokens": 6925,
+            "total_tokens": 6957,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6656,
+              "image_tokens": null,
+              "text_tokens": 6925
+            }
+          }
+        },
+        {
+          "seconds": 1.008,
+          "usage": {
+            "completion_tokens": 41,
+            "prompt_tokens": 7001,
+            "total_tokens": 7042,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6656,
+              "image_tokens": null,
+              "text_tokens": 7001
+            }
+          }
+        },
+        {
+          "seconds": 1.051,
+          "usage": {
+            "completion_tokens": 20,
+            "prompt_tokens": 6921,
+            "total_tokens": 6941,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6656,
+              "image_tokens": null,
+              "text_tokens": 6921
+            }
+          }
+        },
+        {
+          "seconds": 0.707,
+          "usage": {
+            "completion_tokens": 16,
+            "prompt_tokens": 6924,
+            "total_tokens": 6940,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6656,
+              "image_tokens": null,
+              "text_tokens": 6924
+            }
+          }
+        },
+        {
+          "seconds": 0.957,
+          "usage": {
+            "completion_tokens": 14,
+            "prompt_tokens": 6925,
+            "total_tokens": 6939,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6144,
+              "image_tokens": null,
+              "text_tokens": 6925
+            }
+          }
+        },
+        {
+          "seconds": 0.884,
+          "usage": {
+            "completion_tokens": 20,
+            "prompt_tokens": 6922,
+            "total_tokens": 6942,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6144,
+              "image_tokens": null,
+              "text_tokens": 6922
+            }
+          }
+        },
+        {
+          "seconds": 1.571,
+          "usage": {
+            "completion_tokens": 109,
+            "prompt_tokens": 6926,
+            "total_tokens": 7035,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6656,
+              "image_tokens": null,
+              "text_tokens": 6926
+            }
+          }
+        },
+        {
+          "seconds": 1.073,
+          "usage": {
+            "completion_tokens": 34,
+            "prompt_tokens": 7043,
+            "total_tokens": 7077,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6656,
+              "image_tokens": null,
+              "text_tokens": 7043
+            }
+          }
+        },
+        {
+          "seconds": 1.128,
+          "usage": {
+            "completion_tokens": 69,
+            "prompt_tokens": 6926,
+            "total_tokens": 6995,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6656,
+              "image_tokens": null,
+              "text_tokens": 6926
+            }
+          }
+        },
+        {
+          "seconds": 1.283,
+          "usage": {
+            "completion_tokens": 32,
+            "prompt_tokens": 6933,
+            "total_tokens": 6965,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6656,
+              "image_tokens": null,
+              "text_tokens": 6933
+            }
+          }
+        },
+        {
+          "seconds": 1.348,
+          "usage": {
+            "completion_tokens": 64,
+            "prompt_tokens": 6930,
+            "total_tokens": 6994,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6144,
+              "image_tokens": null,
+              "text_tokens": 6930
+            }
+          }
+        },
+        {
+          "seconds": 1.316,
+          "usage": {
+            "completion_tokens": 51,
+            "prompt_tokens": 6943,
+            "total_tokens": 6994,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6144,
+              "image_tokens": null,
+              "text_tokens": 6943
+            }
+          }
+        },
+        {
+          "seconds": 1.553,
+          "usage": {
+            "completion_tokens": 33,
+            "prompt_tokens": 6930,
+            "total_tokens": 6963,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6656,
+              "image_tokens": null,
+              "text_tokens": 6930
+            }
+          }
+        },
+        {
+          "seconds": 0.76,
+          "usage": {
+            "completion_tokens": 19,
+            "prompt_tokens": 6926,
+            "total_tokens": 6945,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6656,
+              "image_tokens": null,
+              "text_tokens": 6926
+            }
+          }
+        },
+        {
+          "seconds": 1.699,
+          "usage": {
+            "completion_tokens": 83,
+            "prompt_tokens": 6938,
+            "total_tokens": 7021,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6656,
+              "image_tokens": null,
+              "text_tokens": 6938
+            }
+          }
+        },
+        {
+          "seconds": 1.326,
+          "usage": {
+            "completion_tokens": 28,
+            "prompt_tokens": 6928,
+            "total_tokens": 6956,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6144,
+              "image_tokens": null,
+              "text_tokens": 6928
+            }
+          }
+        },
+        {
+          "seconds": 1.134,
+          "usage": {
+            "completion_tokens": 50,
+            "prompt_tokens": 6943,
+            "total_tokens": 6993,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6656,
+              "image_tokens": null,
+              "text_tokens": 6943
+            }
+          }
+        },
+        {
+          "seconds": 1.236,
+          "usage": {
+            "completion_tokens": 29,
+            "prompt_tokens": 6929,
+            "total_tokens": 6958,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6656,
+              "image_tokens": null,
+              "text_tokens": 6929
+            }
+          }
+        },
+        {
+          "seconds": 1.782,
+          "usage": {
+            "completion_tokens": 45,
+            "prompt_tokens": 6927,
+            "total_tokens": 6972,
+            "completion_tokens_details": null,
+            "prompt_tokens_details": {
+              "audio_tokens": null,
+              "cache_write_tokens": null,
+              "cached_tokens": 6656,
+              "image_tokens": null,
+              "text_tokens": 6927
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

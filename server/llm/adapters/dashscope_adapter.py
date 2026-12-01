@@ -1,15 +1,14 @@
 """
-Laplace — 百炼 Dashscope 原生 SDK 适配器
+Laplace — 百炼 OpenAI 兼容接口适配器
 
-使用 dashscope.Generation.call() 同步 SDK + asyncio.to_thread 包装为异步。
+使用 OpenAI Chat Completions 同步 SDK + asyncio.to_thread 包装为异步。
 """
 
 import asyncio
 from collections.abc import AsyncGenerator, Callable
-from http import HTTPStatus
 from typing import Any
 
-from dashscope import Generation
+from openai import BadRequestError, OpenAI
 
 from server.llm.base import (
     MAX_RETRIES,
@@ -23,16 +22,19 @@ DASHSCOPE_REQUEST_TIMEOUT_SECONDS = 20
 
 
 class DashscopeAdapter(BaseLLMAdapter):
-    """百炼原生 SDK 适配器。
+    """通过配置的兼容接口调用百炼，关闭思考并消费增量流。"""
 
-    - chat_completion: Generation.call 同步 + asyncio.to_thread
-    - agent_completion: Generation.call(tools=...) 同步 + asyncio.to_thread
-    """
+    def __init__(self, name: str, base_url: str, api_key: str) -> None:
+        super().__init__(name, base_url, api_key)
+        self._client = OpenAI(
+            api_key=api_key,
+            base_url=base_url,
+            timeout=DASHSCOPE_REQUEST_TIMEOUT_SECONDS,
+            max_retries=0,
+        )
 
-    # ── 同步底层调用 ──
-
-    @staticmethod
     def _call_sync(
+        self,
         api_key: str,
         model: str,
         messages: list[dict],
@@ -43,18 +45,12 @@ class DashscopeAdapter(BaseLLMAdapter):
         stream: bool = False,
         stream_options: dict | None = None,
     ) -> Any:
-        """同步调用 dashscope Generation.call()，返回原始响应。
-
-        dashscope SDK 仅提供同步接口，由调用方通过 asyncio.to_thread() 包装。
-        当 stream=True 时，返回 generator 而非单次响应。
-        """
+        """统一使用兼容端点；流式响应的 delta 仅包含新增正文。"""
         kwargs: dict[str, Any] = {
-            "result_format": "message",
             "max_tokens": max_tokens,
             "temperature": temperature,
-            "enable_thinking": False,
+            "extra_body": {"enable_thinking": False},
             "stream": stream,
-            "request_timeout": DASHSCOPE_REQUEST_TIMEOUT_SECONDS,
         }
         if response_format is not None:
             kwargs["response_format"] = response_format
@@ -63,27 +59,14 @@ class DashscopeAdapter(BaseLLMAdapter):
             kwargs["tool_choice"] = "auto"
         if stream_options is not None:
             kwargs["stream_options"] = stream_options
-
-        response = Generation.call(
-            model=model,
-            api_key=api_key,
-            messages=messages,
-            **kwargs,
-        )
-
-        # stream=True 时返回 generator，不做状态检查（由调用方逐 chunk 处理）
-        if stream:
-            return response
-
-        # 检查返回状态
-        if response.status_code != HTTPStatus.OK:
-            error_msg = getattr(response, "message", "") or f"HTTP {response.status_code}"
-            error_code = getattr(response, "code", "")
-            if error_code and any(kw in str(error_code).lower() for kw in ("response_format", "json_schema", "schema")):
-                raise LLMResponseFormatUnsupported(error_msg)
-            raise Exception(f"dashscope API 错误 [{error_code}]: {error_msg}")
-
-        return response
+        try:
+            return self._client.chat.completions.create(model=model, messages=messages, **kwargs)
+        except BadRequestError as exc:
+            if response_format is not None and any(
+                term in str(exc).lower() for term in ("response_format", "json_object", "json_schema")
+            ):
+                raise LLMResponseFormatUnsupported(str(exc)) from exc
+            raise
 
     # ── chat_completion ──
 
@@ -134,10 +117,10 @@ class DashscopeAdapter(BaseLLMAdapter):
                     max_tokens,
                     temperature,
                 )
-                content = resp.output.choices[0].message.content
+                content = resp.choices[0].message.content
                 if isinstance(content, list):
                     content = content[0].get("text", "") if isinstance(content[0], dict) else str(content[0])
-                usage = dict(resp.usage) if hasattr(resp, "usage") and resp.usage else {}
+                usage = resp.usage.model_dump() if resp.usage else {}
                 return {"text": content or "", "_model": model, "_usage": usage}
             except Exception as e:
                 last_error = e
@@ -156,7 +139,7 @@ class DashscopeAdapter(BaseLLMAdapter):
         *,
         response_validator: Callable[[str | dict], dict] | None = None,
     ) -> dict:
-        """JSON 模式：json_object → text_fallback（SDK 不支持 json_schema）。"""
+        """JSON 模式：json_object → text_fallback；输出仍需调用方校验。"""
         rf: dict | None = {"type": "json_object"}
         response_format_label = "json_object"
 
@@ -172,13 +155,13 @@ class DashscopeAdapter(BaseLLMAdapter):
                     temperature,
                     response_format=rf,
                 )
-                content = resp.output.choices[0].message.content
+                content = resp.choices[0].message.content
                 if isinstance(content, list):
                     content = content[0].get("text", "") if isinstance(content[0], dict) else str(content[0])
                 parsed = response_validator(content)
                 parsed["_model"] = model
                 parsed["_response_format"] = response_format_label
-                parsed["_usage"] = dict(resp.usage) if hasattr(resp, "usage") and resp.usage else {}
+                parsed["_usage"] = resp.usage.model_dump() if resp.usage else {}
                 return parsed
             except LLMResponseFormatUnsupported:
                 # 结构化输出不支持 → 降级为纯文本
@@ -217,7 +200,7 @@ class DashscopeAdapter(BaseLLMAdapter):
                     None,  # response_format
                     tools,
                 )
-                choice_msg = resp.output.choices[0].message
+                choice_msg = resp.choices[0].message.model_dump()
                 content = choice_msg.get("content", None)
                 raw_tool_calls = choice_msg.get("tool_calls", None) or []
                 has_tool_call = len(raw_tool_calls) > 0
@@ -248,7 +231,7 @@ class DashscopeAdapter(BaseLLMAdapter):
                     "has_tool_call": has_tool_call,
                     "tool_calls": tool_calls,
                     "raw_message": dict(choice_msg) if hasattr(choice_msg, "items") else {},
-                    "usage": dict(resp.usage) if hasattr(resp, "usage") and resp.usage else {},
+                    "usage": resp.usage.model_dump() if resp.usage else {},
                 }
             except Exception as e:
                 last_error = e
@@ -270,7 +253,7 @@ class DashscopeAdapter(BaseLLMAdapter):
         temperature: float = 0.3,
         metadata: StreamMetadata | None = None,
     ) -> AsyncGenerator[str, None]:
-        """DashScope 流式 generation — Generation.call(stream=True)。
+        """百炼兼容接口流式回答，逐段消费新增正文。
 
         启用 stream_options={"include_usage": True} 以获取 token 统计。
         如果 SDK 不支持 stream_options，自动回退到不带该参数的调用。
@@ -296,7 +279,7 @@ class DashscopeAdapter(BaseLLMAdapter):
                 True,  # stream
                 {"include_usage": True},  # stream_options
             )
-        except TypeError as stream_opt_err:
+        except (TypeError, BadRequestError) as stream_opt_err:
             if "stream_options" not in str(stream_opt_err):
                 raise
             print(f"  ↻ [dashscope] stream_options 不支持，回退: {stream_opt_err}")
@@ -313,15 +296,16 @@ class DashscopeAdapter(BaseLLMAdapter):
                 None,  # stream_options
             )
 
-        chunks = iter(responses)
-        while (chunk := await asyncio.to_thread(next, chunks, None)) is not None:
-            if getattr(chunk, "status_code", HTTPStatus.OK) != HTTPStatus.OK:
-                raise RuntimeError(f"dashscope API 错误 HTTP {chunk.status_code}")
-            if metadata is not None and getattr(chunk, "usage", None):
-                metadata.usage = dict(chunk.usage)
-            if getattr(chunk, "output", None):
-                choices = getattr(chunk.output, "choices", [])
-                if choices and hasattr(choices[0], "message"):
-                    content = getattr(choices[0].message, "content", "")
+        try:
+            chunks = iter(responses)
+            while (chunk := await asyncio.to_thread(next, chunks, None)) is not None:
+                if metadata is not None and getattr(chunk, "usage", None):
+                    metadata.usage = chunk.usage.model_dump()
+                    metadata.model = model
+                    metadata.provider = self.name
+                if chunk.choices:
+                    content = chunk.choices[0].delta.content
                     if content:
                         yield content
+        finally:
+            await asyncio.to_thread(responses.close)

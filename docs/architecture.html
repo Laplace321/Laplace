@@ -184,7 +184,7 @@ li { margin-bottom: 0.3rem; }
 
 <h1>LAPLACE <span class="version-badge">v1.0.7</span></h1>
 <p class="subtitle">系统架构与业务流转文档 — 面向开发者 &nbsp;|&nbsp; <a href="product-showcase.html" style="color:var(--green);">产品功能展示 →</a></p>
-<p style="color: var(--text-muted); font-size: 0.85rem;">版本：1.0.5 &nbsp;|&nbsp; 最后更新：2026-12-01 &nbsp;|&nbsp; 机器可读版本：<a href="architecture.json">architecture.json</a> &nbsp;|&nbsp; 历史演进见 <a href="CHANGELOG.md">CHANGELOG.md</a> 与 <a href="REFACTOR_PLAN.md">REFACTOR_PLAN.md</a></p>
+<p style="color: var(--text-muted); font-size: 0.85rem;">版本：1.0.7 &nbsp;|&nbsp; 最后更新：2026-12-01 &nbsp;|&nbsp; 机器可读版本：<a href="architecture.json">architecture.json</a> &nbsp;|&nbsp; 历史演进见 <a href="CHANGELOG.md">CHANGELOG.md</a> 与 <a href="REFACTOR_PLAN.md">REFACTOR_PLAN.md</a></p>
 
 <div class="toc">
 <div class="toc-title">目录</div>
@@ -533,7 +533,7 @@ li { margin-bottom: 0.3rem; }
 <tr><td><code>server/llm/base.py</code></td><td><code>BaseLLMAdapter</code>：<code>chat_completion()</code> 与 <code>chat_completion_stream()</code> 必须同时实现</td></tr>
 <tr><td><code>server/llm/adapters/openai_adapter.py</code></td><td>OpenAI 兼容协议（Responses API）</td></tr>
 <tr><td><code>server/llm/adapters/obao_adapter.py</code></td><td>继承 OpenAI 适配器，改用 Chat Completions API</td></tr>
-<tr><td><code>server/llm/adapters/dashscope_adapter.py</code></td><td>百炼 DashScope 原生 SDK</td></tr>
+<tr><td><code>server/llm/adapters/dashscope_adapter.py</code></td><td>百炼 OpenAI Chat Completions 兼容接口（关闭思考、增量流式，兜底 qwen3.7-plus）</td></tr>
 </table>
 <p>模型选型依据见 <a href="audits/2026-11-28-llm-model-selection.md">docs/audits/2026-11-28-llm-model-selection.md</a>。<code>server/monitor/health_checker.py</code> 后台定时探活各模型（<code>MONITOR_PROBE_INTERVAL=0</code> 关闭）。</p>
 
