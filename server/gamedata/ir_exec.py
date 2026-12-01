@@ -687,6 +687,17 @@ def _face_url(entity: Entity, store: FactStore) -> str:
     return f"https://static.atlasacademy.io/{region}/Faces/f_{entity.id}0.png"
 
 
+MAX_INTRO_CARDS = 3  # 列表带详情的上限：卡片要展开技能与宝具，数量多了篇幅失控
+
+
+def _intro_details(q: Query, ctx: QueryContext, store, naming, kind, entity: Entity) -> dict:
+    """列表中的一项补上详情分组（技能、宝具等），沿用详情卡片的展示字段。"""
+    # 「介绍」给全部分组，不依赖规划写了哪几项
+    lv = level_kwargs(q.params, kind)
+    view = get_entity(store, ctx.catalog, naming, entity.id, kind=kind, sections=DEFAULT_DETAIL_SECTIONS, **lv)
+    return {k: v for k, v in view.items() if k in DEFAULT_DETAIL_SECTIONS}
+
+
 def _entity_list(q: Query, ctx: QueryContext, store, naming, kind, region_note) -> Outcome:
     entities = store.entities
     if q.conditions is not None:
@@ -742,6 +753,11 @@ def _entity_list(q: Query, ctx: QueryContext, store, naming, kind, region_note) 
                 }
                 for (entity, _), row in zip(rows[: q.limit], body["结果"], strict=True)
             ]
+            if q.sections and q.limit <= MAX_INTRO_CARDS:  # 「最新的从者介绍」：卡片带可展开的技能、宝具
+                for (entity, _), card, result in zip(rows[: q.limit], cards, body["结果"], strict=True):
+                    details = _intro_details(q, ctx, store, naming, kind, entity)
+                    card.update(details)
+                    result.update(details)  # 回答也要能介绍技能与宝具
             display = {"类型": "从者列表", "项目": cards, "总数": len(rows), "条件": body["条件"]}
             total = team_total()
             if total:

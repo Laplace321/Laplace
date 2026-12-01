@@ -364,8 +364,11 @@ class Query(_M):
             and self.target_kind in ENTITY_KINDS
             and self.conditions is None
             and not self.params.cn_unreleased
+            and self.sort is None
         ):
-            raise ValueError("列出从者或礼装时需要至少一个「条件」（或「参数」中「国服未实装」）")
+            raise ValueError(
+                "列出从者或礼装时需要至少一个「条件」（或「参数」中「国服未实装」），或给出「排序」（如最新的几个）"
+            )
         if self.sort is not None and self.sort.by == "效果数值":
             if self.conditions is None or not self.conditions.effects():
                 raise ValueError("按「效果数值」排序时，条件中必须包含效果")
