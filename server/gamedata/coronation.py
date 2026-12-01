@@ -8,12 +8,18 @@
 
 from __future__ import annotations
 
+import re
+
 from server.gamedata.store import FactStore
 
 KEYWORDS = ("戴冠", "冠位")
 EXTRA_WORDS = ("额外", "Extra", "extra", "EXTRA", "エクストラ")
 ELEMENT_WORDS = ("火", "地", "风", "風", "水")
 MATCH_RATIO = 0.8
+
+
+def is_generic_coronation(text: str) -> bool:
+    return bool(re.fullmatch(r"(?:冠位)?戴冠(?:战|戦)(?:最终本)?|冠位战", re.sub(r"\s+", "", text)))
 
 
 def _finals(store: FactStore) -> list:
@@ -53,7 +59,7 @@ def _class_in_text(store: FactStore, naming, text: str) -> str | None:
         cls = naming.class_name(key) or ""
         base = cls.split("(")[0].split("（")[0]
         for word in {cls, base, base.rstrip("阶"), key, key.capitalize()}:
-            if word and word in text and (best is None or len(word) > best[0]):
+            if word and word.casefold() in text.casefold() and (best is None or len(word) > best[0]):
                 best = (len(word), key)
     return best[1] if best else None
 

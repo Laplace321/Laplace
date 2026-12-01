@@ -47,6 +47,54 @@ def test_cn_unreleased_class_falls_back_to_jp(ctx):
     assert o.status == "结果" and o.body["推荐编队"]
 
 
+@pytest.mark.parametrize(
+    ("quest", "castoria"),
+    [
+        ("冠位戴冠战", "卡斯特"),
+        ("冠位戴冠战Caster", "卡斯特"),
+        ("冠位戴冠战CASTER", "卡斯特"),
+        ("冠位戴冠战术阶", "阿尔托莉雅·卡斯特"),
+        ("冠位戴冠战术阶", "阿尔托莉雅·卡斯特（术阶）"),
+    ],
+)
+def test_coronation_team_resolves_caster_and_castoria_without_clarification(ctx, quest, castoria):
+    from server.gamedata.ir_exec import run
+
+    result = run(
+        {
+            "对象": "从者",
+            "意图": "推荐",
+            "推荐": {"目标": "通关", "关卡": quest, "必须使用": ["水梣", castoria, "梅林", "孔明"]},
+        },
+        ctx,
+    )
+    assert result.status == "结果"
+    assert "领主洛格雷斯" in " ".join(result.body["敌人"][0]["敌人"])
+    assert "匹配队伍数" in result.body
+
+
+def test_coronation_without_unique_class_clarifies_across_finals(ctx):
+    from server.gamedata.ir_exec import run
+
+    result = run(
+        {"对象": "从者", "意图": "推荐", "推荐": {"目标": "通关", "关卡": "戴冠战", "必须使用": ["水梣", "摩根"]}}, ctx
+    )
+    assert result.status == "澄清"
+    assert len(result.body["候选"]) > 2
+    assert any("キャスター" in label or "术阶" in label for label in result.body["候选"])
+    assert sum("セイバー" in label or "剑士" in label for label in result.body["候选"]) == 1
+
+
+def test_explicit_quest_class_is_preserved(ctx):
+    from server.gamedata.ir_exec import run
+
+    result = run(
+        {"对象": "从者", "意图": "推荐", "推荐": {"目标": "通关", "关卡": "戴冠战剑阶", "必须使用": ["水梣"]}}, ctx
+    )
+    assert result.status == "结果"
+    assert "剑士" in result.body["关卡"]["所属"]
+
+
 def test_borrowed_enemy_names_are_chinese(ctx):
     """缺陷：借用日服敌人明细时显示英文名（Lord Logres）。"""
     from server.gamedata.ir_exec import run

@@ -13,7 +13,7 @@ from server.calc.np import MemberNp, NpMember, _start_np
 from server.calc.np_view import POSITIONS, resolve_mystic_code
 from server.gamedata.entity_view import entity_label, resolve_entity
 from server.gamedata.naming import Naming
-from server.gamedata.query import AmbiguousQuery, QueryError
+from server.gamedata.query import AmbiguousQuery, NotFound, QueryError
 from server.gamedata.store import FactStore
 
 FULL_APPENDS = (10, 10, 10, 10, 10)
@@ -356,6 +356,51 @@ def _precomputed_view(
     return {"推荐编队": res["编队"], "结论": conclusion, "说明": notes}
 
 
+def _team_servant_candidates(store, naming, name):
+    try:
+        return [resolve_entity(store, name, kind="servant", naming=naming)]
+    except AmbiguousQuery as exc:
+        return [store.entities[int(sid)] for sid, _ in exc.candidates]
+
+
+def _coronation_team_quest(store, naming, quest, must_use):
+    from server.gamedata.coronation import is_generic_coronation
+
+    if not isinstance(quest, str) or not is_generic_coronation(quest) or not must_use:
+        return quest
+    try:
+        classes = [{e.class_name for e in _team_servant_candidates(store, naming, name)} for name in must_use]
+    except NotFound:
+        return quest
+    common = set.intersection(*classes)
+    if len(common) == 1 and (class_key := next(iter(common))) in {
+        "saber",
+        "archer",
+        "lancer",
+        "rider",
+        "caster",
+        "assassin",
+        "berserker",
+    }:
+        return f"冠位戴冠战{class_key}"
+    return quest
+
+
+def _resolve_required_servant(store, naming, name, grand_traits):
+    try:
+        return resolve_entity(store, name, kind="servant", naming=naming)
+    except AmbiguousQuery as exc:
+        if grand_traits:
+            eligible = [
+                sid
+                for sid, _ in exc.candidates
+                if (detail := store.detail(int(sid))) and grand_traits.intersection(detail.traits)
+            ]
+            if len(eligible) == 1:
+                return store.entities[int(eligible[0])]
+        raise
+
+
 def farm_recommend_view(
     store: FactStore,
     naming: Naming,
@@ -387,6 +432,9 @@ def farm_recommend_view(
             quest = hit[1]
     if isinstance(quest, int):
         quest, team_note = teams_quest(quest)
+    from server.gamedata.coronation import KEYWORDS, _grand_traits
+
+    quest = _coronation_team_quest(store, naming, quest, must_use)
     q, ph = resolve_battle_quest(store, quest, phase, enemy_store, naming=naming)
     waves_map = quest_waves(store, q.id, ph)
     borrowed = False
@@ -397,7 +445,10 @@ def farm_recommend_view(
     traits = quest_field_traits(store, q.id, ph, enemy_store)
     from collections import Counter
 
-    counts = Counter(resolve_entity(store, n, kind="servant", naming=naming).id for n in must_use or [])
+    grand_traits = set()
+    if any(word in q.war_name for word in KEYWORDS):
+        grand_traits = set(_grand_traits(store, q) or (_grand_traits(enemy_store, q) if enemy_store else ()))
+    counts = Counter(_resolve_required_servant(store, naming, n, grand_traits).id for n in must_use or [])
     required = set(counts)
     constraints = [*(constraints or []), *(("全队", sid, None, n, None) for sid, n in counts.items() if n > 1)]
     # 排除：同名不同职阶的都排除（「不用梅林」不追问是哪个梅林）

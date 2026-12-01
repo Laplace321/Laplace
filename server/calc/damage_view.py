@@ -53,10 +53,15 @@ def resolve_battle_quest(
         if not phases:
             raise QueryError(f"关卡「{q.name or q.spot_name}」没有敌人明细（数据源未收录）")
         return q, phase or max(phases)
-    quests = find_quests(store, name_contains=name, limit=30)
-    if not quests and naming is not None:
-        from server.gamedata.coronation import resolve_coronation
+    from server.gamedata.coronation import is_generic_coronation, resolve_coronation
 
+    generic_coronation = naming is not None and is_generic_coronation(name)
+    quests = [] if generic_coronation else find_quests(store, name_contains=name, limit=30)
+    if generic_coronation:
+        cq = resolve_coronation(fallback or store, naming, name)
+        if cq is not None:
+            quests = [cq]
+    elif not quests and naming is not None:
         cq = resolve_coronation(store, naming, name)  # 「冠位戴冠战狂阶最终本」等说法
         if cq is None and fallback is not None:  # 本服尚未开放的职阶（如国服术阶）用日服同一关卡
             cq = resolve_coronation(fallback, naming, name)
