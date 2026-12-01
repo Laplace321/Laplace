@@ -43,7 +43,7 @@ try{
  const raw=await(await fetch(`${base}/api/shares/${id}`)).json();
  assert.equal(raw.messages.length,2);assert(!JSON.stringify(raw).includes('不分享这个追问'));assert(!raw.revoke_key);
  await call('Page.navigate',{url});
- await until('document.body.innerText.includes("万华镜") && document.body.innerText.includes("80%")');
+ await until('document.body?.innerText.includes("万华镜") && document.body.innerText.includes("80%")');
  assert(!(await js('document.body.innerText.includes("不分享这个追问")')));
  await call('Page.navigate',{url:base});
  await until('typeof restoreSession === "function"');

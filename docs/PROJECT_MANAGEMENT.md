@@ -50,7 +50,7 @@ SPEED-D 本机流式完整回答各测一组冷请求和新会话命中。术阶
 
 ### WEB-02 对话分享
 
-**状态：已实现并通过本机集成验收，未发布。** 本机 HTTP 服务与 Chrome 联调通过：分别勾选、预览仅保留已选、返回仍保留选择、匿名打开、撤销后返回 404；320、390、1280px 无横向溢出。全量 pytest 912 通过、6 跳过。上线前核对反向代理限流识别和跨设备访问。 [交互稿](architecture-discussions/ADR-047-dialogue-sharing.md) · [技术契约](adr/ADR-047-dialogue-sharing.md) · [验收矩阵](audits/dialogue-sharing.md)
+**状态：v1.0.10 已发布（`25d8416`），公网验收通过。** 使用浏览器测试数据验证原位勾选、预览、返回保留选择、礼装卡片、匿名读取与撤销后 404；320、390、1280px 无横向溢出。公网分享页由 Nginx 单独转发，已核对禁止缓存与索引的响应头。发布版全量 pytest 917 通过、6 跳过；未在第二台物理设备复测。 [交互稿](architecture-discussions/ADR-047-dialogue-sharing.md) · [技术契约](adr/ADR-047-dialogue-sharing.md) · [验收矩阵](audits/dialogue-sharing.md)
 
 | 阶段 | 验收或放行条件 |
 | --- | --- |
