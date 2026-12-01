@@ -533,7 +533,7 @@ li { margin-bottom: 0.3rem; }
 <tr><td><code>server/llm/base.py</code></td><td><code>BaseLLMAdapter</code>：<code>chat_completion()</code> 与 <code>chat_completion_stream()</code> 必须同时实现</td></tr>
 <tr><td><code>server/llm/adapters/openai_adapter.py</code></td><td>OpenAI 兼容协议（Responses API）</td></tr>
 <tr><td><code>server/llm/adapters/obao_adapter.py</code></td><td>继承 OpenAI 适配器，改用 Chat Completions API</td></tr>
-<tr><td><code>server/llm/adapters/dashscope_adapter.py</code></td><td>百炼 OpenAI Chat Completions 兼容接口（关闭思考、增量流式，兜底 qwen3.7-plus）</td></tr>
+<tr><td><code>server/llm/adapters/dashscope_adapter.py</code></td><td>百炼 DashScope 原生 SDK（保持原调用方式，兜底 qwen-plus）</td></tr>
 </table>
 <p>模型选型依据见 <a href="audits/2026-11-28-llm-model-selection.md">docs/audits/2026-11-28-llm-model-selection.md</a>。<code>server/monitor/health_checker.py</code> 后台定时探活各模型（<code>MONITOR_PROBE_INTERVAL=0</code> 关闭）。</p>
 

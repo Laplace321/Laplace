@@ -373,7 +373,7 @@
         "base.py": "BaseLLMAdapter：chat_completion + chat_completion_stream",
         "adapters/openai_adapter.py": "Responses API",
         "adapters/obao_adapter.py": "Chat Completions",
-        "adapters/dashscope_adapter.py": "百炼 OpenAI Chat Completions 兼容接口；关闭思考、增量流式；默认兜底 qwen3.7-plus"
+        "adapters/dashscope_adapter.py": "DashScope 原生 SDK（保持原调用方式，百炼兜底 qwen-plus）"
       },
       "rule": "所有 LLM 调用经 provider（AGENTS.md §15）"
     },
