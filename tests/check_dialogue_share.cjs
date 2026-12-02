@@ -75,7 +75,7 @@ try{
  await until('document.querySelector(".share-face")?.naturalWidth > 0');
  assert.ifError(fixtureError);
  await call('Page.navigate',{url:base});
- await until('typeof restoreSession === "function"');
+ await until('document.readyState === "complete" && typeof restoreSession === "function"');
  await js('restoreSession("sample")');
  await click('share-btn');
  assert(await js('!document.getElementById("share-select-bar").hidden && !document.getElementById("share-dialog").open'));
