@@ -53,6 +53,12 @@ try{
  for(const width of [1280,390,320]){
   await call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:false});
   assert(await js('document.documentElement.scrollWidth<=innerWidth && document.getElementById("share-select-bar").scrollWidth<=innerWidth'),`horizontal overflow: ${width}`);
+  assert(await js(`[...document.querySelectorAll('.share-picker')].every(picker => {
+   const rect=picker.getBoundingClientRect();
+   const content=picker.parentElement.querySelector('.message-content').getBoundingClientRect();
+   const first=document.querySelector('.share-picker').getBoundingClientRect();
+   return rect.left===first.left && rect.right<=content.left && rect.width>=44 && rect.height>=44;
+  })`),`selection boxes should align in the same left column: ${width}`);
  }
  await click('share-next');
  const preview=await js('document.getElementById("share-preview-messages").innerText');

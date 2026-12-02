@@ -2168,16 +2168,28 @@ body {
 .history-share-manage { align-self: flex-start; margin: 10px 16px; }
 
 .share-picker {
-  flex: 0 0 28px;
-  align-self: flex-start;
+  grid-area: picker;
+  align-self: start;
   display: grid;
   place-items: center;
-  min-height: 36px;
+  min-height: 44px;
   cursor: pointer;
 }
 .share-picker input { width: 18px; height: 18px; accent-color: var(--ink); cursor: pointer; }
-.share-selecting .message:has(.share-picker) { gap: clamp(4px, 1.4vw, 14px); }
-.share-selecting .message:has(.share-picker) .message-content { max-width: calc(100% - 90px); }
+.share-selecting .message:has(.share-picker) {
+  display: grid;
+  grid-template-columns: 44px auto minmax(0, 1fr);
+  grid-template-areas: "picker avatar content";
+  align-items: start;
+  gap: clamp(4px, 1.4vw, 14px);
+}
+.share-selecting .user-message:has(.share-picker) {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-areas: "picker content avatar";
+}
+.share-selecting .message:has(.share-picker) .message-avatar { grid-area: avatar; }
+.share-selecting .message:has(.share-picker) .message-content { grid-area: content; max-width: 100%; }
+.share-selecting .user-message:has(.share-picker) .message-content { justify-self: end; }
 .share-selecting .message:has(.share-picker input:checked) .message-bubble { outline: 2px solid var(--gold-deep); }
 .share-selecting .rating-group, .share-selecting .result-actions,
 .share-selecting .clarification-btn-row, .share-selecting .clarification-input-row,
@@ -2229,6 +2241,5 @@ body {
 #share-dialog p#share-notice { margin: 10px 0 0; color: var(--ink-soft); }
 
 @media (max-width: 480px) {
-  .share-selecting .message:has(.share-picker) .message-content { max-width: calc(100% - 74px); }
   #share-dialog { padding: 16px; }
 }
