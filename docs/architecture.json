@@ -1,5 +1,5 @@
 {
-  "version": "1.0.11",
+  "version": "1.0.12",
   "supportFlow": "L7：首页通知或页脚 → 本站说明 → B 站 UP 主空间；不连接支付服务，不记录充电结果。",
   "dialogueSharing": {
     "status": "已上线；官方头像与数值样式修复待发布",
