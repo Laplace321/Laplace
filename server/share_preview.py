@@ -7,6 +7,8 @@ from unicodedata import category
 
 _TITLE_LIMIT = 60
 _DESCRIPTION_LIMIT = 120
+_COVER_HEADLINE_LIMIT = 32
+_COVER_DETAIL_LIMIT = 72
 _DEFAULT_TITLE = "Laplace 对话分享"
 # Same canonical face URLs allowed by the share snapshot and recipient page.
 _ATLAS_FACE = re.compile(r"https://static\.atlasacademy\.io/(CN|JP)/Faces/f_[0-9]{1,20}\.png")
@@ -16,6 +18,8 @@ _UNBREAKABLE = re.compile(r"「[^「」]+」|『[^『』]+』|[+-]?\d+(?:[.．,�
 _MARKDOWN_LINK = re.compile(r"!?\[([^\[\]\n]*)\]\([^()\n]*\)")
 _MARKDOWN_SPAN = re.compile(r"(\*\*|__|~~|`|\*|_)([^\n]+?)\1")
 _LIST_PREFIX = re.compile(r"^(?:>\s*|(?:[-+*]|\d+[.)])\s+)+")
+# Query evidence begins with “来源：效果 数值”，followed by qualifiers.
+_EVIDENCE_AMOUNT = re.compile(r"[^，,]+[：:][^，,]+\s[+-]?\d+(?:\.\d+)?[%％]?(?=[，,]|$)")
 
 
 def _text(value: object) -> str:
@@ -88,9 +92,11 @@ def _first_sentence(value: object) -> str:
     return paragraph[: end.end()] if end else paragraph
 
 
-def _card_point(card: dict, display: dict, name: str) -> str:
-    subject = f"「{name}」"
+def _card_point(card: dict, display: dict, name: str, *, cover: bool = False) -> str:
+    subject = "" if cover else f"「{name}」"
     scope = _text(display.get("条件"))
+    data_note = _text(card.get("数据说明")) if cover else ""
+    limit = _COVER_DETAIL_LIMIT if cover else _DESCRIPTION_LIMIT
     groups = ("礼装效果",) if display["类型"].startswith("礼装") else ("技能", "宝具", "职阶技能", "附加技能")
     # Use one complete evidence line, not the row score paired with an arbitrary
     # evidence condition: the score can aggregate multiple effects.
@@ -98,10 +104,10 @@ def _card_point(card: dict, display: dict, name: str) -> str:
     if isinstance(evidence, list):
         for entry in evidence:
             point = _text(entry)
-            if point:
-                return _fit_point(subject, point, scope)
-    if amount := _amount(card.get("数值")):
-        return _fit_point(subject, amount, scope)
+            if point and (not cover or (len(point) <= limit and _EVIDENCE_AMOUNT.match(point))):
+                return _fit_point(subject, point, scope, data_note, limit=limit)
+    if not cover and (amount := _amount(card.get("数值"))):
+        return _fit_point(subject, amount, scope, limit=limit)
     for group in groups:
         for block in _rows(card.get(group)):
             for effect in _rows(block.get("效果")):
@@ -109,25 +115,40 @@ def _card_point(card: dict, display: dict, name: str) -> str:
                 if label and amount:
                     # Keep the published qualifiers with the amount. Do not
                     # replace specific conditions with an inferred shorthand.
-                    qualifiers = (_text(effect.get(key)) for key in ("对象", "条件", "限定", "触发", "持续", "次数"))
+                    keys = ("对象", "条件", "限定", "触发", "持续", "次数")
+                    if cover:
+                        keys += ("成长",)
+                    qualifiers = (_text(effect.get(key)) for key in keys)
                     version = _text(block.get("版本")).partition("；另有")[0]
-                    return _fit_point(subject, f"{version} {label} {amount}".strip(), *qualifiers, scope)
+                    return _fit_point(
+                        subject, f"{version} {label} {amount}".strip(), *qualifiers, scope, data_note, limit=limit
+                    )
+    if cover and isinstance(base := card.get("基础"), dict):
+        for label in ("满级ATK", "满级HP"):
+            if amount := _amount(base.get(label)):
+                return _fit_point(f"{label} {amount}", scope, data_note, limit=limit)
     return ""
 
 
-def _fit_point(*parts: str) -> str:
+def _fit_point(*parts: str, limit: int) -> str:
     point = " · ".join(filter(None, parts))
     # A clipped qualifier can change the meaning of a number (e.g. lose an AND).
-    return point if len(point) <= _DESCRIPTION_LIMIT else ""
+    return point if len(point) <= limit else ""
 
 
-def preview_metadata(messages: list[dict]) -> dict:
-    """Summarize selected messages in order. Escape returned text at the rendering sink."""
+def preview_metadata(messages: list[dict], *, include_cover: bool = False) -> dict:
+    """Summarize selected messages; escape text at the rendering sink.
+
+    With include_cover, also return headline and detail (plain strings; detail may be empty).
+    """
     question = card_name = answer_text = description = card_fallback = ""
+    cover_question = headline = detail = ""
     kind, avatar = "text", None
     for message in _rows(messages):
         if message.get("role") == "user":
             question = question or _text(message.get("text"))
+            if include_cover and not cover_question:
+                cover_question = _first_sentence(message.get("text"))
             continue
         if message.get("role") != "assistant":
             continue
@@ -145,6 +166,9 @@ def preview_metadata(messages: list[dict]) -> dict:
                 if not description:
                     description = _card_point(card, display, name)
                     card_fallback = f"「{name}」"
+                    if include_cover:
+                        headline = name
+                        detail = _card_point(card, display, name, cover=True)
                     face = card.get("头像")
                     if isinstance(face, str) and _ATLAS_FACE.fullmatch(face):
                         kind, avatar = "portrait", face
@@ -155,12 +179,22 @@ def preview_metadata(messages: list[dict]) -> dict:
                 quest = display.get("关卡")
                 label = _text(quest.get("名称")) if isinstance(quest, dict) else ""
                 count_text = f"本次展示 {count} 支共享队伍"
+                if include_cover:
+                    headline = label or "共享队伍"
+                    detail = count_text
                 label = _clip(label, _DESCRIPTION_LIMIT - len(count_text) - len(" · "))
                 description = f"{label} · {count_text}" if label else count_text
                 kind = "team"
-    return {
+    metadata = {
         "title": _clip(question or card_name or _DEFAULT_TITLE, _TITLE_LIMIT),
         "description": _clip(description or answer_text or card_fallback, _DESCRIPTION_LIMIT),
         "kind": kind,
         "avatar": avatar,
     }
+    if include_cover:
+        if not headline:
+            headline = cover_question or answer_text or _DEFAULT_TITLE
+            if cover_question and answer_text != cover_question:
+                detail = _clip(answer_text, _COVER_DETAIL_LIMIT)
+        metadata.update(headline=_clip(headline, _COVER_HEADLINE_LIMIT), detail=detail)
+    return metadata

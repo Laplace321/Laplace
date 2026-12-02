@@ -10,7 +10,10 @@ from server import share_cover
 _FACE = "https://static.atlasacademy.io/JP/Faces/f_1001000.png"
 _NAVY = (10, 31, 74)
 _GOLD = (201, 169, 97)
+_GOLD_TEXT = (121, 95, 40)
 _RED = (255, 0, 0)
+_TILE = (306, 220, 474, 388)
+_COPY = (503, 170, 894, 438)
 
 
 class _Chunks(httpx.AsyncByteStream):
@@ -29,6 +32,7 @@ def atlas(monkeypatch):
     original_client = httpx.AsyncClient
     seen = []
     share_cover._portrait.cache_clear()
+    share_cover._render.cache_clear()
 
     def stub(*responses):
         def handler(request):
@@ -51,6 +55,7 @@ def atlas(monkeypatch):
 
     yield stub
     share_cover._portrait.cache_clear()
+    share_cover._render.cache_clear()
 
 
 def _png(size=(80, 40)):
@@ -69,19 +74,65 @@ def _response(*chunks, status=200, pause=0, **headers):
 
 def test_local_covers_are_distinct_and_fit_square_crop(atlas):
     requests = atlas()
-    covers = [share_cover.render_cover(kind, _FACE) for kind in ("team", "text")]
-    assert covers[0] != covers[1]
-    for kind, data in zip(("team", "text"), covers, strict=True):
-        assert data == share_cover.render_cover(kind, None)
+    covers = []
+    for kind in ("team", "text"):
+        data = share_cover.render_cover(kind, _FACE, "术阶戴冠战", "3 支共享队伍")
+        covers.append(data)
+        assert data == share_cover.render_cover(kind, None, "术阶戴冠战", "3 支共享队伍")
         with Image.open(BytesIO(data)) as image:
-            assert (image.format, image.mode, image.size) == ("PNG", "RGB", (1200, 630))
-            assert image.getpixel((600, 175)) == _NAVY
-            assert image.getpixel((600, 376)) == _GOLD
-            square = image.crop((285, 0, 915, 630))
-            assert square.getpixel((215, 175)) == square.getpixel((415, 175)) == _NAVY
-            wordmark_pixels = square.crop((200, 392, 430, 455)).get_flattened_data()
-            assert (6, 21, 53) in wordmark_pixels  # LAPLACE
+            assert (image.format, image.mode, image.size) == ("PNG", "RGB", (1200, 600))
+            x0, y0, x1, y1 = ImageChops.difference(image, share_cover._paper()).getbbox()
+            assert 300 <= x0 < x1 <= 900 and 170 <= y0 < y1 <= 438
+            assert image.getpixel((306, 220)) == _NAVY
+            assert image.getpixel((473, 387)) == _GOLD
+            assert _GOLD_TEXT in image.crop(_COPY).get_flattened_data()
+            assert _NAVY in image.crop(_COPY).get_flattened_data()
+            square = image.crop((300, 0, 900, 600))
+            assert _NAVY in square.crop((210, 525, 420, 550)).get_flattened_data()  # LAPLACE
+    assert covers[0] != covers[1]
     assert not requests
+
+
+def test_bundled_cjk_font_and_layout():
+    font = share_cover._font(60)
+    missing = bytes(font.getmask("\U0010ffff"))
+    assert all(bytes(font.getmask(char)) != missing for char in "术阶羁绊容赦なく完全に…")
+    name = "容赦なく完全に"
+    assert share_cover._wrap(name, font, ellipsize=False) == ["容赦なく完全", "に"]
+    compact_font, compact_lines = share_cover._headline_layout(name)
+    assert compact_font.size == 48 and compact_lines == [name]
+    normal_font, normal_lines = share_cover._headline_layout("术阶戴冠战")
+    assert normal_font.size == 60 and normal_lines == ["术阶戴冠战"]
+    wrapped_font, wrapped_lines = share_cover._headline_layout("宽" * 9)
+    assert wrapped_font.size == 60 and len(wrapped_lines) == 2
+    long_font, lines = share_cover._headline_layout("宽" * 100)
+    assert len(lines) == 2 and lines[-1].endswith("…")
+    for line in lines:
+        left, _, right, _ = long_font.getbbox(line)
+        assert right - left <= _COPY[2] - _COPY[0]
+
+
+def test_bounded_normalized_text_and_no_partial_detail():
+    headline = "冠位戴冠战"
+    assert share_cover.render_cover("text", None, "  冠位\u202e戴冠战\n") == share_cover.render_cover(
+        "text", None, headline
+    )
+    assert share_cover.render_cover("text", None, "从者" * 10000) == share_cover.render_cover(
+        "text", None, "从者" * 65 + "不影响封面"
+    )
+    assert share_cover.render_cover("text", None, headline, "必须满足条件" * 12) == share_cover.render_cover(
+        "text", None, headline
+    )
+
+
+def test_missing_font_still_returns_icon_cover(atlas, monkeypatch):
+    def missing(_size):
+        raise OSError("font not readable")
+
+    monkeypatch.setattr(share_cover, "_font", missing)
+    assert share_cover.render_cover("text", None, "戴冠战编队", "按关卡职阶出击") == share_cover.render_cover(
+        "text", None
+    )
 
 
 @pytest.mark.parametrize(
@@ -104,22 +155,27 @@ def test_local_covers_are_distinct_and_fit_square_crop(atlas):
 )
 def test_noncanonical_faces_never_request(atlas, avatar):
     requests = atlas()
-    assert share_cover.render_cover("portrait", avatar) == share_cover.render_cover("text", None)
+    text = ("容赦なく完全に", "满破羁绊 +20%")
+    assert share_cover.render_cover("portrait", avatar, *text) == share_cover.render_cover("text", None, *text)
     assert not requests
 
 
-def test_portrait_is_contained_in_tile_and_cached(atlas):
+def test_portrait_is_center_cropped_and_cached_independently_of_text(atlas):
     requests = atlas(_response(_png()))
-    data = share_cover.render_cover("portrait", _FACE)
-    assert data == share_cover.render_cover("portrait", _FACE)
+    headline = "容赦なく完全に"
+    data = share_cover.render_cover("portrait", _FACE, headline, "满破羁绊 +20%")
+    updated = share_cover.render_cover("portrait", _FACE, headline, "羁绊 +10%")
+    assert data != updated
+    assert data == share_cover.render_cover("portrait", _FACE, headline, "满破羁绊 +20%")
     assert len(requests) == 1
-    with Image.open(BytesIO(data)) as image, Image.open(BytesIO(share_cover._template("portrait"))) as blank:
-        assert (image.format, image.size) == ("PNG", (1200, 630))
-        assert image.getpixel((650, 275)) == _RED
-        assert image.getpixel((550, 275)) == (255, 255, 255)  # transparency
-        assert image.getpixel((650, 199)) == (255, 255, 255)  # letterboxing
-        x0, y0, x1, y1 = ImageChops.difference(image, blank).getbbox()
-        assert 502 <= x0 < x1 <= 698 and 178 <= y0 < y1 <= 374
+    with Image.open(BytesIO(data)) as image, Image.open(BytesIO(updated)) as other:
+        assert (image.format, image.size) == ("PNG", (1200, 600))
+        assert image.getpixel((435, 223)) == _RED  # square filled, not letterboxed
+        assert image.getpixel((320, 223)) == _NAVY  # transparent half over tile
+        assert image.getpixel((473, 387)) == _GOLD  # accent stays above portrait
+        assert image.crop(_TILE).tobytes() == other.crop(_TILE).tobytes()
+        x0, _, x1, _ = ImageChops.difference(image, other).getbbox()
+        assert _COPY[0] <= x0 < x1 <= _COPY[2]
 
 
 @pytest.mark.parametrize(
@@ -149,9 +205,10 @@ def test_portrait_failure_returns_text_without_caching_failure(atlas, failure):
         "oversized-image": _response(_png((share_cover._MAX_FACE_SIDE + 1, 16))),
     }
     requests = atlas(failures[failure], _response(_png()))
-    fallback = share_cover.render_cover("text", None)
-    assert share_cover.render_cover("portrait", _FACE) == fallback
-    assert share_cover.render_cover("portrait", _FACE) != fallback
+    text = ("从者名称", "羁绊 +20%")
+    fallback = share_cover.render_cover("text", None, *text)
+    assert share_cover.render_cover("portrait", _FACE, *text) == fallback
+    assert share_cover.render_cover("portrait", _FACE, *text) != fallback
     assert len(requests) == 2
 
 

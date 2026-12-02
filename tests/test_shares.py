@@ -229,12 +229,15 @@ def test_social_preview_initial_html_cover_and_revocation(client):
     assert 'content="第一句。"' in page.text
     assert "第二段不出现在预览里" not in page.text
     assert saved["revoke_key"] not in page.text
-    assert f"https://laplace-fgo.wuji321.com{path}/cover.png" in page.text
+    assert f"https://laplace-fgo.wuji321.com{path}/cover.png?v=2" in page.text
+    assert '<meta property="og:image:height" content="600">' in page.text
     cover = client.get(f"{path}/cover.png")
     assert cover.status_code == 200
     assert_private(cover)
     assert cover.headers["Content-Type"] == "image/png"
     assert cover.content[:8] == b"\x89PNG\r\n\x1a\n"
+    assert int.from_bytes(cover.content[16:20], "big") == 1200
+    assert int.from_bytes(cover.content[20:24], "big") == 600
     assert client.delete(f"{CREATE}/{saved['id']}", headers=auth(saved["revoke_key"])).status_code == 204
     assert client.get(path).status_code == 404
     assert client.get(f"{path}/cover.png").status_code == 404

@@ -44,6 +44,8 @@ def test_portrait_uses_one_selected_card_with_its_own_amount_and_condition():
         "avatar": _FACE,
     }
     assert preview_metadata(messages) == preview_metadata(messages) == expected
+    cover = expected | {"headline": "容赦なく完全に", "detail": "满破版本 羁绊 +20% · 仅狂阶"}
+    assert preview_metadata(messages, include_cover=True) == preview_metadata(messages, include_cover=True) == cover
     assert messages == original
 
 
@@ -87,6 +89,7 @@ def test_team_count_matches_rendered_rows_not_reported_total():
         "kind": "team",
         "avatar": None,
     }
+    assert _cover(messages) == ("术阶戴冠战", "本次展示 3 支共享队伍")
 
 
 def test_plain_answer_uses_first_readable_sentence_without_breaking_decimal():
@@ -128,6 +131,7 @@ def test_long_condition_does_not_turn_a_qualified_amount_into_an_unqualified_cla
     preview = preview_metadata(messages)
     assert preview["title"] == "礼装甲"
     assert preview["description"] == "请查看礼装的适用范围。"
+    assert _cover(messages) == ("礼装甲", "")
 
 
 @pytest.mark.parametrize("face", ["https://example.invalid/face.png", _FACE + "?size=small", _FACE + "\n", None])
@@ -166,3 +170,81 @@ def test_empty_or_unselected_content_is_not_backfilled():
     ]
     assert preview_metadata(messages) == {"title": "本次仅分享问题", "description": "", "kind": "text", "avatar": None}
     assert preview_metadata([]) == {"title": "Laplace 对话分享", "description": "", "kind": "text", "avatar": None}
+    assert _cover(messages) == ("本次仅分享问题", "")
+    assert _cover([]) == ("Laplace 对话分享", "")
+
+
+def _cover(messages):
+    metadata = preview_metadata(messages, include_cover=True)
+    return metadata["headline"], metadata["detail"]
+
+
+def test_cover_keeps_servant_evidence_instead_of_aggregate_score():
+    messages = [
+        _answer(
+            类型="从者列表",
+            条件="技能10级；国服",
+            项目=[
+                {
+                    "名称": "从者甲",
+                    "数值": "99%",
+                    "依据": ["技能1：NP增加 30%，对象：己方全体，仅对〔圆桌骑士〕且〔善〕生效，触发：登场时"],
+                },
+                {"名称": "从者乙", "数值": "50%"},
+            ],
+        )
+    ]
+    assert _cover(messages) == (
+        "从者甲",
+        "技能1：NP增加 30%，对象：己方全体，仅对〔圆桌骑士〕且〔善〕生效，触发：登场时 · 技能10级；国服",
+    )
+
+
+def test_cover_does_not_treat_unlabelled_score_or_duration_as_key_stat():
+    messages = [
+        _answer(
+            "从者乙最多有 100% 充能。",
+            类型="从者列表",
+            项目=[
+                {"名称": "从者甲", "数值": "99%", "依据": ["技能1：对肃正防御，对象：己方全体，持续： 3"]},
+                {"名称": "从者乙", "依据": ["技能1：NP增加 100%，对象：自身"]},
+            ],
+        )
+    ]
+    assert _cover(messages) == ("从者甲", "")
+
+
+def test_cover_can_use_an_explicit_base_stat_with_its_label():
+    messages = [_answer(类型="礼装", 项目=[{"名称": "礼装甲", "基础": {"满级ATK": 2000}}])]
+    assert _cover(messages) == ("礼装甲", "满级ATK 2000")
+
+
+def test_cover_preserves_servant_growth_and_region_note():
+    messages = [
+        _answer(
+            类型="从者",
+            项目=[
+                {
+                    "名称": "从者甲",
+                    "数据说明": "国服尚未实装，以下为日服数据",
+                    "技能": [{"效果": [{"效果": "NP增加", "数值": "50%", "对象": "自身", "成长": "30%→50%"}]}],
+                }
+            ],
+        )
+    ]
+    assert _cover(messages) == ("从者甲", "NP增加 50% · 自身 · 30%→50% · 国服尚未实装，以下为日服数据")
+
+
+def test_cover_uses_short_plain_text_and_skips_unselected_or_later_messages():
+    messages = [
+        {"role": "system", "text": "内部提示"},
+        {"role": "user", "text": "**配队**怎么选？"},
+        _answer("## 攻略\n\n先看关卡限制。别的段落不显示。"),
+        _answer("之后的回复。"),
+    ]
+    assert _cover(messages) == ("配队怎么选？", "先看关卡限制。")
+    assert _cover(messages[2:]) == ("先看关卡限制。", "")
+
+
+def test_cover_generic_team_headline_without_a_quest_label():
+    assert _cover([_answer(类型="共享队伍", 推荐编队=[{"来源": "社区"}])]) == ("共享队伍", "本次展示 1 支共享队伍")

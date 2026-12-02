@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Laplace v1.0.14 — 系统架构文档</title>
+<title>Laplace v1.0.15 — 系统架构文档</title>
 <style>
 :root {
   --bg-primary: #0a0e17;
@@ -182,9 +182,9 @@ li { margin-bottom: 0.3rem; }
 </head>
 <body>
 
-<h1>LAPLACE <span class="version-badge">v1.0.14</span></h1>
+<h1>LAPLACE <span class="version-badge">v1.0.15</span></h1>
 <p class="subtitle">系统架构与业务流转文档 — 面向开发者 &nbsp;|&nbsp; <a href="product-showcase.html" style="color:var(--green);">产品功能展示 →</a></p>
-<p style="color: var(--text-muted); font-size: 0.85rem;">版本：1.0.14 &nbsp;|&nbsp; 最后更新：2026-12-02 &nbsp;|&nbsp; 机器可读版本：<a href="architecture.json">architecture.json</a> &nbsp;|&nbsp; 历史演进见 <a href="CHANGELOG.md">CHANGELOG.md</a> 与 <a href="REFACTOR_PLAN.md">REFACTOR_PLAN.md</a></p>
+<p style="color: var(--text-muted); font-size: 0.85rem;">版本：1.0.15 &nbsp;|&nbsp; 最后更新：2026-12-02 &nbsp;|&nbsp; 机器可读版本：<a href="architecture.json">architecture.json</a> &nbsp;|&nbsp; 历史演进见 <a href="CHANGELOG.md">CHANGELOG.md</a> 与 <a href="REFACTOR_PLAN.md">REFACTOR_PLAN.md</a></p>
 
 <div class="toc">
 <div class="toc-title">目录</div>
@@ -589,8 +589,8 @@ python server/sync_chaldea.py                                   # 从 Chaldea �
 <p>完成回答后，对话末尾的分享图标直接进入原位多选；既有链接由历史面板管理。</p>
 <p>新快照仅允许官方 Atlas Academy 从者和礼装头像。预览与接收页共用卡片样式，旧快照不迁移或回填。</p>
 <p>L7：原对话逐条勾选 → 精确预览 → 匿名创建独立快照 → 接收页只读渲染。快照只含选中的玩家／助手消息原文与对应回答卡片，保持原顺序，不含未选内容或私有会话信息。撤销密钥只交给创建端并由创建浏览器本地持有，与公开 ID 分离。分享链路不读原会话、不经 L6 编排或 LLM，也不建立搜索索引。见 <a href="adr/ADR-047-dialogue-sharing.md">ADR-047</a> 与 <a href="audits/dialogue-sharing.md">验收矩阵</a>。</p>
-<p>主站根链接在静态首页提供品牌标题、产品简介和同域固定封面，不访问用户会话。</p>
-<p><strong>链接预览增量（本机验收通过，未发布）</strong>：有效快照 → 服务端在首份 HTML 注入 Open Graph 与 X 卡片标签 → 平台匿名读取同域 1200 × 630 封面。标题固定取原顺序首条非空已选问题，说明取已选回答的简短实际结果，缺失时用中性文案。封面使用选中卡片的白名单官方头像或队伍构图，缺素材回退问题文字卡（无已选问题则为通用文字卡）。不读取未选消息或任意图片 URL，不调用 LLM 或重跑查询。撤销后本站 HTML、快照 API 和封面返回 404，第三方旧预览缓存不能由本站清除。</p>
+<p>主站根链接在静态首页提供固定品牌标题、产品简介和 1200 × 630 同域封面，不访问用户会话；v1.0.15 不改首页预览。</p>
+<p><strong>链接预览（v1.0.14 已上线；v1.0.15 对话紧凑封面方案已确认、未部署）</strong>：有效快照 → 服务端在首份 HTML 注入 Open Graph 与 X 卡片标签 → 平台匿名读取同域封面。标题取原顺序首条非空已选问题，说明取已选回答或对应卡片的可核对短结果，缺失时不补写未选内容。紧凑封面为 1200 × 600，与 OG 尺寸声明一致；白名单官方头像或图标与一条已选短结果并排；缺结果时保留可用的已选名称、问题或通用文案。不读取未选消息或任意图片 URL，不调用 LLM 或重跑查询。撤销后本站 HTML、快照 API 和封面返回 404；平台可裁切封面、省略说明或继续展示旧缓存，iMessage 实际展示待验证。</p>
 <table>
 <tr><th>方法</th><th>路径</th><th>说明</th><th>鉴权</th></tr>
 <tr><td>GET</td><td><code>/api/chat/stream</code></td><td>SSE 对话（前端主路径）；参数 <code>message</code>、<code>confirmation_context</code>、<code>session_id</code>（<code>preset_name</code> / <code>confirmation_id</code> 仅为兼容保留，已不使用）</td><td>限流</td></tr>
@@ -600,7 +600,7 @@ python server/sync_chaldea.py                                   # 从 Chaldea �
 <tr><td>GET</td><td><code>/api/shares/{id}</code></td><td>读取所选内容快照；撤销后不可读</td><td>公开 ID</td></tr>
 <tr><td>DELETE</td><td><code>/api/shares/{id}</code></td><td>撤销链接</td><td>创建浏览器本地持有的撤销密钥</td></tr>
 <tr><td>GET</td><td><code>/share/{id}</code></td><td>公开只读接收页，禁止搜索索引；预览增量在首份 HTML 提供 OG / X 元数据（待实测）</td><td>公开 ID</td></tr>
-<tr><td>GET</td><td><code>/share/{id}/cover.png</code></td><td>同域公开 1200 × 630 封面，仅有效快照可读（待实测）</td><td>公开 ID</td></tr>
+<tr><td>GET</td><td><code>/share/{id}/cover.png</code></td><td>同域公开对话封面，仅有效快照可读；v1.0.15 为 1200 × 600（未部署）</td><td>公开 ID</td></tr>
 <tr><td>POST</td><td><code>/api/rate</code></td><td>回答评分 bad / ok / good，同步刷新 BI 索引</td><td>—</td></tr>
 <tr><td>POST</td><td><code>/api/track</code></td><td>前端埋点，写入追踪日志（<code>frontend_*</code>）</td><td>—</td></tr>
 <tr><td>GET</td><td><code>/api/health</code></td><td>健康检查（含模型可用性，<code>ok</code> / <code>degraded</code>）</td><td>—</td></tr>
@@ -811,7 +811,7 @@ python server/sync_chaldea.py                                   # 从 Chaldea �
 <tr><td><a href="adr/ADR-041-knowledge-retrieval.md">ADR-041</a></td><td>知识检索——黑话 llm-wiki + BM25，剧情 RAG</td><td>已决策未实施（1.x）</td></tr>
 <tr><td><a href="adr/ADR-042-shared-teams-first.md">ADR-042</a></td><td>配队推荐以 Chaldea 共享队伍为主，模拟器为兜底</td><td>有效（1.0 只用共享队伍）</td></tr>
 <tr><td><a href="adr/ADR-045-public-answer-cache.md">ADR-045</a></td><td>公开数据回答缓存</td><td>有效（已上线）</td></tr>
-<tr><td><a href="adr/ADR-047-dialogue-sharing.md">ADR-047</a></td><td>对话分享使用匿名且可撤销的独立快照</td><td>基础分享已上线；链接预览增量待实测</td></tr>
+<tr><td><a href="adr/ADR-047-dialogue-sharing.md">ADR-047</a></td><td>对话分享使用匿名且可撤销的独立快照</td><td>基础分享及 v1.0.14 链接预览已上线；v1.0.15 紧凑封面未部署</td></tr>
 </table>
 
 <h3>相关文档</h3>
@@ -823,6 +823,6 @@ python server/sync_chaldea.py                                   # 从 Chaldea �
   <li><code>docs/audits/</code> — 架构审计、伤害 / 3T 核对、增益来源、模型选型报告</li>
 </ul>
 
-<p style="color: var(--text-muted); font-size: 0.8rem; margin-top: 3rem; text-align:center;">Laplace v1.0.14 · 2026-12-02</p>
+<p style="color: var(--text-muted); font-size: 0.8rem; margin-top: 3rem; text-align:center;">Laplace v1.0.15 · 2026-12-02</p>
 </body>
 </html>

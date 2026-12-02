@@ -284,7 +284,7 @@ def revoke_share(share_id: str, request: Request) -> Response:
     return Response(status_code=204)
 
 
-def _share_metadata(share_id: str) -> dict:
+def _share_metadata(share_id: str, *, include_cover: bool = False) -> dict:
     if not SHARE_ID.fullmatch(share_id):
         raise _not_found()
     try:
@@ -293,13 +293,16 @@ def _share_metadata(share_id: str) -> dict:
         raise _database_error(exc) from exc
     if snapshot is None:
         raise _not_found()
-    return preview_metadata(json.loads(snapshot)["messages"])
+    return preview_metadata(json.loads(snapshot)["messages"], include_cover=include_cover)
 
 
 @router.get("/share/{share_id}/cover.png", include_in_schema=False)
 def share_cover(share_id: str) -> Response:
-    preview = _share_metadata(share_id)
-    return Response(render_cover(preview["kind"], preview["avatar"]), media_type="image/png")
+    preview = _share_metadata(share_id, include_cover=True)
+    return Response(
+        render_cover(preview["kind"], preview["avatar"], preview["headline"], preview["detail"]),
+        media_type="image/png",
+    )
 
 
 @router.get("/share/{share_id}", include_in_schema=False)
@@ -316,7 +319,7 @@ def share_page(share_id: str) -> HTMLResponse:
         # Keep the recipient's friendly expired-link screen without publishing any metadata.
         return HTMLResponse(template, status_code=404, headers=headers)
     url = f"{SHARE_PUBLIC_ORIGIN}/share/{share_id}"
-    cover = f"{url}/cover.png"
+    cover = f"{url}/cover.png?v=2"
     properties = {
         "og:type": "website",
         "og:site_name": "Laplace",
@@ -326,7 +329,7 @@ def share_page(share_id: str) -> HTMLResponse:
         "og:image": cover,
         "og:image:type": "image/png",
         "og:image:width": "1200",
-        "og:image:height": "630",
+        "og:image:height": "600",
         "og:image:alt": "Laplace 对话分享封面",
     }
     names = {
