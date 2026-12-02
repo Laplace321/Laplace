@@ -23,9 +23,21 @@ try{
  const messages=[{role:'user',text:'保留这道问题'},{role:'assistant',html:'<p>保留卡片</p>',text:'保留卡片',display:{类型:'礼装',项目:[{名称:'万华镜',头像:'https://static.atlasacademy.io/JP/Faces/f_94003400.png',基础:{满级ATK:2000},礼装效果:[{名称:'初始NP',效果:[{效果:'充能',数值:'80%'}]}]}]}},{role:'user',text:'不分享这个追问'}];
  await call('Page.navigate',{url:base});
  await until('typeof restoreSession === "function"');
+ assert(await js('document.getElementById("share-tail").hidden'));
  await js(`localStorage.setItem('laplace_chat_history',JSON.stringify([{id:'sample',timestamp:Date.now(),messages:${JSON.stringify(messages)}}]));restoreSession('sample');`);
+ assert(await js(`(() => {
+  const tail=document.getElementById('share-tail');
+  const chat=document.getElementById('chat-messages');
+  const button=document.getElementById('share-btn');
+  const {width,height}=button.getBoundingClientRect();
+  return !tail.hidden && !document.querySelector('.header-actions #share-btn') && width>=44 && height>=44
+    && tail.getBoundingClientRect().top>=chat.getBoundingClientRect().bottom;
+ })()`));
+ await js('isProcessing=true;updateShareEntry()');
+ assert(await js('document.getElementById("share-tail").hidden'));
+ await js('isProcessing=false;updateShareEntry()');
  await click('share-btn');
- assert(await js('document.getElementById("share-next").disabled'));
+ assert(await js('document.getElementById("share-next").disabled && !document.querySelector(".share-picker input:checked")'));
  await js('document.querySelectorAll(".share-picker input")[0].click();document.querySelectorAll(".share-picker input")[1].click()');
  for(const width of [1280,390,320]){
   await call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:false});
@@ -52,7 +64,11 @@ try{
    .querySelector('.share-face')?.getAttribute('src')`),'https://static.atlasacademy.io/JP/Faces/f_94003400.png');
  await call('Page.navigate',{url:base});
  await until('typeof restoreSession === "function"');
- await click('share-btn');await click('share-revoke');await click('share-confirm-revoke');
+ await js('restoreSession("sample")');
+ await click('share-btn');
+ assert(await js('!document.getElementById("share-select-bar").hidden && !document.getElementById("share-dialog").open'));
+ await click('share-cancel');await click('history-btn');await click('share-history-manage');
+ await click('share-revoke');await click('share-confirm-revoke');
  for(let i=0;i<20;i++){if((await fetch(`${base}/api/shares/${id}`)).status===404){socket.close();console.log('Sender, preview, recipient, selective snapshot, revoke, 320/390/1280 widths: PASS');return;}await wait(100);}
  throw Error('Revocation did not take effect');
 }finally{chrome.kill();await wait(350);rmSync(profile,{recursive:true,force:true});}

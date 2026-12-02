@@ -123,10 +123,10 @@ function shareableRows() {
 }
 
 function updateShareEntry() {
-  const hasLinks = shareRecords.size > 0;
-  shareButton.hidden = Boolean(shareMode) || !hasLinks && !shareableRows().length;
-  shareButton.disabled = isProcessing && !hasLinks;
-  shareButton.textContent = hasLinks ? "管理分享" : "分享对话";
+  const hasCompletedAnswer = shareableRows().some(row => shareSnapshots.get(row).role === "assistant");
+  shareElement("tail").hidden = Boolean(shareMode) || isProcessing || !hasCompletedAnswer;
+  const manageButton = shareElement("history-manage");
+  if (manageButton) manageButton.hidden = !shareRecords.size;
   shareElement("new").disabled = shareBusy || isProcessing || !shareableRows().length;
 }
 
@@ -321,7 +321,7 @@ async function revokeShare() {
 function initSharing() {
   loadShareRecords();
   updateShareEntry();
-  shareButton.onclick = () => shareRecords.size ? manageShares() : startShareSelection();
+  shareButton.onclick = startShareSelection;
   shareElement("cancel").onclick = endShareSelection;
   shareElement("select-all").onclick = () => {
     const all = shareChoices.every(({ input }) => input.checked);
@@ -1663,6 +1663,7 @@ function createHistoryPanel() {
         <button class="history-close-btn" id="history-close-btn">&times;</button>
       </div>
     </div>
+    <button class="share-control history-share-manage" id="share-history-manage" type="button" hidden>管理已分享链接</button>
     <div class="history-list" id="history-list"></div>
   `;
   document.body.appendChild(panel);
@@ -1678,6 +1679,11 @@ function createHistoryPanel() {
 
 function openHistoryPanel() {
   loadSessionList();
+  updateShareEntry();
+  shareElement("history-manage").onclick = () => {
+    closeHistoryPanel();
+    manageShares();
+  };
   document.getElementById("history-overlay").classList.add("visible");
   document.getElementById("history-panel").classList.add("visible");
 }

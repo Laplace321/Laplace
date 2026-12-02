@@ -2129,7 +2129,7 @@ body {
 .result-actions .chip:disabled { opacity: .58; cursor: default; transform: none; }
 
 /* Dialogue share: inline checkboxes, then the read-only transcript. */
-#share-btn[hidden], #chat-messages[hidden], #chat-input-area[hidden],
+#share-tail[hidden], #share-history-manage[hidden], #chat-messages[hidden], #chat-input-area[hidden],
 .share-picker[hidden], .share-bar[hidden], .share-preview[hidden] { display: none; }
 
 .share-control {
@@ -2149,7 +2149,23 @@ body {
 .share-control.share-danger { color: var(--err); }
 .share-control:disabled { opacity: .55; cursor: default; }
 .share-control:focus-visible, .share-picker input:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
-#share-btn { min-height: 32px; padding-inline: 7px; }
+.share-tail {
+  display: flex;
+  justify-content: flex-end;
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 0 clamp(12px, 3vw, 24px) 12px;
+}
+#share-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-top: 2px solid var(--gold);
+  background: var(--cyan-soft);
+}
+.history-share-manage { align-self: flex-start; margin: 10px 16px; }
 
 .share-picker {
   flex: 0 0 28px;

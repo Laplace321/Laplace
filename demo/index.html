@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.loli.net" crossorigin>
   <link rel="preconnect" href="https://gstatic.loli.net" crossorigin>
   <link href="https://fonts.loli.net/css2?family=Cinzel:wght@400;600;700&family=Cormorant+Garamond:ital,wght@0,500;0,700;1,500;1,700&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=35">
+  <link rel="stylesheet" href="style.css?v=36">
   <link rel="stylesheet" href="share.css?v=2">
   <script src="marked.min.js"></script>
 </head>
@@ -29,7 +29,6 @@
         <span id="model-name">Ready</span>
       </div>
       <div class="header-actions">
-        <button id="share-btn" class="share-control" type="button" hidden>分享对话</button>
         <button id="new-chat-btn" class="icon-btn" title="新建对话">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -71,6 +70,11 @@
   <main id="chat-container">
     <div class="chat-messages" id="chat-messages">
       <!-- Welcome message will be injected by app.js -->
+    </div>
+    <div class="share-tail" id="share-tail" hidden>
+      <button id="share-btn" class="share-control" type="button" title="分享对话" aria-label="分享对话">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 9H5v12h14V9h-3M12 16V3m-4 4 4-4 4 4"/></svg>
+      </button>
     </div>
     <section class="chat-messages share-preview" id="share-preview" aria-labelledby="share-preview-title" hidden>
       <h2 id="share-preview-title" tabindex="-1">分享预览</h2>
@@ -195,6 +199,6 @@
   </dialog>
 
   <script src="share-render.js?v=3"></script>
-  <script src="app.js?v=43"></script>
+  <script src="app.js?v=44"></script>
 </body>
 </html>
