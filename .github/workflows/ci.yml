@@ -99,7 +99,7 @@ jobs:
               'yaml': 'pyyaml',
               'dotenv': 'python_dotenv',
               'cv2': 'opencv_python',
-              'PIL': 'pillow',
+              'pil': 'pillow',
               'bs4': 'beautifulsoup4',
           }
           normalized_imported = set()

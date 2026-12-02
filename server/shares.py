@@ -1,24 +1,30 @@
 """Anonymous, immutable display snapshots; never reads chat or trace data."""
 
 import hashlib
+import json
 import math
 import re
 import secrets
 import sqlite3
 from contextlib import closing, contextmanager
+from html import escape
 from pathlib import Path
 from typing import Literal, Self
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
 from server.rate_limiter import RateLimitMiddleware
+from server.share_cover import render_cover
+from server.share_preview import preview_metadata
 
 SHARES_DB = Path(__file__).parent / "data" / "shares.sqlite"
 SHARE_PAGE = Path(__file__).resolve().parent.parent / "demo" / "share.html"
+# Canonical address is controlled by the deployment, never by a request Host header.
+SHARE_PUBLIC_ORIGIN = "https://laplace-fgo.wuji321.com"
 MAX_REQUEST_BYTES = 256 * 1024
 MAX_DATABASE_BYTES = 64 * 1024 * 1024
 MAX_MESSAGES = 100
@@ -142,6 +148,9 @@ class Snapshot(BaseModel):
 
 
 class ShareRateLimitMiddleware(RateLimitMiddleware):
+    def _should_limit(self, path: str) -> bool:
+        return super()._should_limit(path) or path.startswith("/share/")
+
     def _get_client_ip(self, request: Request) -> str:
         # Trust ASGI's client address, not raw forwarded headers. Configure
         # trusted proxies in the ASGI server if deployed behind a reverse proxy.
@@ -275,8 +284,61 @@ def revoke_share(share_id: str, request: Request) -> Response:
     return Response(status_code=204)
 
 
+def _share_metadata(share_id: str) -> dict:
+    if not SHARE_ID.fullmatch(share_id):
+        raise _not_found()
+    try:
+        snapshot = _load(share_id)
+    except sqlite3.Error as exc:
+        raise _database_error(exc) from exc
+    if snapshot is None:
+        raise _not_found()
+    return preview_metadata(json.loads(snapshot)["messages"])
+
+
+@router.get("/share/{share_id}/cover.png", include_in_schema=False)
+def share_cover(share_id: str) -> Response:
+    preview = _share_metadata(share_id)
+    return Response(render_cover(preview["kind"], preview["avatar"]), media_type="image/png")
+
+
 @router.get("/share/{share_id}", include_in_schema=False)
-def share_page(share_id: str) -> FileResponse:
+def share_page(share_id: str) -> HTMLResponse:
     if not SHARE_ID.fullmatch(share_id) or not SHARE_PAGE.is_file():
         raise _not_found()
-    return FileResponse(SHARE_PAGE, media_type="text/html", headers={"X-Frame-Options": "DENY"})
+    template = SHARE_PAGE.read_text(encoding="utf-8")
+    headers = {"X-Frame-Options": "DENY"}
+    try:
+        preview = _share_metadata(share_id)
+    except HTTPException as exc:
+        if exc.status_code != 404:
+            raise
+        # Keep the recipient's friendly expired-link screen without publishing any metadata.
+        return HTMLResponse(template, status_code=404, headers=headers)
+    url = f"{SHARE_PUBLIC_ORIGIN}/share/{share_id}"
+    cover = f"{url}/cover.png"
+    properties = {
+        "og:type": "website",
+        "og:site_name": "Laplace",
+        "og:url": url,
+        "og:title": preview["title"],
+        "og:description": preview["description"],
+        "og:image": cover,
+        "og:image:type": "image/png",
+        "og:image:width": "1200",
+        "og:image:height": "630",
+        "og:image:alt": "Laplace 对话分享封面",
+    }
+    names = {
+        "description": preview["description"],
+        "twitter:card": "summary_large_image",
+        "twitter:title": preview["title"],
+        "twitter:description": preview["description"],
+        "twitter:image": cover,
+        "twitter:image:alt": properties["og:image:alt"],
+    }
+    tags = [f'<meta property="{key}" content="{escape(value, quote=True)}">' for key, value in properties.items()]
+    tags += [f'<meta name="{key}" content="{escape(value, quote=True)}">' for key, value in names.items()]
+    tags.append(f'<link rel="canonical" href="{url}">')
+    html = template.replace("<!-- share-preview-metadata -->", "\n  ".join(tags), 1)
+    return HTMLResponse(html, headers=headers)

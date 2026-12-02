@@ -195,16 +195,46 @@ def test_share_rate_limiter_does_not_use_untrusted_forwarded_for(tmp_path, monke
     assert_private(response)
 
 
-def test_share_page_serves_html_shell_without_snapshot(client, tmp_path, monkeypatch):
-    page = tmp_path / "share.html"
-    page.write_text("<!doctype html><title>对话分享</title>", encoding="utf-8")
-    monkeypatch.setattr(shares, "SHARE_PAGE", page)
+def test_share_preview_missing_snapshot_returns_no_metadata(client):
     unknown_id = secrets.token_urlsafe(16)
-    response = client.get(f"/share/{unknown_id}")
-    assert response.status_code == 200
-    assert response.headers["Content-Type"].startswith("text/html")
-    assert response.text == page.read_text(encoding="utf-8")
-    assert_private(response)
-    assert client.get(f"{CREATE}/{unknown_id}").status_code == 404
-    assert client.get("/share/not-an-id").status_code == 404
+    for path in (
+        f"/share/{unknown_id}",
+        f"/share/{unknown_id}/cover.png",
+        f"{CREATE}/{unknown_id}",
+        "/share/not-an-id",
+    ):
+        response = client.get(path)
+        assert response.status_code == 404
+        assert "og:title" not in response.text
+        assert_private(response)
     assert not shares.SHARES_DB.exists()
+
+
+def test_social_preview_initial_html_cover_and_revocation(client):
+    snapshot = {
+        "messages": [
+            {"role": "user", "text": '这句带 "引号" & 符号吗？'},
+            {"role": "assistant", "text": "第一句。第二段不出现在预览里。"},
+        ]
+    }
+    saved = create(client, snapshot)
+    path = f"/share/{saved['id']}"
+    page = client.get(path)
+    assert page.status_code == 200
+    assert page.headers["Content-Type"].startswith("text/html")
+    assert_private(page)
+    assert '<meta property="og:title"' in page.text
+    assert "&quot;引号&quot; &amp; 符号" in page.text
+    assert '<meta name="twitter:card" content="summary_large_image">' in page.text
+    assert 'content="第一句。"' in page.text
+    assert "第二段不出现在预览里" not in page.text
+    assert saved["revoke_key"] not in page.text
+    assert f"https://laplace-fgo.wuji321.com{path}/cover.png" in page.text
+    cover = client.get(f"{path}/cover.png")
+    assert cover.status_code == 200
+    assert_private(cover)
+    assert cover.headers["Content-Type"] == "image/png"
+    assert cover.content[:8] == b"\x89PNG\r\n\x1a\n"
+    assert client.delete(f"{CREATE}/{saved['id']}", headers=auth(saved["revoke_key"])).status_code == 204
+    assert client.get(path).status_code == 404
+    assert client.get(f"{path}/cover.png").status_code == 404
