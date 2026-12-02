@@ -15,7 +15,18 @@ try{
  const socket=new WebSocket(tabs[0].webSocketDebuggerUrl);
  await new Promise((ok,fail)=>{socket.onopen=ok;socket.onerror=fail;});
  const pending=new Map();let next=0;
- socket.onmessage=({data})=>{const m=JSON.parse(data);pending.get(m.id)?.(m);pending.delete(m.id);};
+ let fixtureError;
+ socket.onmessage=({data})=>{
+  const m=JSON.parse(data);
+  if(m.method==='Fetch.requestPaused'){
+   // Supply a tiny PNG without relying on CDN reachability. Chrome still enforces page CSP.
+   call('Fetch.fulfillRequest',{requestId:m.params.requestId,responseCode:200,
+    responseHeaders:[{name:'Content-Type',value:'image/png'}],
+    body:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aJZkAAAAASUVORK5CYII='}).catch(error=>{fixtureError=error;});
+   return;
+  }
+  pending.get(m.id)?.(m);pending.delete(m.id);
+ };
  const call=async(method,params={})=>{const id=++next;const p=new Promise(r=>pending.set(id,r));socket.send(JSON.stringify({id,method,params}));const r=await p;if(r.error)throw Error(JSON.stringify(r.error));return r.result;};
  const js=async(expression)=>{const p=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(p.exceptionDetails)throw Error(JSON.stringify(p.exceptionDetails));return p.result.value;};
  const click=id=>js(`document.getElementById(${JSON.stringify(id)}).click()`);
@@ -55,13 +66,14 @@ try{
  const raw=await(await fetch(`${base}/api/shares/${id}`)).json();
  assert.equal(raw.messages[1].display.项目[0].头像,'https://static.atlasacademy.io/JP/Faces/f_94003400.png');
  assert.equal(raw.messages.length,2);assert(!JSON.stringify(raw).includes('不分享这个追问'));assert(!raw.revoke_key);
+ await call('Fetch.enable',{patterns:[{urlPattern:'https://static.atlasacademy.io/JP/Faces/f_94003400.png'}]});
  await call('Page.navigate',{url});
  await until('document.body?.innerText.includes("万华镜") && document.body.innerText.includes("80%")');
  assert(!(await js('document.body.innerText.includes("不分享这个追问")')));
  assert.equal(await js('document.querySelector(".share-card-value")?.textContent'),'80%');
- // Check the requested image in a detached card, without depending on Chrome's external network.
- assert.equal(await js(`ShareRender.renderMessages(${JSON.stringify(raw.messages)})
-   .querySelector('.share-face')?.getAttribute('src')`),'https://static.atlasacademy.io/JP/Faces/f_94003400.png');
+ await js('document.querySelector(".share-face")?.scrollIntoView()');
+ await until('document.querySelector(".share-face")?.naturalWidth > 0');
+ assert.ifError(fixtureError);
  await call('Page.navigate',{url:base});
  await until('typeof restoreSession === "function"');
  await js('restoreSession("sample")');
@@ -71,5 +83,5 @@ try{
  await click('share-revoke');await click('share-confirm-revoke');
  for(let i=0;i<20;i++){if((await fetch(`${base}/api/shares/${id}`)).status===404){socket.close();console.log('Sender, preview, recipient, selective snapshot, revoke, 320/390/1280 widths: PASS');return;}await wait(100);}
  throw Error('Revocation did not take effect');
-}finally{chrome.kill();await wait(350);rmSync(profile,{recursive:true,force:true});}
+}finally{chrome.kill();await wait(350);rmSync(profile,{recursive:true,force:true,maxRetries:4});}
 })().catch(e=>{console.error(e);process.exitCode=1;});
