@@ -2,7 +2,8 @@
   "version": "1.0.13",
   "supportFlow": "L7：首页通知或页脚 → 本站说明 → B 站 UP 主空间；不连接支付服务，不记录充电结果。",
   "dialogueSharing": {
-    "status": "基础分享及头像修复已上线；链接预览增量待实测，未定公开版本，未部署",
+    "status": "基础分享及头像修复已上线；首页和对话链接预览本机已验收，未部署",
+    "homepagePreview": "静态首页 HTML 提供固定的 Open Graph／X Card 品牌文案和 1200 × 630 PNG，不访问任何用户会话。" ,
     "cardMedia": "新快照仅保留官方 Atlas Academy 从者和礼装头像，发送端和服务端逐层校验，旧快照不回填。",
     "linkPreview": {
       "status": "待实测，未发布",
