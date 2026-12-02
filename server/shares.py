@@ -37,6 +37,8 @@ router = APIRouter()
 
 # Display is data only. Copy the fields actually used by demo/share-render.js;
 # never persist arbitrary metadata, HTML, image URLs or action destinations.
+_ATLAS_FACE = re.compile(r"https://static\.atlasacademy\.io/(CN|JP)/Faces/f_[0-9]{1,20}\.png")
+_FACE = "atlas_face"
 _TEXT = "text"
 _TEXTS = [_TEXT]
 _EFFECT = dict.fromkeys(("效果", "数值", "对象", "条件", "成长", "持续", "次数", "限定", "触发"), _TEXT)
@@ -44,6 +46,7 @@ _SKILL = {**dict.fromkeys(("名称", "槽位", "卡色", "范围", "冷却"), _T
 _SERVANT = {
     **dict.fromkeys(("名称", "职阶", "稀有度", "数值", "数据说明"), _TEXT),
     "基础": {"职阶": _TEXT, "稀有度": _TEXT},
+    "头像": _FACE,
     "命中的宝具": _TEXTS,
     "依据": _TEXTS,
     **dict.fromkeys(("技能", "职阶技能", "附加技能"), [_SKILL]),
@@ -76,6 +79,7 @@ _DISPLAY = {
                     **dict.fromkeys(("名称", "稀有度", "数值"), _TEXT),
                     "基础": dict.fromkeys(("稀有度", "满级ATK", "满级HP"), _TEXT),
                     "依据": _TEXTS,
+                    "头像": _FACE,
                     "礼装效果": [{"名称": _TEXT, "版本": _TEXT, "效果": [_EFFECT]}],
                 }
             ],
@@ -94,7 +98,13 @@ _DISPLAY = {
 
 def _public_display(value, shape):
     if isinstance(shape, dict) and isinstance(value, dict):
-        return {key: _public_display(value[key], spec) for key, spec in shape.items() if key in value}
+        return {
+            key: _public_display(value[key], spec)
+            for key, spec in shape.items()
+            if key in value and (spec != _FACE or (isinstance(value[key], str) and _ATLAS_FACE.fullmatch(value[key])))
+        }
+    if shape == _FACE:
+        return value
     if isinstance(shape, list) and isinstance(value, list):
         return [_public_display(item, shape[0]) for item in value]
     if isinstance(shape, tuple):

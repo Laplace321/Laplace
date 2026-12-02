@@ -20,7 +20,7 @@ try{
  const js=async(expression)=>{const p=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(p.exceptionDetails)throw Error(JSON.stringify(p.exceptionDetails));return p.result.value;};
  const click=id=>js(`document.getElementById(${JSON.stringify(id)}).click()`);
  const until=async(expr)=>{for(let i=0;i<50;i++){if(await js(expr))return;await wait(100);}throw Error('Not ready: '+expr);};
- const messages=[{role:'user',text:'保留这道问题'},{role:'assistant',html:'<p>保留卡片</p>',text:'保留卡片',display:{类型:'礼装',项目:[{名称:'万华镜',基础:{满级ATK:2000},礼装效果:[{名称:'初始NP',效果:[{效果:'充能',数值:'80%'}]}]}]}},{role:'user',text:'不分享这个追问'}];
+ const messages=[{role:'user',text:'保留这道问题'},{role:'assistant',html:'<p>保留卡片</p>',text:'保留卡片',display:{类型:'礼装',项目:[{名称:'万华镜',头像:'https://static.atlasacademy.io/JP/Faces/f_94003400.png',基础:{满级ATK:2000},礼装效果:[{名称:'初始NP',效果:[{效果:'充能',数值:'80%'}]}]}]}},{role:'user',text:'不分享这个追问'}];
  await call('Page.navigate',{url:base});
  await until('typeof restoreSession === "function"');
  await js(`localStorage.setItem('laplace_chat_history',JSON.stringify([{id:'sample',timestamp:Date.now(),messages:${JSON.stringify(messages)}}]));restoreSession('sample');`);
@@ -41,10 +41,15 @@ try{
  const url=await js('document.getElementById("share-link").value');
  const id=new URL(url).pathname.split('/').pop();
  const raw=await(await fetch(`${base}/api/shares/${id}`)).json();
+ assert.equal(raw.messages[1].display.项目[0].头像,'https://static.atlasacademy.io/JP/Faces/f_94003400.png');
  assert.equal(raw.messages.length,2);assert(!JSON.stringify(raw).includes('不分享这个追问'));assert(!raw.revoke_key);
  await call('Page.navigate',{url});
  await until('document.body?.innerText.includes("万华镜") && document.body.innerText.includes("80%")');
  assert(!(await js('document.body.innerText.includes("不分享这个追问")')));
+ assert.equal(await js('document.querySelector(".share-card-value")?.textContent'),'80%');
+ // Check the requested image in a detached card, without depending on Chrome's external network.
+ assert.equal(await js(`ShareRender.renderMessages(${JSON.stringify(raw.messages)})
+   .querySelector('.share-face')?.getAttribute('src')`),'https://static.atlasacademy.io/JP/Faces/f_94003400.png');
  await call('Page.navigate',{url:base});
  await until('typeof restoreSession === "function"');
  await click('share-btn');await click('share-revoke');await click('share-confirm-revoke');

@@ -70,7 +70,8 @@ const publicList = fields => value => Array.isArray(value)
 const publicStrings = publicList();
 const publicEffects = publicList(["效果", "数值", "对象", "条件", "成长", "持续", "次数", "限定", "触发"]);
 const publicSkills = publicList(["名称", "槽位", "卡色", "范围", "冷却", ["效果", publicEffects]]);
-const publicServants = publicList(["名称", "职阶", "稀有度", "数值", "数据说明", ["基础", ["职阶", "稀有度"]],
+const publicAtlasFace = value => typeof value === "string" && /^https:\/\/static\.atlasacademy\.io\/(CN|JP)\/Faces\/f_[0-9]{1,20}\.png$/.test(value) ? value : undefined;
+const publicServants = publicList([["头像", publicAtlasFace], "名称", "职阶", "稀有度", "数值", "数据说明", ["基础", ["职阶", "稀有度"]],
   ["依据", publicStrings], ["命中的宝具", publicStrings], ["技能", publicSkills],
   ["宝具", value => typeof value === "string" ? value : publicSkills(value)],
   ["职阶技能", publicSkills], ["附加技能", publicSkills]]);
@@ -94,7 +95,7 @@ function projectPublicFields(value, fields) {
   return result;
 }
 
-const publicCraftEssences = publicList(["名称", "稀有度", "数值", ["基础", ["稀有度", "满级ATK", "满级HP"]],
+const publicCraftEssences = publicList([["头像", publicAtlasFace], "名称", "稀有度", "数值", ["基础", ["稀有度", "满级ATK", "满级HP"]],
   ["依据", publicStrings], ["礼装效果", publicList(["名称", "版本", ["效果", publicEffects]])]]);
 
 function publicShareDisplay(data) {

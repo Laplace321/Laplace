@@ -79,6 +79,14 @@
 .share-summary { margin: 0; }
 .share-profile { border: 1px solid var(--share-rule); background: var(--share-tint); }
 .share-card { padding: 12px 14px; }
+.share-profile { border: 1px solid var(--share-rule); background: #fafbfd; }
+.share-profile-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.share-face { display: block; object-fit: contain; flex: 0 0 48px; }
+.share-profile-labels { flex: 1 1 8rem; min-width: 0; }
+.share-card-value { color: #795f28; font-weight: 700; font-variant-numeric: tabular-nums; }
+.share-profile-header > .share-card-value { font-size: 1.2rem; }
+.share-effects li + li { margin-top: 6px; }
+.share-effects .share-meta { margin-top: 2px; }
 .share-card h4:not(:first-child) { margin-top: 9px; }
 .share-disclosure { border: 1px solid var(--share-rule); background: var(--share-tint); }
 .share-disclosure[open] { border-top: 2px solid var(--share-gold); }

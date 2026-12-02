@@ -585,7 +585,8 @@ python server/sync_chaldea.py                                   # 从 Chaldea �
 <p>项目维护闭环：Cindy 09:00 采集 B 站反馈。动态按实际评论类型及对象 ID 查询，未完成目标由已登录浏览器只读补查并按条去重，10:00 核查站内差评、归并项目待办并复测。BI 日报展示评分与闭环进度。通过 develop 验收的变更经 Laplace 确认后上线，再按原问法验证。详见 <a href="sop/project-feedback-loop.md">反馈与交付闭环</a>。</p>
 
 <h2 id="api">13. API 端点</h2>
-<h3>对话分享（WEB-02，待集成验收）</h3>
+<h3>对话分享（WEB-02）</h3>
+<p>新快照仅允许官方 Atlas Academy 从者和礼装头像。预览与接收页共用卡片样式，旧快照不迁移或回填。</p>
 <p>L7：原对话逐条勾选 → 精确预览 → 匿名创建独立快照 → 接收页只读渲染。快照只含选中的玩家／助手消息原文与对应回答卡片，保持原顺序，不含未选内容或私有会话信息。撤销密钥只交给创建端并由创建浏览器本地持有，与公开 ID 分离。分享链路不读原会话、不经 L6 编排或 LLM，也不建立搜索索引。见 <a href="adr/ADR-047-dialogue-sharing.md">ADR-047</a> 与 <a href="audits/dialogue-sharing.md">验收矩阵</a>。</p>
 <table>
 <tr><th>方法</th><th>路径</th><th>说明</th><th>鉴权</th></tr>

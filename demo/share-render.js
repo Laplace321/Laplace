@@ -1,5 +1,5 @@
 /* Public snapshots are untrusted. Only render known fields with DOM text nodes;
- * do not add links, images, or chat actions sourced from the snapshot. */
+ * Never insert arbitrary HTML or URLs; card faces use a strict Atlas allowlist. */
 window.ShareRender = (() => {
   const array = value => Array.isArray(value) ? value : [];
   const record = value => value && typeof value === "object" && !Array.isArray(value);
@@ -151,12 +151,47 @@ window.ShareRender = (() => {
     disclosure(parent, join([`队伍 ${index + 1}`, join(names, "、"), total]), body, index === 0);
   }
 
+  function profileHeader(card, row, meta) {
+    const header = node("div", "share-profile-header");
+    const avatar = row["头像"];
+    if (typeof avatar === "string" && /^https:\/\/static\.atlasacademy\.io\/(CN|JP)\/Faces\/f_[0-9]{1,20}\.png$/.test(avatar)) {
+      const image = node("img", "share-face");
+      image.alt = "";
+      image.width = image.height = 48;
+      image.loading = "lazy";
+      image.referrerPolicy = "no-referrer";
+      image.addEventListener("error", () => image.remove(), { once: true });
+      image.src = avatar;
+      header.append(image);
+    }
+    const labels = node("div", "share-profile-labels");
+    labels.append(node("h3", null, row["名称"]));
+    paragraph(labels, meta);
+    header.append(labels);
+    if (text(row["数值"])) header.append(node("strong", "share-card-value", row["数值"]));
+    card.append(header);
+  }
+
+  function effectList(parent, effects) {
+    const entries = rows(effects);
+    if (!entries.length) return;
+    const ul = node("ul", "share-effects");
+    for (const effect of entries) {
+      const li = node("li");
+      li.append(node("strong", null, effect["效果"]));
+      if (text(effect["数值"])) li.append(" ", node("strong", "share-card-value", effect["数值"]));
+      paragraph(li, join([effect["对象"], effect["条件"], effect["成长"], effect["持续"],
+        effect["次数"], effect["限定"], effect["触发"]]));
+      ul.append(li);
+    }
+    parent.append(ul);
+  }
+
   function servantCard(row, compare) {
     const card = node("section", "share-card share-profile");
-    card.append(node("h3", null, row["名称"]));
-    paragraph(card, join([
+    profileHeader(card, row, join([
       row["基础"]?.["职阶"] ?? row["职阶"], row["基础"]?.["稀有度"] ?? row["稀有度"],
-      text(row["宝具"]) || join(row["命中的宝具"], " ／ "), row["数值"],
+      text(row["宝具"]) || join(row["命中的宝具"], " ／ "),
     ]));
     list(card, row["依据"]);
     for (const group of ["技能", "宝具", "职阶技能", "附加技能"]) {
@@ -165,10 +200,7 @@ window.ShareRender = (() => {
         const label = compare && group === "技能" ? `技能${text(entry["槽位"])}` : "";
         details.append(node("h4", null, join([label, entry["名称"]])));
         paragraph(details, join([entry["卡色"], entry["范围"], entry["冷却"]]));
-        list(details, rows(entry["效果"]).map(effect => join([
-          join([effect["效果"], effect["数值"]], " "), effect["对象"], effect["条件"], effect["成长"],
-          effect["持续"], effect["次数"], effect["限定"], effect["触发"],
-        ])));
+        effectList(details, entry["效果"]);
       }
       if (compare) section(card, group, details);
       else disclosure(card, group, details);
@@ -178,17 +210,15 @@ window.ShareRender = (() => {
   }
 
   function craftEssenceCard(row) {
-    const card = node('article', 'share-card');
-    card.append(node('h3', null, row['名称']));
+    const card = node('article', 'share-card share-profile');
     const base = row['基础'];
-    paragraph(card, join([base?.['稀有度'] || row['稀有度'],
+    profileHeader(card, row, join([base?.['稀有度'] || row['稀有度'],
       base?.['满级ATK'] != null ? `ATK ${text(base['满级ATK'])}` : '',
       base?.['满级HP'] != null ? `HP ${text(base['满级HP'])}` : '']));
-    paragraph(card, row['数值'], 'share-summary');
     list(card, row['依据']);
     for (const effect of rows(row['礼装效果'])) {
       const body = node('div');
-      list(body, rows(effect['效果']).map(item => join(['效果','数值','对象','条件','成长','持续','次数','限定','触发'].map(key => item[key]))));
+      effectList(body, effect['效果']);
       section(card, join([effect['名称'], effect['版本']]) || '礼装效果', body);
     }
     return card;

@@ -87,6 +87,27 @@ def test_share_round_trip_and_independent_revocation(client):
     assert reader.get(CREATE).status_code == 404  # There is no share list.
 
 
+@pytest.mark.parametrize("kind", ["从者", "从者列表", "从者对比", "礼装", "礼装列表", "礼装对比"])
+def test_share_retains_only_atlas_card_faces(client, kind):
+    official = "https://static.atlasacademy.io/JP/Faces/f_1000.png"
+    urls = [official, "https://example.org/image.png", official + "?extra=1"]
+    snapshot = {
+        "messages": [
+            {
+                "role": "assistant",
+                "text": "",
+                "display": {
+                    "类型": kind,
+                    "项目": [{"名称": "卡片", "头像": url} for url in urls],
+                },
+            }
+        ]
+    }
+    created = create(client, snapshot)
+    cards = client.get(f"{CREATE}/{created['id']}").json()["messages"][0]["display"]["项目"]
+    assert [card.get("头像") for card in cards] == [official, None, None]
+
+
 def test_display_only_keeps_public_renderer_fields(client):
     team = {
         "类型": "共享队伍",
