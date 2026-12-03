@@ -1,5 +1,5 @@
 {
-  "version": "1.0.16",
+  "version": "1.0.17",
   "qualityEvaluation": "server/gamedata/quality_eval.py 统一执行标准 IR 和真实对话回放。GitHub Actions 执行固定快测；deploy/evaluated-release.sh 在切换前核对候选与基线，切换后运行公网冒烟。",
   "supportFlow": "L7：首页通知或页脚 → 本站说明 → B 站 UP 主空间；不连接支付服务，不记录充电结果。",
   "dialogueSharing": {
@@ -21,7 +21,7 @@
     "audit": "docs/audits/dialogue-sharing.md"
   },
   "llmCallBudgets": {"completionAttemptSeconds": 16, "completionTotalSeconds": 40, "streamFirstTextSeconds": 12, "streamIdleSeconds": 15, "streamTotalSeconds": 50, "fallbackBeforeTextOnly": true, "tracePhase": "llm_attempt"},
-  "lastUpdated": "2026-12-02",
+  "lastUpdated": "2026-12-03",
   "system": {
     "name": "Laplace",
     "description": "AI Native 对话式 FGO 助手。数据问题由大模型写出中文字段的查询中间语言（Query IR），程序校验后在本地事实库上确定性执行（必要时调用计算器），再由大模型把全中文、带依据的结果转述给玩家。",
