@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
-    branches: [main]
+    branches: [main, develop]
 
 jobs:
   lint:
@@ -118,4 +118,14 @@ jobs:
           else:
               print(f'OK: 所有 {len(normalized_imported)} 个第三方依赖均已在 requirements.txt 中声明')
           "
+      - name: Evaluation hard constraints
+        run: python -m server.gamedata eval --case QA-14 --case INTENT-BOND --report quality-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quality-report
+          path: |
+            quality-report.json
+            quality-report.md
+          if-no-files-found: ignore
       - run: python -m pytest -v

@@ -36,7 +36,16 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--llm", action="store_true", help="用真实大模型把问题写成 IR 后再断言（需配置大模型密钥）")
     e.add_argument("--model", help="与 --llm 一起使用：指定模型（模型选型对比）")
     sub.add_parser("ir-schema", help="输出查询中间语言的 JSON Schema（效果名、职阶为枚举）")
+    from server.gamedata.quality_eval import add_arguments, run_cli
+
+    add_arguments(sub.add_parser("eval", help="统一质量评测与上线冒烟"))
     args = parser.parse_args(argv)
+    if args.cmd == "eval":
+        try:
+            return run_cli(args)
+        except (ValueError, OSError) as exc:
+            print(f"评测无法执行：{exc}", file=sys.stderr)
+            return 2
     if args.cmd in ("eval-ir", "ir-schema"):
         return _ir_command(args)
     if args.cmd == "build":
