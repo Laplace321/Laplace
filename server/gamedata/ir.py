@@ -229,8 +229,10 @@ class Recommend(_M):
         alias="不带羁绊礼装",
         description="羁绊最大：这些必带从者不带羁绊礼装（礼装位留给 NP 礼装等，如「村正不带羁绊礼装」）；需同时写进「必须使用」",
     )
-    bond_scope: Literal["全部匹配", "已展示", "范围待确认"] | None = Field(
-        None, alias="比较共享队伍羁绊", description="在上一轮共享队伍中比较单场羁绊；指定全部收录或仅已展示的队伍"
+    bond_scope: Literal["当前关卡", "全部匹配", "已展示", "范围待确认"] | None = Field(
+        None,
+        alias="比较共享队伍羁绊",
+        description="指定关卡时可在该关卡收录队伍中比较单场羁绊；追问可指定上一轮全部匹配或已展示",
     )
     explain: bool = Field(False, alias="解释打法", description="明确问打法原因、能否替换成员或要求分析时为真")
     owned_only: bool = Field(False, alias="仅持有")

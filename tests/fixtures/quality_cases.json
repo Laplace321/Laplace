@@ -1,6 +1,9 @@
 [
   {"id":"QA-01","tags":["servant","filter"],"turns":[{"message":"介绍下千子村正","card":"从者","contains":["千子村正"]}]},
   {"id":"QA-03","tags":["servant","filter"],"turns":[{"message":"有哪些从者能给敌人降防？","card":"从者列表"}]},
+  {"id":"QA-BOND-FIRST","tags":["team"],"tests":["tests/test_qa14_shared_team_filter.py::test_first_turn_bond_rank_reads_all_candidates_before_selecting_winner"],"turns":[{"message":"给我一个术阶戴冠战最高羁绊的组队","card":"共享队伍","contains":["当前关卡","单场合计最高"]}]},
+  {"id":"QA-BOND-FIRST-ALT","tags":["team"],"turns":[{"message":"给我一个术阶戴冠战的配队，要羁绊加成最多的","card":"共享队伍","contains":["当前关卡","单场合计最高"]}]},
+  {"id":"QA-BOND-NP-FOLLOWUP","tags":["team","followup"],"turns":[{"message":"术阶戴冠战最终本有哪些共享队伍？","card":"共享队伍"},{"message":"这批全部匹配的共享队伍里，哪支单场羁绊最高？","card":"共享队伍","contains":["单场合计最高"]},{"message":"我只有 2 宝水梣，给我一个满足条件的最高羁绊加成的队伍","card":"共享队伍","contains":["单场合计最高","满足自备与宝具等级条件"],"self_np_cap":["雨之魔女梣",2]}]},
   {"id":"QA-08","tags":["team","followup"],"turns":[{"message":"术阶戴冠战组队攻略","card":"共享队伍"},{"message":"只比较刚才展示的队伍，哪支单场羁绊最高？","card":"共享队伍","contains":["羁绊"]}]},
   {"id":"QA-14","tags":["team","followup"],"tests":["tests/test_team_slot_planning.py::test_original_question_has_executable_four_part_example","tests/test_qa14_shared_team_filter.py::test_full_scope_filters_before_limit_and_bond","tests/test_team_slots.py::test_source_intervals"],"turns":[{"message":"术阶戴冠战最终本有哪些共享队伍？","card":"共享队伍"},{"message":"没有水梣，借水梣，自出拐的阵容有哪些？","card":"共享队伍","borrow":"雨之魔女梣"}]},
   {"id":"QA-16","tags":["servant","followup"],"turns":[{"message":"卡斯特的技能是什么？","choose":"术阶"},{"card":"从者","contains":["卡斯特"]}]},

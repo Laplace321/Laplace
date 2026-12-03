@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import statistics
 import subprocess
 import sys
@@ -126,6 +127,14 @@ def check_turn(spec, card, reply):
                 issues.append(f"{team.get('来源')} 的 {name} 应为一名好友助战，实测 {copies}")
             if not any("自备辅助" in line for line in team.get("匹配依据", [])):
                 issues.append(f"{team.get('来源')} 缺少自备辅助证据")
+    if cap := spec.get("self_np_cap"):
+        name, maximum = cap
+        if not teams:
+            issues.append(f"固定样本中应有满足自备 {name} 不超过 {maximum} 宝的队伍")
+        for team in teams:
+            own = [m for m in team.get("编队", []) if name in m.get("从者", "") and not m.get("来源")]
+            if not any(re.search(rf"宝具等级[1-{maximum}](?![0-9])", m.get("练度", "")) for m in own):
+                issues.append(f"{team.get('来源')} 缺少可核实的自备 {name} 宝具等级上限 {maximum}")
     for key, prefix in (("avoid", "满足回避偏好"), ("prefer", "满足优先使用")):
         if name := spec.get(key):
             if not teams or any(

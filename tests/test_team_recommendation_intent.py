@@ -140,3 +140,15 @@ def test_max_bond_default_and_explicit_override():
     assert apply_max_bond_defaults(players, [(1, explicit)], set(), []) == [(1, explicit)]
     assert apply_max_bond_defaults(players, [], set(), [("自备", 1, None, 1, None)]) == []
     assert apply_max_bond_defaults(players, [], {1}, []) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "level", "expected"),
+    [("none", 2, True), ("none", 1, True), ("none", 5, False), ("none", None, None), ("friend", 2, False)],
+)
+def test_bond_rank_filters_recorded_self_np(source, level, expected):
+    from server.calc.team_preferences import match_bond_rank_np
+
+    player = PlayerServant(从者="水梣", 持有状态="持有", 宝具等级=2, 原话="只有二宝水梣")
+    data = {"team": {"onFieldSvts": [{"svtId": 1, "supportType": source, "tdLv": level}]}}
+    assert match_bond_rank_np(data, {1: player}) is expected

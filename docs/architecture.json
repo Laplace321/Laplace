@@ -204,7 +204,7 @@
       "turnType": "MAJOR 清除待补状态；有结构化引用时保留最近快照供澄清后的追问，后续成功的数据回答更新快照",
       "prevQueryIR": "上一轮 IR 保存在 TurnSnapshot.query.query_ir；即使本轮判 MAJOR，也通过 extras.prev_query_ir 提供给规划器，由规划器判断是否追问",
       "clarificationResume": "流式接口用 confirmation_context 回传原问题；JSON 接口可用 POST /api/chat/resume",
-      "resultReference": "仅服务端保存于 TurnSnapshot.query.result_reference：关卡阶段、区服、全部匹配和已展示集合，或原羁绊计算及基准值。共享队伍引用失效时澄清，数值用当前事实库重算"
+      "resultReference": "仅服务端保存于 TurnSnapshot.query.result_reference：关卡阶段、区服、全部匹配和已展示集合，或原羁绊计算及基准值。共享队伍引用失效时澄清。首问可在当前关卡收录范围内比较羁绊，追问按保存的范围比较，数值用当前事实库重算"
     },
     "sseStreaming": {
       "endpoint": "GET /api/chat/stream",

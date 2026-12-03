@@ -116,3 +116,33 @@ def test_recorded_caster_quest_followup():
     result = ir_exec.run(rec, ctx, previous_result=base.reference)
     assert ids[96332] in result.reference["matched"] and ids[94255] not in result.reference["matched"]
     assert all(any("自备辅助" in line and "技能" in line for line in p["匹配依据"]) for p in result.body["推荐编队"])
+
+
+def test_first_turn_bond_rank_reads_all_candidates_before_selecting_winner(context):
+    result = ir_exec.run(query(关卡="测试关", 成员条件=[COND], 比较共享队伍羁绊="当前关卡"), context)
+    assert result.status == "结果"
+    assert result.body["匹配队伍数"] == 3
+    assert result.body["未证实队伍数"] == 1
+    assert result.body["推荐编队"][0]["单场羁绊"]["合计"] == 6
+    assert len(result.reference["shown"]) == 1
+    assert "当前关卡" in result.body["结论"]
+    assert "上一轮" not in result.body["结论"]
+
+
+@pytest.mark.parametrize("scope", [None, "当前关卡"])
+def test_first_turn_caster_bond_rank_uses_shared_quest(scope):
+    from server.gamedata.runtime import get_query_context
+
+    ctx = get_query_context()
+    if ctx is None or not chaldea_teams.PACKAGE.is_file():
+        pytest.skip("缺少本地事实库或共享队伍包")
+    rec = {"目标": "羁绊最大", "关卡": "术阶戴冠战"}
+    if scope:
+        rec["比较共享队伍羁绊"] = scope
+    result = ir_exec.run(query(**rec), ctx)
+    assert result.status == "结果"
+    assert result.display["类型"] == "共享队伍"
+    assert result.reference["quest"] == 94151247
+    assert result.body["推荐编队"]
+    assert any("单场羁绊" in team for team in result.body["推荐编队"])
+    assert "单场合计最高" in result.body["结论"]

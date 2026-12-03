@@ -119,7 +119,7 @@ jobs:
               print(f'OK: 所有 {len(normalized_imported)} 个第三方依赖均已在 requirements.txt 中声明')
           "
       - name: Evaluation hard constraints
-        run: python -m server.gamedata eval --case QA-14 --case INTENT-BOND --report quality-report.json
+        run: python -m server.gamedata eval --case QA-14 --case INTENT-BOND --case QA-BOND-FIRST --report quality-report.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

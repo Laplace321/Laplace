@@ -237,7 +237,8 @@ def _shared_teams_view(
     def team_key(team: dict) -> str:
         return sha256(team["share_data"].encode()).hexdigest()
 
-    scope = "已展示" if "已展示" in (member_scope, bond_scope) else bond_scope
+    current_bond = bond_scope == "当前关卡"
+    scope = "已展示" if member_scope == "已展示" else None if current_bond else bond_scope
     if scope:
         if not reference or (q.id, phase) != (reference.get("quest"), reference.get("phase")):
             raise QueryError("当前关卡或阶段与上一轮不同，请重新查询此关卡的共享队伍")
@@ -248,11 +249,12 @@ def _shared_teams_view(
         teams = [keyed[tid] for tid in ids]
     if required or excluded:
         teams = [t for t in teams if required <= set(t["members"]) and not (excluded or set()) & set(t["members"])]
-    from server.calc.team_preferences import assess_team
+    from server.calc.team_preferences import assess_team, match_bond_rank_np
     from server.calc.team_slots import match_team_slots
     from server.gamedata.share_link import ShareLinkError
 
     personalized = bool(players or preferences or owned_only)
+    np_limited = bond_scope and any(p.np_level and p.ownership == "持有" for p in (players or {}).values())
     unknown = 0
     evidence, rankings, decoded = {}, {}, {}
     confirmed = []
@@ -264,16 +266,17 @@ def _shared_teams_view(
                     data = decode_share_link(team["share_data"])
                     decoded[key] = data
                 matched, lines = match_team_slots(data, constraints, store, naming, others)
+                np_match = match_bond_rank_np(data, players) if bond_scope and players else True
                 eligible, rank, notes = (
                     assess_team(data, players or {}, preferences or [], owned_only, store, naming)
                     if personalized
                     else (True, (), [])
                 )
             except (ShareLinkError, KeyError, TypeError, AttributeError):
-                matched, eligible, lines, notes, rank = None, None, [], [], ()
-            if matched is False or eligible is False:
+                matched, eligible, np_match, lines, notes, rank = None, None, None, [], [], ()
+            if matched is False or eligible is False or np_match is False:
                 continue
-            if matched is None or eligible is None:
+            if matched is None or eligible is None or np_match is None:
                 unknown += 1
                 continue
             evidence[key] = lines + notes
@@ -300,7 +303,9 @@ def _shared_teams_view(
         )
     )
     ids = [team_key(t) for t in teams]
-    if reference is not None and (not bond_scope or member_scope or required or excluded or personalized):
+    if reference is not None and (
+        not bond_scope or current_bond or member_scope or required or excluded or personalized
+    ):
         reference.update({"quest": q.id, "phase": phase, "matched": ids, "shown": ids[:limit]})
     uncertainty = {"未证实队伍数": unknown} if constraints or personalized else {}
     unknown_note = f"另有 {unknown} 支记录不足，不能确认符合条件。" if unknown else ""
@@ -314,6 +319,8 @@ def _shared_teams_view(
             conclusion = "这个关卡当前没有收录共享队伍。"
         elif required and unknown == 0:
             conclusion = f"当前范围内没有同时满足条件并包含{member_names or '指定从者'}的共享队伍。"
+        elif np_limited:
+            conclusion = "当前范围内没有可确认满足自备从者和宝具等级条件的共享队伍。"
         else:
             conclusion = "当前范围内没有已证实符合条件的共享队伍。"
         return {
@@ -340,12 +347,20 @@ def _shared_teams_view(
         ]
         top = max((score for _, score, _ in comparable), default=None)
         winners = [(tid, plan) for tid, score, plan in comparable if score == top]
-        reference["shown"] = [tid for tid, _ in winners]
-        summary = f"比较上一轮{bond_scope}范围的 {len(teams)} 支队伍，其中 {len(comparable)} 支有可比较的羁绊。"
+        shown = winners[:1] if current_bond else winners
+        reference["shown"] = [tid for tid, _ in shown]
+        range_label = "当前关卡收录的" if current_bond else f"上一轮{bond_scope}范围的"
+        if np_limited:
+            range_label = range_label.removesuffix("的") + "中满足自备与宝具等级条件的"
+        summary = f"比较{range_label} {len(teams)} 支共享队伍，其中 {len(comparable)} 支有可比较的羁绊。"
         if top is not None:
             summary += f"单场合计最高为 {top:,}，共 {len(winners)} 支队伍。"
+            if current_bond and len(winners) > 1:
+                summary += "以下展示其中 1 支。"
+        else:
+            summary += "暂无可确认最高单场羁绊的队伍。"
         return {
-            "推荐编队": [plan for _, plan in winners],
+            "推荐编队": [plan for _, plan in shown],
             "匹配队伍数": len(reference["matched"]),
             **uncertainty,
             "结论": summary + unknown_note,

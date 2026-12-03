@@ -564,6 +564,22 @@ def _dispatch(q: Query, ctx: QueryContext, box=None, previous_result: dict | Non
         return _bond_calc(q, store, naming, region_note, box)
     if q.intent == "推荐" or q.recommend is not None:
         rec = q.recommend
+        if rec is not None:
+            # 兼容旧规划：戴冠战首问最高羁绊应比较共享队伍的实际配置。
+            legacy_coronation_rank = (
+                rec.goal == "羁绊最大"
+                and not rec.bond_scope
+                and rec.quest
+                and any(word in rec.quest for word in ("戴冠", "冠位战"))
+                and not (rec.no_bond_ce or rec.cost_cap is not None or rec.teapot)
+            )
+            if rec.bond_scope == "当前关卡" or legacy_coronation_rank:
+                if not (rec.quest or rec.event):
+                    return Outcome("澄清", {"问题": "请告诉我要比较哪个关卡的共享队伍。", "候选": []})
+                if rec.no_bond_ce or rec.cost_cap is not None or rec.teapot or q.conditions is not None:
+                    raise Unsupported("暂不能在共享队伍羁绊排名中核验这些额外限制")
+                rec = rec.model_copy(update={"bond_scope": "当前关卡"})
+                return _farm_recommend(q.model_copy(update={"recommend": rec}), ctx, region, store, naming, region_note)
         if rec is not None and (
             rec.bond_scope
             or rec.team_scope == "已展示"
