@@ -1,5 +1,5 @@
 {
-  "version": "1.0.17",
+  "version": "1.0.18",
   "qualityEvaluation": "server/gamedata/quality_eval.py 统一执行标准 IR 和真实对话回放。GitHub Actions 执行固定快测；deploy/evaluated-release.sh 在切换前核对候选与基线，切换后运行公网冒烟。",
   "supportFlow": "L7：首页通知或页脚 → 本站说明 → B 站 UP 主空间；不连接支付服务，不记录充电结果。",
   "dialogueSharing": {
