@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from server.calc import farm_view
+from server.calc.team_slots import match_team_slots
 from server.gamedata import chaldea_teams, ir_exec, share_link
 
 
@@ -127,6 +128,42 @@ def test_first_turn_bond_rank_reads_all_candidates_before_selecting_winner(conte
     assert len(result.reference["shown"]) == 1
     assert "当前关卡" in result.body["结论"]
     assert "上一轮" not in result.body["结论"]
+
+
+def test_bond_rank_requires_exact_np_in_one_recorded_slot(context, monkeypatch):
+    from server.calc import team_slots
+
+    context.stores["CN"] = SimpleNamespace(entities={})
+    slots = {
+        1: [{"svtId": 2, "supportType": "friend", "tdLv": 2}],
+        2: [{"svtId": 2, "supportType": "none", "tdLv": 1}],
+        3: [{"svtId": 2, "supportType": "friend", "tdLv": 2}],
+        4: [{"svtId": 2, "supportType": "friend"}],
+        5: [{"svtId": 2, "supportType": "friend", "tdLv": 5}, {"svtId": 2, "supportType": "none", "tdLv": 2}],
+        6: [{"svtId": 2, "supportType": "friend", "tdLv": 5}, {"svtId": 3, "supportType": "friend", "tdLv": 2}],
+    }
+
+    def decode(n):
+        score = int(n)
+        return {"team": {"onFieldSvts": slots[score]}, "score": score}
+
+    monkeypatch.setattr(team_slots, "match_team_slots", match_team_slots)
+    monkeypatch.setattr(team_slots, "decode_share_link", decode)
+    monkeypatch.setattr(share_link, "decode_share_link", decode)
+    monkeypatch.setattr(share_link, "explain_share", lambda data, *a: {"单场羁绊": {"合计": data["score"]}})
+
+    for source, count, points in [("全队", 3, 5), ("好友助战", 2, 3), ("自备", 1, 5)]:
+        result = ir_exec.run(
+            query(
+                关卡="测试关",
+                成员条件=[{"来源": source, "从者": "水梣", "宝具等级": 2}],
+                比较共享队伍羁绊="当前关卡",
+            ),
+            context,
+        )
+        assert result.body["匹配队伍数"] == count
+        assert result.body["推荐编队"][0]["单场羁绊"]["合计"] == points
+        assert any("（2宝）" in line for line in result.body["推荐编队"][0]["匹配依据"])
 
 
 @pytest.mark.parametrize("scope", [None, "当前关卡"])

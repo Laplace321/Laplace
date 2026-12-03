@@ -1,6 +1,9 @@
 [
   {"id":"QA-01","tags":["servant","filter"],"turns":[{"message":"介绍下千子村正","card":"从者","contains":["千子村正"]}]},
   {"id":"QA-03","tags":["servant","filter"],"turns":[{"message":"有哪些从者能给敌人降防？","card":"从者列表"}]},
+  {"id":"QA-MEMBER-NP","tags":["team","smoke"],"tests":["tests/test_team_slots.py::test_np_and_source_match_the_same_slot","tests/test_qa14_shared_team_filter.py::test_bond_rank_requires_exact_np_in_one_recorded_slot"],"turns":[{"message":"请给我一个带二宝水梣的术阶戴冠战队伍，要求羁绊最高","card":"共享队伍","contains":["单场合计最高"],"member_np":["雨之魔女梣",2,"全队"]}]},
+  {"id":"QA-MEMBER-NP-BORROW","tags":["team"],"turns":[{"message":"术阶戴冠战里，找借好友二宝水梣的队伍，按羁绊选最高的那支","card":"共享队伍","contains":["单场合计最高"],"member_np":["雨之魔女梣",2,"助战"]}]},
+  {"id":"QA-MEMBER-NP-SELF","tags":["team"],"turns":[{"message":"找术阶戴冠战自出二宝水梣的共享队伍","card":"共享队伍","member_np":["雨之魔女梣",2,"自备"]}]},
   {"id":"QA-BOND-FIRST","tags":["team"],"tests":["tests/test_qa14_shared_team_filter.py::test_first_turn_bond_rank_reads_all_candidates_before_selecting_winner"],"turns":[{"message":"给我一个术阶戴冠战最高羁绊的组队","card":"共享队伍","contains":["当前关卡","单场合计最高"]}]},
   {"id":"QA-BOND-FIRST-ALT","tags":["team"],"turns":[{"message":"给我一个术阶戴冠战的配队，要羁绊加成最多的","card":"共享队伍","contains":["当前关卡","单场合计最高"]}]},
   {"id":"QA-BOND-NP-FOLLOWUP","tags":["team","followup"],"turns":[{"message":"术阶戴冠战最终本有哪些共享队伍？","card":"共享队伍"},{"message":"这批全部匹配的共享队伍里，哪支单场羁绊最高？","card":"共享队伍","contains":["单场合计最高"]},{"message":"我只有 2 宝水梣，给我一个满足条件的最高羁绊加成的队伍","card":"共享队伍","contains":["单场合计最高","满足自备与宝具等级条件"],"self_np_cap":["雨之魔女梣",2]}]},

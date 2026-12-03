@@ -158,3 +158,24 @@ def test_real_team_snapshots():
     assert result is True
     for name in ("莎士比亚", "诸葛孔明", "梅林"):
         assert any(name in line and "技能1为" in line for line in evidence)
+
+
+@pytest.mark.parametrize(
+    ("levels", "source", "expected"),
+    [
+        ((2, 5), "全队", True),
+        ((2, 5), "好友助战", False),
+        ((5, 2), "好友助战", True),
+        ((5, 5), "全队", False),
+        ((5, None), "好友助战", None),
+        ((None, 2), "自备", None),
+        ((1, 5), "全队", False),
+    ],
+)
+def test_np_and_source_match_the_same_slot(levels, source, expected):
+    own, friend = (member(10, "none"), member(10, "friend"))
+    data = record([own | {"tdLv": levels[0]}, friend | {"tdLv": levels[1]}])
+    matched, evidence = match_team_slots(data, [(source, 10, None, 1, None, 2, 2)], Store(), None)
+    assert matched is expected
+    if expected:
+        assert any("2宝" in line for line in evidence)

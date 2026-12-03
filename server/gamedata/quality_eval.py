@@ -127,6 +127,20 @@ def check_turn(spec, card, reply):
                 issues.append(f"{team.get('来源')} 的 {name} 应为一名好友助战，实测 {copies}")
             if not any("自备辅助" in line for line in team.get("匹配依据", [])):
                 issues.append(f"{team.get('来源')} 缺少自备辅助证据")
+    if required_np := spec.get("member_np"):
+        name, level, source = required_np
+        if not teams:
+            issues.append("预期有符合指定宝具等级的共享队伍")
+        for team in teams:
+            matches = [
+                m
+                for m in team.get("编队", [])
+                if name in m.get("从者", "")
+                and (source == "全队" or (m.get("来源") or "自备") == source)
+                and re.search(rf"宝具等级{level}(?![0-9])", m.get("练度", ""))
+            ]
+            if not matches:
+                issues.append(f"{team.get('来源')} 缺少同槽满足条件的 {source}{level}宝{name}")
     if cap := spec.get("self_np_cap"):
         name, maximum = cap
         if not teams:

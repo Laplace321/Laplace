@@ -502,7 +502,7 @@ li { margin-bottom: 0.3rem; }
     <ul>
       <li><code>build</code> 生成 <code>server/data/shared_teams.sqlite</code>（表 <code>meta</code>、<code>team</code>）；<code>publish --host</code> 经 scp + 原子 mv 上传服务器，服务器只读检索。</li>
       <li>检索 <code>lookup(same_quest_ids(...))</code>：同一战役、同名、同推荐等级的关卡 ID 合并检索；「必须使用」过滤、「不使用」排除（同名不同职阶一并排除）。</li>
-      <li><a href="adr/ADR-046-shared-team-member-constraints.md">QA-14（v1.0.6 已上线）</a>：先按槽位来源、数量和实际给队友充能／增伤的操作筛队，再排名与截取。每个推荐编队可附中文字符串列表「匹配依据」；卡片逐条显示本队依据，缺省时不显示。</li>
+      <li><a href="adr/ADR-046-shared-team-member-constraints.md">QA-14（v1.0.6 已上线）</a>：先按同槽来源、从者、指定宝具等级、数量和实际给队友充能／增伤的操作筛队，再排名与截取。每个推荐编队可附中文字符串列表「匹配依据」；卡片逐条显示本队依据，缺省时不显示。</li>
       <li>排序：不需要开场充能礼装的优先，其次点赞多、点踩少；默认展示 3 支。</li>
       <li>每支队伍复用分享链接讲解（<code>explain_share</code>）给出编队、练度与逐回合操作，并注明来源「Chaldea 共享队伍」及编号。</li>
       <li>未收录的关卡：说明收录范围，引导玩家发送编队或分享链接做 3T 验证。</li>

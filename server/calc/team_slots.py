@@ -164,7 +164,7 @@ def match_team_slots(team_dict, constraints, store, naming, other_stores=None) -
 
         roles = None
         uncertain, evidence = False, []
-        for source, eid, role, low, high in constraints:
+        for source, eid, role, low, high, *np_range in constraints:
             certain = possible = 0
             for i, m in enumerate(slots):
                 if m is None or (eid and m.get("svtId") and m["svtId"] != eid):
@@ -174,6 +174,14 @@ def match_team_slots(team_dict, constraints, store, naming, other_stores=None) -
                     continue
                 known = bool(m.get("svtId")) and (source == "全队" or origin is not None)
                 detail = ""
+                if np_range:
+                    level = m.get("tdLv")
+                    if type(level) is int and 1 <= level <= 5:
+                        if not np_range[0] <= level <= np_range[1]:
+                            continue
+                        detail = f"（{level}宝）"
+                    else:
+                        known = False
                 if role:
                     if roles is None:
                         roles = _support(slots, data, stores, name)
@@ -181,7 +189,7 @@ def match_team_slots(team_dict, constraints, store, naming, other_stores=None) -
                     if i not in proof and i not in unsure:
                         continue
                     known = known and i in proof
-                    detail = "：" + proof[i] if i in proof else ""
+                    detail += "：" + proof[i] if i in proof else ""
                 possible += 1
                 if known:
                     certain += 1

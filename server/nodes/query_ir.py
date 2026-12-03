@@ -207,6 +207,8 @@ def _team_conflict(ir: dict) -> Outcome | None:
                 continue
             if (upper.servant and upper.servant != lower.servant) or (upper.role and upper.role != lower.role):
                 continue
+            if upper.np_level is not None and lower.np_level != upper.np_level:
+                continue
             minima[lower.source] = max(minima.get(lower.source, 0), lower.minimum)
         if max(minima.get("全队", 0), minima.get("自备", 0) + minima.get("好友助战", 0)) > upper.maximum:
             return Outcome(

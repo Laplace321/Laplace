@@ -298,7 +298,7 @@
   },
   "teamRecommendation": {
     "decision": "docs/adr/ADR-042-shared-teams-first.md",
-    "memberConstraints": "QA-14（ADR-046，v1.0.6 已上线）：在排名和截取前按槽位来源、数量和实战辅助证据筛队；每个推荐编队可附匹配依据（中文字符串数组），由卡片逐条展示。",
+    "memberConstraints": "QA-14（ADR-046，v1.0.6 已上线）：在排名和截取前按同槽来源、从者、指定宝具等级、数量和实战辅助证据筛队；每个推荐编队可附匹配依据（中文字符串数组），由卡片逐条展示。",
     "pillarTeams": "终章决断战无共享队伍，每根柱子收追忆战 α（120★★★）前 30 支（chaldea_teams fetch --kind 终章决断战）；farm_recommend_view 经 progress.teams_quest 把决断战映射到追忆战 α，没说哪根柱子时澄清",
     "sourcesConfig": "server/config/shared_team_scope.json 推荐来源 = [\"共享队伍\"]（预算 / 现场模拟为 1.x）",
     "collection": {

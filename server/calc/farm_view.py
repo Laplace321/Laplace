@@ -249,12 +249,18 @@ def _shared_teams_view(
         teams = [keyed[tid] for tid in ids]
     if required or excluded:
         teams = [t for t in teams if required <= set(t["members"]) and not (excluded or set()) & set(t["members"])]
-    from server.calc.team_preferences import assess_team, match_bond_rank_np
+    from server.calc.team_preferences import assess_team
     from server.calc.team_slots import match_team_slots
     from server.gamedata.share_link import ShareLinkError
 
     personalized = bool(players or preferences or owned_only)
-    np_limited = bond_scope and any(p.np_level and p.ownership == "持有" for p in (players or {}).values())
+    np_limits = [
+        ("自备", sid, None, 1, None, 1, p.np_level)
+        for sid, p in (players or {}).items()
+        if bond_scope and p.np_level and p.ownership == "持有"
+    ]
+    np_limited = bool(np_limits)
+    constraints = [*constraints, *np_limits]
     unknown = 0
     evidence, rankings, decoded = {}, {}, {}
     confirmed = []
@@ -266,17 +272,16 @@ def _shared_teams_view(
                     data = decode_share_link(team["share_data"])
                     decoded[key] = data
                 matched, lines = match_team_slots(data, constraints, store, naming, others)
-                np_match = match_bond_rank_np(data, players) if bond_scope and players else True
                 eligible, rank, notes = (
                     assess_team(data, players or {}, preferences or [], owned_only, store, naming)
                     if personalized
                     else (True, (), [])
                 )
             except (ShareLinkError, KeyError, TypeError, AttributeError):
-                matched, eligible, np_match, lines, notes, rank = None, None, None, [], [], ()
-            if matched is False or eligible is False or np_match is False:
+                matched, eligible, lines, notes, rank = None, None, [], [], ()
+            if matched is False or eligible is False:
                 continue
-            if matched is None or eligible is None or np_match is None:
+            if matched is None or eligible is None:
                 unknown += 1
                 continue
             evidence[key] = lines + notes
@@ -304,7 +309,7 @@ def _shared_teams_view(
     )
     ids = [team_key(t) for t in teams]
     if reference is not None and (
-        not bond_scope or current_bond or member_scope or required or excluded or personalized
+        not bond_scope or current_bond or member_scope or required or excluded or personalized or constraints
     ):
         reference.update({"quest": q.id, "phase": phase, "matched": ids, "shown": ids[:limit]})
     uncertainty = {"未证实队伍数": unknown} if constraints or personalized else {}
@@ -352,6 +357,8 @@ def _shared_teams_view(
         range_label = "当前关卡收录的" if current_bond else f"上一轮{bond_scope}范围的"
         if np_limited:
             range_label = range_label.removesuffix("的") + "中满足自备与宝具等级条件的"
+        elif any(len(condition) > 5 for condition in constraints):
+            range_label = range_label.removesuffix("的") + "中满足成员与宝具等级条件的"
         summary = f"比较{range_label} {len(teams)} 支共享队伍，其中 {len(comparable)} 支有可比较的羁绊。"
         if top is not None:
             summary += f"单场合计最高为 {top:,}，共 {len(winners)} 支队伍。"
@@ -547,8 +554,9 @@ def farm_recommend_view(
         and broad_source in ("全队", source)
         and (broad_sid is None or broad_sid == sid)
         and (broad_role is None or broad_role == role)
-        for source, sid, role, minimum, _ in bounds
-        for broad_source, broad_sid, broad_role, _, cap in bounds
+        and (not broad_np or (np and broad_np[0] <= np[0] <= np[1] <= broad_np[1]))
+        for source, sid, role, minimum, _, *np in bounds
+        for broad_source, broad_sid, broad_role, _, cap, *broad_np in bounds
     ):
         raise AmbiguousQuery("成员条件互相冲突，请确认要保留哪项限制", [])
     from server.gamedata.progress import quest_label

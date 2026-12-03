@@ -1198,6 +1198,8 @@ def _farm_recommend(
     for c in rec.member_conditions:
         sid = resolve_entity(store, c.servant, kind="servant", naming=naming).id if c.servant is not None else None
         condition = (c.source, sid, c.role, c.minimum, c.maximum)
+        if c.np_level is not None:
+            condition += (c.np_level, c.np_level)
         if condition not in constraints:
             constraints.append(condition)
     if constraints and q.conditions is not None:

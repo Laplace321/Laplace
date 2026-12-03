@@ -176,6 +176,10 @@ class MemberCondition(_M):
     minimum: int = Field(1, alias="最少", ge=0, strict=True)
     maximum: int | None = Field(None, alias="最多", ge=0, strict=True)
 
+    np_level: int | None = Field(
+        None, alias="宝具等级", ge=1, le=5, strict=True, description="同一成员槽位记录的确切宝具等级"
+    )
+
     @model_validator(mode="after")
     def _check(self) -> MemberCondition:
         if self.servant is None and self.role is None:

@@ -147,8 +147,8 @@ def test_max_bond_default_and_explicit_override():
     [("none", 2, True), ("none", 1, True), ("none", 5, False), ("none", None, None), ("friend", 2, False)],
 )
 def test_bond_rank_filters_recorded_self_np(source, level, expected):
-    from server.calc.team_preferences import match_bond_rank_np
+    from server.calc.team_slots import match_team_slots
 
-    player = PlayerServant(从者="水梣", 持有状态="持有", 宝具等级=2, 原话="只有二宝水梣")
     data = {"team": {"onFieldSvts": [{"svtId": 1, "supportType": source, "tdLv": level}]}}
-    assert match_bond_rank_np(data, {1: player}) is expected
+    result, _ = match_team_slots(data, [("自备", 1, None, 1, None, 1, 2)], SimpleNamespace(entities={}), None)
+    assert result is expected

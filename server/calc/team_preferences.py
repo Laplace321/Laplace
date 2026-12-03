@@ -23,7 +23,7 @@ def apply_max_bond_defaults(players, preferences, required, constraints):
             or sid in required
             or any(
                 source in ("全队", "自备") and member == sid and minimum > 0
-                for source, member, _, minimum, _ in constraints
+                for source, member, _, minimum, *_ in constraints
             )
         )
         if explicit or any(
@@ -59,27 +59,6 @@ def _explicit_use(quote: str) -> bool:
             "可以带",
         )
     )
-
-
-def match_bond_rank_np(data, players):
-    """Only rank samples that use the specified owned servants within their NP limits."""
-    roster = data["team"]
-    members = [slot for key in ("onFieldSvts", "backupSvts") for slot in roster.get(key) or [] if slot]
-    uncertain = False
-    for sid, player in players.items():
-        if player.np_level is None or player.ownership != "持有":
-            continue
-        matches = [m for m in members if m.get("svtId") == sid]
-        recorded = [m.get("tdLv") for m in matches if m.get("supportType") == "none"]
-        if any(type(level) is int and 1 <= level <= player.np_level for level in recorded):
-            continue
-        if any(type(level) is not int or not 1 <= level <= 5 for level in recorded) or any(
-            m.get("supportType") not in ("none", "friend", "npc") for m in matches
-        ):
-            uncertain = True
-        else:
-            return False
-    return None if uncertain else True
 
 
 def assess_team(data, players, preferences, owned_only, store, naming):

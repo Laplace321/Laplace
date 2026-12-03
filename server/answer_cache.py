@@ -11,7 +11,7 @@ from hashlib import sha256
 from server.gamedata.runtime import query_data_files, userdata_import_enabled
 from server.graph.state import PipelineState
 
-_ANSWER_VERSION = "ce-result-cards-v1"  # 队内职责口径变更时递增；共享包另由数据文件指纹覆盖。
+_ANSWER_VERSION = "team-member-np-v1"  # 队内职责口径变更时递增；共享包另由数据文件指纹覆盖。
 _TTL_SECONDS = 15 * 60
 _CAPACITY = 256
 _MAX_ANSWER_BYTES = 64 * 1024
