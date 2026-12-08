@@ -94,6 +94,10 @@ Cindy 自动化「B 站 Laplace 反馈日报」，cron `0 9 * * *`（Asia/Shangh
 
 ### 浏览器补查交接格式
 
+09:00 日报只用本机 Cindy 专用 Chrome 补查。打开可能播放声音的页面前，从 `cindy_browser status` 核对 profile 为 Cindy、实际驱动为 browser runtime、未套用个人浏览器登录态。再只读检查该运行实例 `userDataDir/Default/Preferences` 中 `profile.content_settings.exceptions.sound`，确认 `https://[*.]bilibili.com,*` 与已见播放器内嵌来源 `https://s1.hdslb.com,*` 均为 `setting: 2`，目标与嵌入来源没有更具体的允许例外。站点规则由专用 Chrome 的「设置 → 声音」保存，验证须用新标签确认浏览器级静音，不能用标签临时静音替代。
+
+确认不了静音时，跳过可能播放的页面，将对应目标及原因留待补查，照常执行接口采集与日报。短链、跳转和新增播放器来源须先通过不播放媒体的元数据核定并确认覆盖。除 B 站及已见嵌入来源以外保持原声音设置。
+
 采集报告中的 `pending_targets` 和 `--list-pending` 提供目标。发现接口失败时，先在账号正常页面查找窗口内新增投稿与动态，并把实际核对过的新目标纳入本轮。视频动态与视频页共用评论，优先核对视频页。展开可见楼中楼，记录界面统计和实际可见数量。遇人机验证、继续限流或登录过期即停，保留原因。
 
 导入 JSON 顶层使用 `targets` 数组，每项包含 `target`（`video` / `dynamic`）、`id`、`title`、`url`、`status`、`reason`、`reported_reply` 和 `threads`。主楼和楼中楼保留实际评论 ID、正文、时间和可见点赞，楼中楼放在主楼的 `replies`。视频记录可核实的 `reported_danmaku`，弹幕明细需有实际 ID、正文与 `video_offset`（秒）。动态记录实际 `comment_type`、`comment_id_str`。只有核实完整或页面确认空评论才标 `ok`。部分可见标 `partial`，无法访问标 `blocked` 或 `needs_login`，无法确定对象标 `unknown`。保存归档素材时合并本轮接口和浏览器文件，并保留当日已写入的条目。
